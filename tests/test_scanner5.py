@@ -1028,7 +1028,6 @@ class IndependentEngineCopyTests(unittest.TestCase):
             "basket_refresh_done": True,
         }
         shared_basket_before = __import__("copy").deepcopy(shared_basket)
-        outputs = []
         for module in (engine1, engine2):
             patchers = [
                 patch.object(module, "_btc_gate", return_value=(gate, {"active": True})),
@@ -1037,16 +1036,24 @@ class IndependentEngineCopyTests(unittest.TestCase):
                 patch.object(module, "sqzmom_histogram", return_value=[4.0, 2.0, 3.0, 5.0]),
                 patch.object(module, "_impulse_signal_line",
                              side_effect=[[1.0, 2.0, 3.0, 4.0], [4.0, 2.0, 3.0, 5.0]]),
-                patch.object(scanner, "fetch_candles", return_value=candles),
-                patch.object(scanner, "get_tickers", return_value=tickers),
-                patch.object(scanner, "last_trade_price", return_value=110.0),
             ]
             for patcher in patchers:
                 patcher.start()
                 self.addCleanup(patcher.stop)
-            outputs.append(module.run_engine_cycle({}, tickers, shared_basket=shared_basket))
-        state1, signals1, basket1, funnel1, report1 = outputs[0]
-        state2, signals2, basket2, funnel2, report2 = outputs[1]
+        shared_patchers = [
+            patch.object(scanner, "fetch_candles", return_value=candles),
+            patch.object(scanner, "get_tickers", return_value=tickers),
+            patch.object(scanner, "last_trade_price", return_value=110.0),
+        ]
+        for patcher in shared_patchers:
+            patcher.start()
+            self.addCleanup(patcher.stop)
+        outputs = scanner.run_engine_cycles_concurrently(
+            {1: engine1.run_engine_cycle, 2: engine2.run_engine_cycle},
+            {"1": {}, "2": {}}, tickers, shared_basket
+        )
+        state1, signals1, basket1, funnel1, report1 = outputs["1"]["result"]
+        state2, signals2, basket2, funnel2, report2 = outputs["2"]["result"]
         self.assertEqual(len(signals1), 1)
         self.assertEqual(len(signals2), 1)
         self.assertEqual(signals1[0]["engine_version"], engine1.ENGINE_VERSION)
