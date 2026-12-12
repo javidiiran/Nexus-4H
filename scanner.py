@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Scanner 5: independent Kraken Futures scanner. No orders are ever placed."""
 from __future__ import annotations
-import argparse, json, logging, math, os, time
+import argparse, copy, json, logging, math, os, time
 from contextlib import contextmanager
 try:
     import fcntl
@@ -1181,136 +1181,203 @@ def run(manual_report=False,status_report=False,manual_engine=1,daily_report=Fal
                 LOG.error("%s report delivery failed for engine %s",report_type,selected_engine)
         return 0 if all_delivered else 1
 
-    pending=state.get("pending_signal_report")
-    if isinstance(pending,list) and pending:
-        if not send_text(build_message(pending,state,tickers)):
-            LOG.error("Previously generated signal report is still pending Telegram delivery")
-            return -1
-        state.pop("pending_signal_report",None)
-        state=save_state(state)
+    # Engine runtime state is isolated. Only the six-hour basket snapshot,
+    # exclusions and Telegram control state remain shared at the root.
+    engines = state.get("engines", {})
+    if not isinstance(engines, dict):
+        engines = {}
+    legacy_history = state.get("daily_signal_history", [])
+    for engine_id in (1, 2):
+        key = str(engine_id)
+        engine_state = engines.get(key, {})
+        if not isinstance(engine_state, dict):
+            engine_state = {}
+        if engine_id == 1 and not engine_state.get("daily_signal_history") and isinstance(legacy_history, list):
+            engine_state["daily_signal_history"] = [
+                item for item in legacy_history
+                if isinstance(item, dict) and int(item.get("engine_id", 1) or 1) == 1
+            ]
+        engine_state.setdefault("daily_signal_history", [])
+        engine_state.setdefault("emitted_cross_keys", [])
+        engine_state.setdefault("excluded_symbols", state.get("excluded_symbols", []))
+        engines[key] = engine_state
+    state["engines"] = engines
+
+    if manual_report or daily_report:
+        selected_engines = (1, 2) if daily_report else (int(manual_engine),)
+        all_delivered = True
+        for selected_engine in selected_engines:
+            engine_state = engines[str(selected_engine)]
+            # Shared basket display fields are read-only context for manual reports.
+            report_state = dict(engine_state)
+            for shared_key in ("last_baskets", "last_basket", "last_basket_direction",
+                               "last_basket_cross_time_ms", "basket_entries"):
+                if shared_key in state:
+                    report_state[shared_key] = state[shared_key]
+            cycle_id=datetime.now(REPORT_TZ).strftime("%Y%m%dT%H%M%S_%f")+f"-{os.getpid()}-engine-{selected_engine}"
+            archive_dir=Path(__file__).resolve().parent/"reports"/f"engine-{selected_engine}"/datetime.now(REPORT_TZ).strftime("%Y/%m/%d")/cycle_id
+            archive_dir.mkdir(parents=True,exist_ok=True)
+            report_text=build_message([],report_state,tickers,True,engine_id=selected_engine)
+            report_type="daily_aggregate" if daily_report else "manual"
+            report_number=next_auto_report_number() if daily_report else None
+            heading=f"━━ گزارش {'تجمیعی روزانه' if daily_report else 'دستی'} | موتور {selected_engine} ━━"
+            if report_number is not None:
+                heading=f"گزارش تجمیعی روزانه شماره {report_number} | موتور {selected_engine}"
+            report_text=heading+"\n"+report_text
+            report_file="daily-aggregate.txt" if daily_report else "manual-report.txt"
+            (archive_dir/report_file).write_text(report_text+"\n",encoding="utf-8")
+            today=datetime.now(REPORT_TZ).date()
+            todays_signals=[]
+            for item in engine_state.get("daily_signal_history",[]):
+                try:
+                    if datetime.fromtimestamp(int(item["signal_time_ms"])/1000,tz=timezone.utc).astimezone(REPORT_TZ).date()==today:
+                        todays_signals.append(item)
+                except Exception:
+                    continue
+            metadata={"cycle_id":cycle_id,"report_type":report_type,"engine_id":selected_engine,
+                      "report_number":report_number,"created_at_tehran":datetime.now(REPORT_TZ).isoformat(),
+                      "symbols":["PF_XBTUSD","PF_XAUTUSD"],"signal_count":len(todays_signals),
+                      "signals":todays_signals}
+            (archive_dir/"metadata.json").write_text(json.dumps(metadata,ensure_ascii=False,indent=2)+"\n",encoding="utf-8")
+            update_daily_package(archive_dir,cycle_id,report_type,metadata,engine_state)
+            delivered=send_text(report_text)
+            all_delivered=all_delivered and delivered
+            if not delivered:
+                LOG.error("%s report delivery failed for engine %s",report_type,selected_engine)
+        state["engines"] = engines
+        save_state(state)
+        return 0 if all_delivered else 1
+
+    # Retry each engine's own pending Telegram report without mixing identities.
+    for engine_id in (1, 2):
+        engine_state = engines[str(engine_id)]
+        pending = engine_state.get("pending_signal_report", [])
+        if isinstance(pending, list) and pending:
+            retry_text = build_message(pending, engine_state, tickers, engine_id=engine_id)
+            if not send_text(f"گزارش معوق موتور {engine_id}\n"+retry_text):
+                LOG.error("Pending signal report delivery still failing for engine %s", engine_id)
+                return -1
+            engine_state.pop("pending_signal_report", None)
 
     from scanner5_engine import run_engine_cycle, ENGINE_VERSION
-    try:
-        # Both engines use the same persisted state and completed six-hour market
-        # cache. Their BTC gate lifecycles and signal identities are independent.
-        engine_results = {}
-        raw_signals = []
-        basket = []
-        for engine_id in (1, 2):
-            state, engine_signals, engine_basket, engine_filter, engine_gate = run_engine_cycle(
-                state, tickers, engine_id=engine_id
+    shared_basket = {
+        "six_hour_universe_cache": state.get("six_hour_universe_cache"),
+        "basket_entries": state.get("basket_entries", {}),
+    }
+    per_engine = {}
+    for engine_id in (1, 2):
+        engine_state = engines[str(engine_id)]
+        engine_state["excluded_symbols"] = list(state.get("excluded_symbols", []))
+        try:
+            result_state, raw_signals, engine_basket, filter_report, gate_report = run_engine_cycle(
+                engine_state, tickers, engine_id=engine_id, shared_basket=shared_basket
             )
-            engine_results[str(engine_id)] = {
-                "filter_report": engine_filter, "gate_report": engine_gate,
-                "basket": engine_basket,
-            }
-            for signal in engine_signals:
-                signal["engine_id"] = engine_id
-            raw_signals.extend(engine_signals)
-            if engine_id == 1 or not basket:
-                basket = engine_basket
-        filter_report = {
-            "engines": engine_results,
-            "confirmed_signals": len(raw_signals),
-            "chain_valid": all(
-                bool(item["filter_report"].get("chain_valid"))
-                for item in engine_results.values()
-            ),
+        except Exception:
+            LOG.exception("Scanner 5 engine %s cycle failed", engine_id)
+            # Failure of one engine must not prevent the other engine from running.
+            per_engine[str(engine_id)] = {"error": "cycle_failed", "signals": [], "basket": []}
+            continue
+        result_state["engine_id"] = engine_id
+        for signal in raw_signals:
+            signal["engine_id"] = engine_id
+        per_engine[str(engine_id)] = {
+            "state": result_state, "signals": raw_signals, "basket": engine_basket,
+            "filter_report": filter_report, "gate_report": gate_report,
         }
-        gate_report = {key: value["gate_report"] for key, value in engine_results.items()}
-        state["last_filter_reports"] = {
-            key: value["filter_report"] for key, value in engine_results.items()
-        }
-    except Exception:
-        LOG.exception("Scanner 5 dual-engine cycle failed")
-        return -1
+        engines[str(engine_id)] = result_state
 
-    # Merge Telegram removals received while this scan was running before any
-    # newly confirmed signal can be persisted or reported.
+    state["six_hour_universe_cache"] = shared_basket.get("six_hour_universe_cache")
+    state["basket_entries"] = shared_basket.get("basket_entries", state.get("basket_entries", {}))
+    # Keep one shared basket snapshot for Telegram basket controls; engines retain
+    # their own lifecycle, funnel, dedupe and signal history.
+    available_baskets = [v.get("basket", []) for v in per_engine.values() if v.get("basket")]
+    if available_baskets:
+        state["last_basket"] = available_baskets[0]
+    state["engines"] = engines
     latest_state=load_state()
     excluded=set(state.get("excluded_symbols",[])) | set(latest_state.get("excluded_symbols",[]))
     state["excluded_symbols"]=sorted(excluded)
-    raw_signals=[item for item in raw_signals if item.get("symbol") not in excluded]
-    basket=[item for item in basket if item.get("symbol") not in excluded]
-    state["basket_entries"]={k:v for k,v in state.get("basket_entries",{}).items() if k not in excluded}
-    state["last_basket"]=[
-        item for item in state.get("last_basket", basket)
-        if str(item.get("symbol","")).upper() not in excluded
-    ]
 
-    history=state.get("daily_signal_history",[])
-    history=history if isinstance(history,list) else []
-    keys=set(state.get("emitted_cross_keys",[]))
-    signals=[]
-    for raw in raw_signals:
-        engine_version=raw.get("engine_version") or (ENGINE_VERSION if int(raw.get("engine_id",1))==1 else ENGINE_VERSION+"-btc30m")
-        engine_id=int(raw.get("engine_id",1))
-        key=f"{engine_id}|{raw['symbol']}|{raw['direction']}|{raw.get('basket_entered_at_ms')}|{raw.get('cross_time_ms')}|{engine_version}"
-        if key in keys:
+    total_new_signals = 0
+    for engine_id in (1, 2):
+        key = str(engine_id)
+        result = per_engine.get(key, {})
+        if "state" not in result:
             continue
-        item={
-            "symbol":raw["symbol"],"direction":raw["direction"],
-            "signal_time_ms":int(raw.get("signal_time_ms") or time.time()*1000),
-            "signal_price":raw.get("signal_price"),"signal_price_last_time":raw.get("signal_price_last_time"),"cross_time_ms":raw.get("cross_time_ms"),
-            "basket_entered_at_ms":raw.get("basket_entered_at_ms"),
-            "btc_cross_confirmed_ms":raw.get("btc_cross_confirmed_ms"),
-            "filter_trace":raw.get("filter_trace",{}),
-            "technical_rating_4h_at_signal":signal_timeframe_rating(raw["symbol"], raw.get("signal_time_ms")),
-            "engine_id":engine_id,"engine_version":engine_version,"six_hour_change":raw.get("six_hour_change"),
-            "adx":raw.get("adx"),"er":raw.get("er"),"adx_er_score":raw.get("adx_er_score"),
-            "basket_sources":raw.get("basket_sources",[]),
-        }
-        signals.append(item)
-        history.append(item)
-        keys.add(key)
+        engine_state = result["state"]
+        raw_signals = [item for item in result["signals"] if item.get("symbol") not in excluded]
+        history = engine_state.get("daily_signal_history", [])
+        history = history if isinstance(history, list) else []
+        emitted = set(engine_state.get("emitted_cross_keys", []))
+        signals = []
+        for raw in raw_signals:
+            engine_version=raw.get("engine_version") or (ENGINE_VERSION if engine_id==1 else ENGINE_VERSION+"-btc30m")
+            identity=f"{engine_id}|{raw['symbol']}|{raw['direction']}|{raw.get('basket_entered_at_ms')}|{raw.get('cross_time_ms')}|{engine_version}"
+            if identity in emitted:
+                continue
+            item={
+                "symbol":raw["symbol"],"direction":raw["direction"],
+                "signal_time_ms":int(raw.get("signal_time_ms") or time.time()*1000),
+                "signal_price":raw.get("signal_price"),"signal_price_last_time":raw.get("signal_price_last_time"),
+                "cross_time_ms":raw.get("cross_time_ms"),"basket_entered_at_ms":raw.get("basket_entered_at_ms"),
+                "btc_cross_confirmed_ms":raw.get("btc_cross_confirmed_ms"),
+                "filter_trace":raw.get("filter_trace",{}),
+                "technical_rating_4h_at_signal":signal_timeframe_rating(raw["symbol"],raw.get("signal_time_ms")),
+                "engine_id":engine_id,"engine_version":engine_version,
+                "six_hour_change":raw.get("six_hour_change"),"adx":raw.get("adx"),
+                "er":raw.get("er"),"adx_er_score":raw.get("adx_er_score"),
+                "basket_sources":raw.get("basket_sources",[]),
+            }
+            signals.append(item)
+            history.append(item)
+            emitted.add(identity)
+        engine_state.update({
+            "daily_signal_history":history,
+            "daily_signal_history_date_tehran":datetime.now(REPORT_TZ).date().isoformat(),
+            "emitted_cross_keys":list(emitted)[-5000:],
+            "last_signals_count":len(signals),
+            "last_cycle_at_ms":int(time.time()*1000),
+            "last_filter_report":result.get("filter_report",{}),
+            "last_gate_report":result.get("gate_report",{}),
+        })
+        engines[key] = engine_state
+        total_new_signals += len(signals)
 
-    state.update({
-        "daily_signal_history":history,
-        "daily_signal_history_date_tehran":datetime.now(REPORT_TZ).date().isoformat(),
-        "emitted_cross_keys":list(keys)[-5000:],
-        "last_filter_report":filter_report,
-        "last_signals_count":len(signals),
-        "last_symbols_scanned":filter_report.get("eligible_filter_input",len(basket)),
-        "last_cycle_at_ms":int(time.time()*1000),
-    })
+        if signals or status_report:
+            cycle_id=datetime.now(REPORT_TZ).strftime("%Y%m%dT%H%M%S_%f")+f"-{os.getpid()}-engine-{engine_id}"
+            archive_dir=Path(__file__).resolve().parent/"reports"/f"engine-{engine_id}"/datetime.now(REPORT_TZ).strftime("%Y/%m/%d")/cycle_id
+            archive_dir.mkdir(parents=True,exist_ok=True)
+            report_symbols=["PF_XBTUSD","PF_XAUTUSD"]+[x["symbol"] for x in signals]
+            try:
+                from scanner5_display import send_signal_charts
+                send_signal_charts(report_symbols,signals,archive_dir=str(archive_dir))
+            except Exception as exc:
+                LOG.warning("Charts unavailable for engine %s; text report continues: %s",engine_id,exc)
+            report_number=next_auto_report_number()
+            report_text=build_message(signals,engine_state,tickers,False,result.get("basket",[]),engine_id=engine_id)
+            report_text=f"گزارش خودکار شماره {report_number} | موتور {engine_id}\n"+report_text
+            (archive_dir/"automatic-report.txt").write_text(report_text+"\n",encoding="utf-8")
+            metadata={"cycle_id":cycle_id,"report_type":"automatic","engine_id":engine_id,
+                      "engine_version":ENGINE_VERSION if engine_id==1 else ENGINE_VERSION+"-btc30m",
+                      "report_number":report_number,"created_at_tehran":datetime.now(REPORT_TZ).isoformat(),
+                      "symbols":report_symbols,"signal_count":len(signals),"signals":signals,
+                      "basket":result.get("basket",[]),"filter_report":result.get("filter_report",{}),
+                      "gate_report":result.get("gate_report",{})}
+            (archive_dir/"metadata.json").write_text(json.dumps(metadata,ensure_ascii=False,indent=2)+"\n",encoding="utf-8")
+            update_daily_package(archive_dir,cycle_id,"automatic",metadata,engine_state)
+            if not send_text(report_text):
+                if signals:
+                    engine_state["pending_signal_report"]=signals
+                LOG.error("Telegram automatic report delivery failed for engine %s",engine_id)
+
+    state["engines"] = engines
+    # Legacy top-level mirrors are intentionally omitted: all future signal
+    # reads and writes are engine-scoped. Shared basket data remains at root.
+    state["last_engine_cycle_status"] = {
+        key: ("ok" if "state" in value else "error") for key,value in per_engine.items()
+    }
     state=save_state(state)
-    basket=state.get("last_basket",basket)
-    exclusion_times=state.get("excluded_symbols_at_ms",{})
-    filtered_signals=[]
-    for item in signals:
-        removed_at=int(exclusion_times.get(str(item.get("symbol","")).upper(),0) or 0)
-        if not removed_at or int(item.get("signal_time_ms",0) or 0)<removed_at:
-            filtered_signals.append(item)
-    if len(filtered_signals)!=len(signals):
-        filter_report["signals_suppressed_by_removal"]=len(signals)-len(filtered_signals)
-        signals=filtered_signals
-        state["last_signals_count"]=len(signals)
-        state["last_filter_report"]=filter_report
-        state=save_state(state)
-
-    if signals or status_report:
-        cycle_id=datetime.now(REPORT_TZ).strftime("%Y%m%dT%H%M%S_%f")+f"-{os.getpid()}"
-        archive_dir=Path(__file__).resolve().parent/"reports"/datetime.now(REPORT_TZ).strftime("%Y/%m/%d")/cycle_id
-        archive_dir.mkdir(parents=True,exist_ok=True)
-        report_symbols=["PF_XBTUSD","PF_XAUTUSD"]+[x["symbol"] for x in signals]
-        try:
-            from scanner5_display import send_signal_charts
-            send_signal_charts(report_symbols,signals,archive_dir=str(archive_dir))
-        except Exception as e:LOG.warning("Charts unavailable; text report continues: %s",e)
-        report_number=next_auto_report_number()
-        report_text=build_message(signals,state,tickers,False,basket)
-        report_text=f"گزارش خودکار شماره {report_number}\n"+report_text
-        (archive_dir/"automatic-report.txt").write_text(report_text+"\n",encoding="utf-8")
-        metadata={"cycle_id":cycle_id,"report_type":"automatic","report_number":report_number,"created_at_tehran":datetime.now(REPORT_TZ).isoformat(),"symbols":report_symbols,"signal_count":len(signals),"signals":signals,"basket":basket,"filter_report":filter_report}
-        (archive_dir/"metadata.json").write_text(json.dumps(metadata,ensure_ascii=False,indent=2)+"\n",encoding="utf-8")
-        update_daily_package(archive_dir,cycle_id,"automatic",metadata,state)
-        if not send_text(report_text):
-            if signals:
-                state["pending_signal_report"]=signals
-                state=save_state(state)
-            LOG.error("Telegram report delivery failed; cycle will retry")
-            return -1
-    return len(signals)
+    return total_new_signals
 
 if __name__=="__main__":
     logging.basicConfig(level=os.getenv("LOG_LEVEL","INFO"),format="%(asctime)s %(levelname)s %(message)s")
