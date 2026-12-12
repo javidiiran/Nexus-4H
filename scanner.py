@@ -1035,6 +1035,25 @@ def build_message(signals,state,tickers,manual=False,basket=None):
             lines.extend(report_indicator_lines(symbol))
     return "\n".join(lines)
 
+def next_auto_report_number(now=None):
+    """Daily Tehran-local sequence shared by all automatic Scanner 5 reports."""
+    now=now or datetime.now(REPORT_TZ)
+    day=now.date().isoformat()
+    path=Path(__file__).resolve().parent/"daily_report_state.json"
+    try:
+        data=json.loads(path.read_text(encoding="utf-8"))
+        if not isinstance(data,dict): data={}
+    except Exception:
+        data={}
+    if data.get("auto_report_sequence_day")!=day:
+        data["auto_report_sequence_day"]=day
+        data["auto_report_sequence"]=0
+    data["auto_report_sequence"]=int(data.get("auto_report_sequence",0) or 0)+1
+    tmp=path.with_suffix(".tmp")
+    tmp.write_text(json.dumps(data,ensure_ascii=False,indent=2)+"\\n",encoding="utf-8")
+    tmp.replace(path)
+    return data["auto_report_sequence"]
+
 def update_daily_package(archive_dir,cycle_id,report_type,metadata,state):
     """Atomically merge reports and signals into the date-scoped archive package."""
     day_dir=archive_dir.parent
@@ -1220,9 +1239,11 @@ def run(manual_report=False,status_report=False):
             from scanner5_display import send_signal_charts
             send_signal_charts(report_symbols,signals,archive_dir=str(archive_dir))
         except Exception as e:LOG.warning("Charts unavailable; text report continues: %s",e)
+        report_number=next_auto_report_number()
         report_text=build_message(signals,state,tickers,False,basket)
+        report_text=f"گزارش خودکار شماره {report_number}\n"+report_text
         (archive_dir/"automatic-report.txt").write_text(report_text+"\n",encoding="utf-8")
-        metadata={"cycle_id":cycle_id,"report_type":"automatic","created_at_tehran":datetime.now(REPORT_TZ).isoformat(),"symbols":report_symbols,"signal_count":len(signals),"signals":signals,"basket":basket,"filter_report":filter_report}
+        metadata={"cycle_id":cycle_id,"report_type":"automatic","report_number":report_number,"created_at_tehran":datetime.now(REPORT_TZ).isoformat(),"symbols":report_symbols,"signal_count":len(signals),"signals":signals,"basket":basket,"filter_report":filter_report}
         (archive_dir/"metadata.json").write_text(json.dumps(metadata,ensure_ascii=False,indent=2)+"\n",encoding="utf-8")
         update_daily_package(archive_dir,cycle_id,"automatic",metadata,state)
         if not send_text(report_text):
