@@ -62,10 +62,11 @@ class TelegramControl:
         keyboard={"inline_keyboard":[
             [{"text":"▶ START SCAN","callback_data":"s5_start"},
              {"text":"■ STOP SCAN","callback_data":"s5_stop"}],
-            [{"text":"📋 MANUAL DAILY REPORT","callback_data":"s5_manual"}],
+            [{"text":"📋 MANUAL REPORT — MOTOR 1","callback_data":"s5_manual:1"},
+             {"text":"📋 MANUAL REPORT — MOTOR 2","callback_data":"s5_manual:2"}],
             [{"text":"📈 SHOW 6H MOVERS","callback_data":"s5_movers"}],
             [{"text":"📊 SHOW 6H ADX+ER","callback_data":"s5_adxer"}],
-            [{"text":"🗑 CLEAR TODAY SIGNALS","callback_data":"s5_clear"}]
+            [{"text":"🗑 CLEAR ALL SIGNAL HISTORY","callback_data":"s5_clear"}]
         ]}
         self.api("sendMessage",{"chat_id":self.chat,
             "text":f"Scanner 5 control panel — scan status: {'ENABLED' if self.enabled else 'DISABLED'}",
@@ -74,44 +75,19 @@ class TelegramControl:
     def clear_history(self):
         from scanner import update_state_document
         now_ms=int(time.time()*1000)
-        today=datetime.now(TEHRAN).date()
-        today_text=today.isoformat()
         count_box={"count":0}
-        def is_today(item):
-            try:
-                dt=datetime.fromtimestamp(
-                    int(item["signal_time_ms"])/1000,tz=timezone.utc
-                ).astimezone(TEHRAN)
-                return dt.date()==today
-            except Exception:
-                return False
         def mutate(state):
             history=state.get("daily_signal_history",[])
-            if not isinstance(history,list):
-                history=[]
-            count_box["count"]=sum(1 for item in history if is_today(item))
-            state["daily_signal_history"]=[item for item in history if not is_today(item)]
-            pending=state.get("pending_signal_report",[])
-            if isinstance(pending,list):
-                pending=[item for item in pending if not is_today(item)]
-                if pending:
-                    state["pending_signal_report"]=pending
-                else:
-                    state.pop("pending_signal_report",None)
-            clear_map=state.get("daily_history_clear_at_ms_by_date",{})
-            if not isinstance(clear_map,dict):
-                clear_map={}
-            clear_map[today_text]=now_ms
-            state["daily_history_clear_at_ms_by_date"]=clear_map
-            state["daily_signal_history_date_tehran"]=today_text
-            state["daily_history_clear_at_ms"]=now_ms
+            count_box["count"]=len(history) if isinstance(history,list) else 0
+            state["daily_signal_history"]=[]
+            state.pop("pending_signal_report",None)
+            state.pop("pending_signal_reports_by_engine",None)
+            state["signal_history_cleared_at_ms"]=now_ms
             return state
         update_state_document(mutate)
-        count=count_box["count"]
         self.state_dirty.set()
-        self.manual.set()
         self.api("sendMessage",{"chat_id":self.chat,
-            "text":f"Today's signal history cleared: {count}. Earlier days, basket exclusions and engine state were preserved."})
+            "text":f"تمام تاریخچه سیگنال‌های هر دو موتور پاک شد: {count_box['count']} سیگنال. آرشیو گزارش‌ها و تصاویر قبلی دست‌نخورده باقی ماند."})
 
     def handle(self,update):
         callback=update.get("callback_query") or {}
@@ -156,9 +132,9 @@ class TelegramControl:
             write_control({"scan_enabled":False})
             self.state_dirty.set()
             self.api("sendMessage",{"chat_id":self.chat,"text":"Scanner 5 DISABLED; the active scan will be stopped."})
-        elif action=="s5_manual":
+        elif action in ("s5_manual:1","s5_manual:2"):
             self.manual.set()
-            self.api("sendMessage",{"chat_id":self.chat,"text":"Manual daily report queued; it runs independently of the market scan."})
+            self.api("sendMessage",{"chat_id":self.chat,"text":f"Manual report for motor {action[-1]} queued."})
         elif action in ("s5_baskets","s5_movers","s5_adxer"):
             from scanner import read_state_document
             document=read_state_document()
@@ -271,7 +247,7 @@ def daily_report_sent(day):
 def due_daily(now=None):
     now=now or datetime.now(TEHRAN)
     day=now.date().isoformat()
-    return now.hour==23 and now.minute>=50 and not daily_report_sent(day)
+    return now.hour==23 and now.minute>=30 and not daily_report_sent(day)
 
 
 def mark_daily(day=None):
@@ -416,7 +392,7 @@ def run_session():
                 daily_process_day=today
                 if manual_process is not None and manual_process.poll() is None:
                     daily_process=manual_process
-                    LOG.info("The active manual report will also satisfy the 23:50 daily report")
+                    LOG.info("The active manual report will also satisfy the 23:30 daily report")
                 else:
                     daily_process=_launch(["--manual-report"])
                     LOG.info("Independent 23:50 Tehran daily report started for %s",today)
