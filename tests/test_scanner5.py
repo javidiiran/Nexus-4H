@@ -964,6 +964,54 @@ class IndependentEngineCopyTests(unittest.TestCase):
         self.assertEqual(engine1.run_engine_cycle.__module__, "scanner5_engine_1")
         self.assertEqual(engine2.run_engine_cycle.__module__, "scanner5_engine_2")
 
+    def test_both_independent_copies_can_emit_signals_from_the_same_shared_basket(self):
+        now_ms = int(time.time() * 1000)
+        gate = {
+            "direction": "BUY",
+            "cross": {"direction": "BUY", "time": now_ms - 60_000},
+            "cross_confirmed_ms": now_ms - 30_000,
+            "btc_smc": {"bias": 1},
+            "scan_started_ms": now_ms,
+            "scan_ends_ms": now_ms + engine1.BTC_WINDOW_MS,
+        }
+        cache = {
+            "complete": True, "bucket_start_ms": 1, "failed": [],
+            "metrics": {"PF_TEST": {
+                "six_hour_change": 10.0, "adx": 32.0, "plus_di": 28.0,
+                "minus_di": 12.0, "er": 0.5, "score": 16.0, "direction": "BUY"
+            }}
+        }
+        tickers = {"PF_TEST": {"last": "110", "lastTime": "2026-12-12T19:00:00.000Z"}}
+        shared_basket = {}
+        outputs = []
+        for module in (engine1, engine2):
+            patchers = [
+                patch.object(module, "_btc_gate", return_value=(gate, {"active": True})),
+                patch.object(module, "_refresh_six_hour_universe", return_value=cache),
+                patch.object(module, "_regular_macd_direction", return_value="BUY"),
+                patch.object(module, "sqzmom_histogram", return_value=[4.0, 2.0, 3.0, 5.0]),
+                patch.object(module, "_impulse_signal_line",
+                             side_effect=[[1.0, 2.0, 3.0, 4.0], [4.0, 2.0, 3.0, 5.0]]),
+                patch.object(scanner, "fetch_candles", return_value=self.candles),
+                patch.object(scanner, "get_tickers", return_value=tickers),
+                patch.object(scanner, "last_trade_price", return_value=110.0),
+            ]
+            for patcher in patchers:
+                patcher.start()
+                self.addCleanup(patcher.stop)
+            outputs.append(module.run_engine_cycle({}, tickers, shared_basket=shared_basket))
+        state1, signals1, basket1, funnel1, report1 = outputs[0]
+        state2, signals2, basket2, funnel2, report2 = outputs[1]
+        self.assertEqual(len(signals1), 1)
+        self.assertEqual(len(signals2), 1)
+        self.assertEqual(signals1[0]["engine_version"], engine1.ENGINE_VERSION)
+        self.assertEqual(signals2[0]["engine_version"], engine2.ENGINE_VERSION + "-btc30m")
+        self.assertEqual([x["symbol"] for x in basket1], ["PF_TEST"])
+        self.assertEqual([x["symbol"] for x in basket2], ["PF_TEST"])
+        self.assertIsNot(state1, state2)
+        self.assertEqual(funnel1["chain_valid"], True)
+        self.assertEqual(funnel2["chain_valid"], True)
+
     def test_engine_copies_use_only_their_own_btc_gate_and_lifecycle(self):
         calls1, calls2 = [], []
         with patch.object(engine1, "_btc_gate", side_effect=lambda state, **kw:
