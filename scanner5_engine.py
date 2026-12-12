@@ -608,14 +608,19 @@ def _btc_gate(state=None, timeframe="1h", lifecycle_key=None):
     }
 
 
-def run_engine_cycle(state, tickers=None):
+def run_engine_cycle(state, tickers=None, engine_id=1):
     """Run BTC gate, union of two six-hour baskets, and the four-stage funnel."""
     tickers = tickers if isinstance(tickers, dict) else sc.get_tickers()
     state = state if isinstance(state, dict) else {}
-    gate, gate_report = _btc_gate(state)
+    if engine_id not in (1, 2):
+        raise ValueError("engine_id must be 1 or 2")
+    gate_timeframe = "1h" if engine_id == 1 else "30m"
+    engine_version = ENGINE_VERSION if engine_id == 1 else ENGINE_VERSION + "-btc30m"
+    lifecycle_key = "btc_scan_lifecycle" if engine_id == 1 else "btc_scan_lifecycle_30m"
+    gate, gate_report = _btc_gate(state, timeframe=gate_timeframe, lifecycle_key=lifecycle_key)
     if gate is None:
         summary = {
-            "report_version": "scanner5-four-stage-v1", "gate": gate_report,
+            "report_version": f"scanner5-four-stage-v1-engine-{engine_id}", "gate": gate_report,
             "basket_size": 0, "funnel": {name: {"entered": 0, "passed": 0, "rejected": 0}
                                         for name in STAGES},
             "final_pass": 0, "confirmed_signals": 0, "chain_valid": True,
@@ -637,7 +642,7 @@ def run_engine_cycle(state, tickers=None):
         gate_report = {**gate_report, "basket_data_error": str(exc)}
     if not cache.get("complete"):
         summary = {
-            "report_version": "scanner5-four-stage-v1", "gate": gate_report,
+            "report_version": f"scanner5-four-stage-v1-engine-{engine_id}", "gate": gate_report,
             "basket_size": 0, "six_hour_cache_complete": False,
             "six_hour_pending": len(cache.get("pending", [])),
             "six_hour_failed": len(cache.get("failed", [])),
@@ -716,7 +721,7 @@ def run_engine_cycle(state, tickers=None):
     cross_time_ms = int(gate["cross"]["time"])
     current = [
         symbol for symbol, item in results.items()
-        if f"{symbol}|{direction}|{item['basket_entered_at_ms']}|{cross_time_ms}|{ENGINE_VERSION}" not in emitted_keys
+        if f"{symbol}|{direction}|{item['basket_entered_at_ms']}|{cross_time_ms}|{engine_version}" not in emitted_keys
     ]
     already_signaled = len(results) - len(current)
     initial_filter_input = len(current)
@@ -872,7 +877,7 @@ def run_engine_cycle(state, tickers=None):
         and counts["impulse_signal_slope_5m"]["passed"] == counts["impulse_pivot_1m"]["entered"]
     )
     summary = {
-        "report_version": "scanner5-four-stage-v1",
+        "report_version": f"scanner5-four-stage-v1-engine-{engine_id}",
         "gate": gate_report, "basket_size": len(basket),
         "mover_basket_size": len(mover_ranked),
         "adx_er_basket_size": len(adx_er_ranked),
