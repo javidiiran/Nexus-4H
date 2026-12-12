@@ -300,13 +300,14 @@ def make_chart(sym,path,direction=None):
     m15=fetch_candles(sym,"15m")
     m5=fetch_candles(sym,"5m")
     m1=fetch_candles(sym,"1m")
-    if min(len(h1),len(m15),len(m5),len(m1))<100:
+    m30=fetch_candles(sym,"30m")
+    if min(len(h1),len(m15),len(m5),len(m1),len(m30))<100:
         raise RuntimeError("Insufficient chart candles")
     vis=h1[-50:]
-    fig,axs=plt.subplots(5,1,figsize=(14,18),
-        gridspec_kw={"height_ratios":[3.8,1.3,1.3,1.3,1.3]},
+    fig,axs=plt.subplots(6,1,figsize=(14,21),
+        gridspec_kw={"height_ratios":[3.8,1.3,1.3,1.3,1.3,1.3]},
         constrained_layout=True)
-    price,im1,sqz,im5,im1m=axs
+    price,im1,sqz,im30,im5,im1m=axs
     draw_candles(price,vis)
     n=draw_smc(price,m15,vis)
     price.set_title(f"{sym} | 1H PRICE + 15M SMC ORDER BLOCKS ({n})"+(f" | {direction}" if direction else ""))
@@ -320,23 +321,38 @@ def make_chart(sym,path,direction=None):
     im1.set_title("1H IMPULSE MACD")
     histogram=sqzmom_histogram(m15)[-50:]
     hist_values=[float(v) if v is not None else 0.0 for v in histogram]
-    hist_colors=["#26A69A" if v>=0 else "#EF5350" for v in hist_values]
+    hist_colors=[]
+    for i,value in enumerate(hist_values):
+        previous=hist_values[i-1] if i else value
+        if value >= 0:
+            hist_colors.append("#087F23" if value >= previous else "#9CCC65")
+        else:
+            hist_colors.append("#B71C1C" if value <= previous else "#EF9A9A")
     sqz.bar(range(len(hist_values)),hist_values,color=hist_colors,width=.8)
     sqz.axhline(0,color="#888",linewidth=.7)
     sqz.set_title("15M SQZMOM HISTOGRAM — LAST FOUR TIPS DRIVE FILTER 2")
+    md30,sg30=impulse(m30)
+    im30.plot(range(len(md30[-50:])),md30[-50:],label="Impulse MACD 30M",color="#2962FF")
+    im30.plot(range(len(sg30[-50:])),sg30[-50:],label="Impulse Signal 30M",color="#FF6D00")
+    im30.axhline(0,color="#888",linewidth=.7)
+    im30.legend(loc="upper left",frameon=False)
+    im30.set_title("30M IMPULSE MACD — ASSET")
     for ax,cs,label in ((im5,m5,"5M"),(im1m,m1,"1M")):
-        _,line=impulse(cs)
-        values=line[-50:]
-        ax.plot(range(len(values)),values,label=f"Impulse MACD Signal {label}",color="#FF6D00")
+        closes=[c.close for c in cs]
+        fast=ema(closes,12); slow=ema(closes,26)
+        macd=[a-b for a,b in zip(fast,slow)]
+        signal_line=ema(macd,9)
+        ax.plot(range(len(macd[-50:])),macd[-50:],label=f"MACD {label}",color="#2962FF")
+        ax.plot(range(len(signal_line[-50:])),signal_line[-50:],label=f"Signal {label}",color="#FF6D00")
         ax.axhline(0,color="#888",linewidth=.7)
         ax.legend(loc="upper left",frameon=False)
-        ax.set_title(f"{label} IMPULSE MACD SIGNAL LINE")
+        ax.set_title(f"{label} MACD — MACD LINE + SIGNAL LINE")
     for ax in axs:
         ax.grid(True,alpha=.2)
-    for ax,cs in ((price,vis),(im1,h1[-50:]),(sqz,m15[-50:]),(im5,m5[-50:]),(im1m,m1[-50:])):
+    for ax,cs in ((price,vis),(im1,h1[-50:]),(sqz,m15[-50:]),(im30,m30[-50:]),(im5,m5[-50:]),(im1m,m1[-50:])):
         _format_chart_time_axis(ax,cs)
     price.set_ylabel("Price")
-    for ax in (im1,sqz,im5,im1m):
+    for ax in (im1,sqz,im30,im5,im1m):
         ax.set_ylabel("Indicator")
     fig.savefig(path,dpi=130,bbox_inches="tight")
     plt.close(fig)
