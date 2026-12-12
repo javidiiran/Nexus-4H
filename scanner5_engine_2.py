@@ -448,11 +448,11 @@ def _btc_gate(state=None, timeframe="1h", lifecycle_key=None):
 
     def start_message(direction):
         circle = "🟢" if direction == "BUY" else "🔴"
-        return f"𝗕𝗜𝗧𝗖𝗢𝗜𝗡 𝗦𝗧𝗔𝗥𝗧𝗘𝗗\n{circle} BITCOIN — {direction}"
+        return f"BTC STARTED | MOTOR {id}\n{circle} BITCOIN — {direction}"
 
     def end_message(direction):
         circle = "🟢" if direction == "BUY" else "🔴"
-        return f"𝗕𝗜𝗧𝗖𝗢𝗜𝗡 𝗘𝗡𝗗𝗘𝗗\n{circle} BITCOIN — {direction}"
+        return f"BTC ENDED | MOTOR {id}\n{circle} BITCOIN — {direction}"
 
     # An active scan window is independent of the age of the original cross.
     if status == "active":
