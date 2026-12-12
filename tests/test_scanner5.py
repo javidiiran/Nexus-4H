@@ -364,7 +364,7 @@ class Scanner5EngineTests(unittest.TestCase):
             self.assertEqual(funnel["funnel"][stage]["rejected"], 0)
 
         emitted_key = (
-            f"PF_TEST|BUY|{signals[0]['basket_entered_at_ms']}|"
+            f"1|PF_TEST|BUY|{signals[0]['basket_entered_at_ms']}|"
             f"{signals[0]['cross_time_ms']}|{engine.ENGINE_VERSION}"
         )
         state["emitted_cross_keys"] = [emitted_key]
