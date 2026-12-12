@@ -879,7 +879,7 @@ def run_engine_cycle(state, tickers=None, engine_id=1):
             item["cross_time_ms"] = int(gate["cross"]["time"])
             item["btc_cross_confirmed_ms"] = gate["cross_confirmed_ms"]
             item["btc_smc"] = gate["btc_smc"]
-            item["engine_version"] = ENGINE_VERSION
+            item["engine_version"] = engine_version
             signals.append(item)
         else:
             next_symbols.append(symbol)
