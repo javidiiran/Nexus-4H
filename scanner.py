@@ -882,6 +882,20 @@ def compact_hourly_market_label(phase: dict[str, Any] | None) -> str:
         stage = "نامشخص"
     return f"{direction} - {stage}"
 
+def signal_timeframe_rating(symbol, signal_time_ms):
+    """Capture the latest closed 4h Technical Rating for the asset and BTC."""
+    output={}
+    signal_time_ms=int(signal_time_ms or time.time()*1000)
+    for label,instrument in (("asset",symbol),("btc","PF_XBTUSD")):
+        try:
+            candles=fetch_candles(instrument,"4h")
+            eligible=[c for c in candles if c.time+INTERVALS["4h"]<=signal_time_ms]
+            output[label]=calculate_technical_rating(eligible) if len(eligible)>=260 else "N/A"
+        except Exception as exc:
+            LOG.warning("Signal-time 4h rating unavailable for %s: %s",instrument,exc)
+            output[label]="N/A"
+    return output
+
 def report_indicator_lines(symbol):
     timeframes=("5m","15m","30m","1h","4h","1d")
     ratings={};macd={}
@@ -958,8 +972,13 @@ def build_message(signals,state,tickers,manual=False,basket=None):
             metrics=market_metrics_text(symbol,tickers.get(symbol,{}))
             movement_text=fmt_change(movement) if movement is not None else "N/A"
             direction_icon="🟢" if direction=="BUY" else "🔴" if direction=="SELL" else "⚪"
+            ratings=item.get("technical_rating_4h_at_signal",{})
+            if not isinstance(ratings,dict): ratings={}
+            rating_icons={"BUY":"🟢","SELL":"🔴","NEUTRAL":"⚪","N/A":"⚪"}
+            rating_text=(f"TR 4H ارز {rating_icons.get(ratings.get('asset','N/A'),'⚪')} {ratings.get('asset','N/A')} | "
+                         f"BTC {rating_icons.get(ratings.get('btc','N/A'),'⚪')} {ratings.get('btc','N/A')}")
             lines.append(
-                f"{dt:%H:%M:%S} | {symbol} {direction_icon} {direction} | {metrics} | "
+                f"{dt:%H:%M:%S} | {symbol} {direction_icon} {direction} | {metrics} | {rating_text} | "
                 f"قیمت سیگنال {fmt_price(item.get('signal_price'))} | "
                 f"قیمت الان {fmt_price(current)} | نتیجه حرکت {mark} {movement_text}"
             )
@@ -1159,6 +1178,7 @@ def run(manual_report=False,status_report=False):
             "basket_entered_at_ms":raw.get("basket_entered_at_ms"),
             "btc_cross_confirmed_ms":raw.get("btc_cross_confirmed_ms"),
             "filter_trace":raw.get("filter_trace",{}),
+            "technical_rating_4h_at_signal":signal_timeframe_rating(raw["symbol"], raw.get("signal_time_ms")),
             "engine_version":ENGINE_VERSION,"six_hour_change":raw.get("six_hour_change"),
             "adx":raw.get("adx"),"er":raw.get("er"),"adx_er_score":raw.get("adx_er_score"),
             "basket_sources":raw.get("basket_sources",[]),
