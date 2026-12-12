@@ -1043,26 +1043,29 @@ def next_auto_report_number(now=None):
     now=now or datetime.now(REPORT_TZ)
     day=now.date().isoformat()
     path=Path(__file__).resolve().parent/"daily_report_state.json"
-    try:
-        data=json.loads(path.read_text(encoding="utf-8"))
-        if not isinstance(data,dict): data={}
-    except Exception:
-        data={}
-    if data.get("auto_report_sequence_day")!=day:
-        data["auto_report_sequence_day"]=day
-        data["auto_report_sequence"]=0
-    data["auto_report_sequence"]=int(data.get("auto_report_sequence",0) or 0)+1
-    tmp=path.with_suffix(".tmp")
-    tmp.write_text(json.dumps(data,ensure_ascii=False,indent=2)+"\\n",encoding="utf-8")
-    tmp.replace(path)
-    return data["auto_report_sequence"]
+    with _state_lock():
+        try:
+            data=json.loads(path.read_text(encoding="utf-8"))
+            if not isinstance(data,dict): data={}
+        except Exception:
+            data={}
+        if data.get("auto_report_sequence_day")!=day:
+            data["auto_report_sequence_day"]=day
+            data["auto_report_sequence"]=0
+        data["auto_report_sequence"]=int(data.get("auto_report_sequence",0) or 0)+1
+        tmp=path.with_suffix(".tmp")
+        tmp.write_text(json.dumps(data,ensure_ascii=False,indent=2)+"\\n",encoding="utf-8")
+        tmp.replace(path)
+        return data["auto_report_sequence"]
 
 def update_daily_package(archive_dir,cycle_id,report_type,metadata,state):
     """Atomically merge reports and signals into the date-scoped archive package."""
     day_dir=archive_dir.parent
     package_path=day_dir/"daily-package.json"
     day=day_dir.parent.parent.name+day_dir.parent.name+day_dir.name
-    report_name="manual-report.txt" if report_type=="manual" else "automatic-report.txt"
+    report_name=("manual-report.txt" if report_type=="manual" else
+                 "daily-aggregate.txt" if report_type=="daily_aggregate" else
+                 "automatic-report.txt")
 
     # Manual and automatic report subprocesses can finish concurrently. Use the
     # shared state lock and merge existing package content instead of replacing it.
@@ -1128,38 +1131,55 @@ def update_daily_package(archive_dir,cycle_id,report_type,metadata,state):
         tmp.write_text(json.dumps(package,ensure_ascii=False,indent=2)+"\n",encoding="utf-8")
         tmp.replace(package_path)
 
-def run(manual_report=False,status_report=False,manual_engine=1):
+def run(manual_report=False,status_report=False,manual_engine=1,daily_report=False):
     state=load_state()
     try:tickers=get_tickers()
     except Exception as exc:
         LOG.warning("Ticker snapshot unavailable; scanning/report continues with N/A live prices: %s",exc)
         tickers={}
-    if manual_report:
+    if manual_report or daily_report:
         if int(manual_engine) not in (1, 2):
             raise ValueError("manual_engine must be 1 or 2")
         from scanner5_engine import refresh_basket_snapshot
         state = refresh_basket_snapshot(state)
         state = save_state(state)
-        cycle_id=datetime.now(REPORT_TZ).strftime("%Y%m%dT%H%M%S_%f")+f"-{os.getpid()}"
-        archive_dir=Path(__file__).resolve().parent/"reports"/datetime.now(REPORT_TZ).strftime("%Y/%m/%d")/cycle_id
-        archive_dir.mkdir(parents=True,exist_ok=True)
-        # Manual reports are text-only; chart archives are reserved for automatic reports.
-        report_text=build_message([],state,tickers,True,engine_id=manual_engine)
-        (archive_dir/"manual-report.txt").write_text(report_text+"\n",encoding="utf-8")
-        today=datetime.now(REPORT_TZ).date()
-        todays_signals=[]
-        for item in state.get("daily_signal_history",[]):
-            try:
-                if int(item.get("engine_id",1)) != int(manual_engine):
+        selected_engines = (1, 2) if daily_report else (int(manual_engine),)
+        all_delivered = True
+        for selected_engine in selected_engines:
+            cycle_id=datetime.now(REPORT_TZ).strftime("%Y%m%dT%H%M%S_%f")+f"-{os.getpid()}-engine-{selected_engine}"
+            archive_dir=Path(__file__).resolve().parent/"reports"/datetime.now(REPORT_TZ).strftime("%Y/%m/%d")/cycle_id
+            archive_dir.mkdir(parents=True,exist_ok=True)
+            report_text=build_message([],state,tickers,True,engine_id=selected_engine)
+            report_type="daily_aggregate" if daily_report else "manual"
+            report_number=None
+            if daily_report:
+                report_number=next_auto_report_number()
+                report_text=f"گزارش تجمیعی روزانه شماره {report_number} | موتور {selected_engine}\\n"+report_text
+                report_file="daily-aggregate.txt"
+            else:
+                report_file="manual-report.txt"
+            (archive_dir/report_file).write_text(report_text+"\\n",encoding="utf-8")
+            today=datetime.now(REPORT_TZ).date()
+            todays_signals=[]
+            for item in state.get("daily_signal_history",[]):
+                try:
+                    if int(item.get("engine_id",1)) != selected_engine:
+                        continue
+                    if datetime.fromtimestamp(int(item["signal_time_ms"])/1000,tz=timezone.utc).astimezone(REPORT_TZ).date()==today:
+                        todays_signals.append(item)
+                except Exception:
                     continue
-                if datetime.fromtimestamp(int(item["signal_time_ms"])/1000,tz=timezone.utc).astimezone(REPORT_TZ).date()==today:
-                    todays_signals.append(item)
-            except Exception:
-                continue
-        metadata={"cycle_id":cycle_id,"report_type":"manual","engine_id":int(manual_engine),"created_at_tehran":datetime.now(REPORT_TZ).isoformat(),"symbols":["PF_XBTUSD","PF_XAUTUSD"],"signal_count":len(todays_signals),"signals":todays_signals}
-        (archive_dir/"metadata.json").write_text(json.dumps(metadata,ensure_ascii=False,indent=2)+"\n",encoding="utf-8")
-        update_daily_package(archive_dir,cycle_id,"manual",metadata,state)
-        return 0 if send_text(report_text) else 1
+            metadata={"cycle_id":cycle_id,"report_type":report_type,"engine_id":selected_engine,
+                      "report_number":report_number,"created_at_tehran":datetime.now(REPORT_TZ).isoformat(),
+                      "symbols":["PF_XBTUSD","PF_XAUTUSD"],"signal_count":len(todays_signals),
+                      "signals":todays_signals}
+            (archive_dir/"metadata.json").write_text(json.dumps(metadata,ensure_ascii=False,indent=2)+"\\n",encoding="utf-8")
+            update_daily_package(archive_dir,cycle_id,report_type,metadata,state)
+            delivered=send_text(report_text)
+            all_delivered=all_delivered and delivered
+            if not delivered:
+                LOG.error("%s report delivery failed for engine %s",report_type,selected_engine)
+        return 0 if all_delivered else 1
 
     pending=state.get("pending_signal_report")
     if isinstance(pending,list) and pending:
@@ -1294,6 +1314,6 @@ def run(manual_report=False,status_report=False,manual_engine=1):
 
 if __name__=="__main__":
     logging.basicConfig(level=os.getenv("LOG_LEVEL","INFO"),format="%(asctime)s %(levelname)s %(message)s")
-    p=argparse.ArgumentParser();p.add_argument("--manual-report",action="store_true");p.add_argument("--manual-engine",type=int,choices=(1,2),default=1);p.add_argument("--status-report",action="store_true");a=p.parse_args()
-    try:raise SystemExit(0 if run(a.manual_report,a.status_report,a.manual_engine)>=0 else 1)
+    p=argparse.ArgumentParser();p.add_argument("--manual-report",action="store_true");p.add_argument("--manual-engine",type=int,choices=(1,2),default=1);p.add_argument("--daily-report",action="store_true");p.add_argument("--status-report",action="store_true");a=p.parse_args()
+    try:raise SystemExit(0 if run(a.manual_report,a.status_report,a.manual_engine,a.daily_report)>=0 else 1)
     except Exception:LOG.exception("Scanner 5 cycle failed");raise SystemExit(1)
