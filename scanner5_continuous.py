@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Scanner 5 Telegram controls and independent scan/report scheduler."""
 from __future__ import annotations
-import json, logging, os, signal, subprocess, sys, threading, time
+import json, logging, os, queue, signal, subprocess, sys, threading, time
 from datetime import datetime, timezone
 from pathlib import Path
 from zoneinfo import ZoneInfo
@@ -45,7 +45,7 @@ class TelegramControl:
         self.offset=0
         self.stop=threading.Event()
         self.manual=threading.Event()
-        self.manual_engine=1
+        self.manual_requests=queue.Queue()
         self.status=threading.Event()
         self.status.set()
         self.state_dirty=threading.Event()
@@ -148,9 +148,10 @@ class TelegramControl:
             self.state_dirty.set()
             self.api("sendMessage",{"chat_id":self.chat,"text":"Scanner 5 DISABLED; the active scan will be stopped."})
         elif action in ("s5_manual:1","s5_manual:2"):
-            self.manual_engine=int(action[-1])
+            requested_engine=int(action[-1])
+            self.manual_requests.put(requested_engine)
             self.manual.set()
-            self.api("sendMessage",{"chat_id":self.chat,"text":f"Manual report for motor {self.manual_engine} queued."})
+            self.api("sendMessage",{"chat_id":self.chat,"text":f"گزارش دستی موتور {requested_engine} در صف قرار گرفت."})
         elif action in ("s5_baskets","s5_movers","s5_adxer"):
             from scanner import read_state_document
             document=read_state_document()
@@ -383,7 +384,8 @@ def run_session():
     control.start()
     deadline=time.monotonic()+SESSION_MINUTES*60
     scan_process=None
-    manual_process=None
+    manual_processes={}
+    manual_pending=set()
     daily_process=None
     daily_process_day=None
     daily_retry_after=0.0
@@ -396,11 +398,19 @@ def run_session():
 
             if control.manual.is_set():
                 control.manual.clear()
-                if manual_process is None or manual_process.poll() is not None:
-                    manual_process=_launch(["--manual-report","--manual-engine",str(control.manual_engine)])
-                    LOG.info("Independent manual report for motor %s started",control.manual_engine)
-                else:
-                    LOG.info("Manual report already running; duplicate request coalesced")
+                while True:
+                    try:
+                        manual_pending.add(int(control.manual_requests.get_nowait()))
+                    except queue.Empty:
+                        break
+            for requested_engine in sorted(tuple(manual_pending)):
+                active=manual_processes.get(requested_engine)
+                if active is None or active.poll() is not None:
+                    manual_processes[requested_engine]=_launch(
+                        ["--manual-report","--manual-engine",str(requested_engine)]
+                    )
+                    manual_pending.discard(requested_engine)
+                    LOG.info("Independent manual report for motor %s started",requested_engine)
 
             now=datetime.now(TEHRAN)
             today=now.date().isoformat()
@@ -409,11 +419,12 @@ def run_session():
                 daily_process=_launch(["--daily-report"])
                 LOG.info("Separate 23:30 Tehran aggregate reports for both engines started for %s",today)
 
-            if manual_process is not None and manual_process.poll() is not None:
-                code=manual_process.returncode
-                LOG.info("Manual report finished with exit code %s",code)
-                persist_runtime_state(force=True)
-                manual_process=None
+            for completed_engine,process in list(manual_processes.items()):
+                if process.poll() is not None:
+                    LOG.info("Manual report for motor %s finished with exit code %s",
+                             completed_engine,process.returncode)
+                    persist_runtime_state(force=True)
+                    manual_processes.pop(completed_engine,None)
 
             if daily_process is not None and daily_process.poll() is not None:
                 code=daily_process.returncode
@@ -455,7 +466,8 @@ def run_session():
         return 0
     finally:
         _stop_process(scan_process,"market scan")
-        _stop_process(manual_process,"manual report")
+        for completed_engine,process in list(manual_processes.items()):
+            _stop_process(process,f"manual report engine {completed_engine}")
         _stop_process(daily_process,"daily report")
         control.stop.set()
         if control.thread:
