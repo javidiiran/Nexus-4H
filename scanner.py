@@ -1054,7 +1054,7 @@ def next_auto_report_number(now=None):
             data["auto_report_sequence"]=0
         data["auto_report_sequence"]=int(data.get("auto_report_sequence",0) or 0)+1
         tmp=path.with_suffix(".tmp")
-        tmp.write_text(json.dumps(data,ensure_ascii=False,indent=2)+"\\n",encoding="utf-8")
+        tmp.write_text(json.dumps(data,ensure_ascii=False,indent=2)+"\n",encoding="utf-8")
         tmp.replace(path)
         return data["auto_report_sequence"]
 
