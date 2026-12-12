@@ -735,7 +735,7 @@ def run_engine_cycle(state, tickers=None, engine_id=1):
     cross_time_ms = int(gate["cross"]["time"])
     current = [
         symbol for symbol, item in results.items()
-        if f"{symbol}|{direction}|{item['basket_entered_at_ms']}|{cross_time_ms}|{engine_version}" not in emitted_keys
+        if f"{engine_id}|{symbol}|{direction}|{item['basket_entered_at_ms']}|{cross_time_ms}|{engine_version}" not in emitted_keys
     ]
     already_signaled = len(results) - len(current)
     initial_filter_input = len(current)
