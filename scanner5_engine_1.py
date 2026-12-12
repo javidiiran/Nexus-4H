@@ -8,6 +8,7 @@ from typing import Any
 import scanner as sc
 
 ENGINE_VERSION = "scanner5-basket-pivot-v2"
+MOTOR_ID = 1
 BASKET_SIZE = 10
 SIX_HOUR_MS = 6 * 60 * 60 * 1000
 SIX_HOUR_BATCH_SIZE = 6
@@ -448,7 +449,7 @@ def _btc_gate(state=None, timeframe="1h", lifecycle_key=None):
 
     def start_message(direction):
         circle = "🟢" if direction == "BUY" else "🔴"
-        return f"BTC STARTED | MOTOR {id}\n{circle} BITCOIN — {direction}"
+        return f"BTC STARTED | MOTOR {MOTOR_ID}\n{circle} BITCOIN — {direction}"
 
     def end_message(direction):
         circle = "🟢" if direction == "BUY" else "🔴"
@@ -635,7 +636,7 @@ def run_engine_cycle(state, tickers=None, shared_basket=None):
     """Run BTC gate, union of two six-hour baskets, and the four-stage funnel."""
     tickers = tickers if isinstance(tickers, dict) else sc.get_tickers()
     state = state if isinstance(state, dict) else {}
-    engine_id = 1
+    engine_id = MOTOR_ID
     gate_timeframe = "1h"
     engine_version = ENGINE_VERSION
     lifecycle_key = "btc_scan_lifecycle"
