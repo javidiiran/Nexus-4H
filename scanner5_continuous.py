@@ -396,8 +396,8 @@ def run_session():
                     daily_process=manual_process
                     LOG.info("The active manual report will also satisfy the 23:30 daily report")
                 else:
-                    daily_process=_launch(["--manual-report"])
-                    LOG.info("Independent 23:50 Tehran daily report started for %s",today)
+                    daily_process=_launch(["--daily-report"])
+                    LOG.info("Separate 23:30 Tehran aggregate reports for both engines started for %s",today)
 
             if manual_process is not None and manual_process.poll() is not None:
                 code=manual_process.returncode
@@ -407,7 +407,7 @@ def run_session():
 
             if daily_process is not None and daily_process.poll() is not None:
                 code=daily_process.returncode
-                LOG.info("23:50 daily report finished with exit code %s",code)
+                LOG.info("23:30 two-engine daily aggregate finished with exit code %s",code)
                 if code==0:
                     mark_daily(daily_process_day)
                     persist_runtime_state(force=True)
