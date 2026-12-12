@@ -78,12 +78,26 @@ class TelegramControl:
         now_ms=int(time.time()*1000)
         count_box={"count":0}
         def mutate(state):
-            history=state.get("daily_signal_history",[])
-            count_box["count"]=len(history) if isinstance(history,list) else 0
-            state["daily_signal_history"]=[]
-            state.pop("pending_signal_report",None)
-            state.pop("pending_signal_reports_by_engine",None)
-            state["signal_history_cleared_at_ms"]=now_ms
+            total = 0
+            engines = state.get("engines", {})
+            if isinstance(engines, dict):
+                for engine_id in ("1", "2"):
+                    engine_state = engines.get(engine_id, {})
+                    if not isinstance(engine_state, dict):
+                        engine_state = {}
+                    history = engine_state.get("daily_signal_history", [])
+                    total += len(history) if isinstance(history, list) else 0
+                    engine_state["daily_signal_history"] = []
+                    engine_state["emitted_cross_keys"] = []
+                    engine_state.pop("pending_signal_report", None)
+                    engines[engine_id] = engine_state
+                state["engines"] = engines
+            legacy = state.get("daily_signal_history", [])
+            total += len(legacy) if isinstance(legacy, list) else 0
+            state["daily_signal_history"] = []
+            state.pop("pending_signal_report", None)
+            state["signal_history_cleared_at_ms"] = now_ms
+            count_box["count"] = total
             return state
         update_state_document(mutate)
         self.state_dirty.set()
