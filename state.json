@@ -309,7 +309,7 @@
       "PF_BCHUSD|BUY|1797001200000",
       "PF_TIAUSD|SELL|1797026400000|scanner5-dual-smc-v4"
     ],
-    "last_cycle_at_ms": 1797102532607,
+    "last_cycle_at_ms": 1797102882687,
     "last_symbols_scanned": 0,
     "last_signals_count": 0,
     "last_data_errors": 0,
@@ -364,7 +364,7 @@
               "active": false,
               "reason": "waiting for aligned closed BTC 15m SMC box and price breakout",
               "direction": "SELL",
-              "confirmation_remaining_ms": 17468388
+              "confirmation_remaining_ms": 17117540
             },
             "basket_size": 0,
             "funnel": {
@@ -397,7 +397,7 @@
             "active": false,
             "reason": "waiting for aligned closed BTC 15m SMC box and price breakout",
             "direction": "SELL",
-            "confirmation_remaining_ms": 17468388
+            "confirmation_remaining_ms": 17117540
           },
           "basket": []
         }
