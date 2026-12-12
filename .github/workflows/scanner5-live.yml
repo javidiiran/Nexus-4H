@@ -18,13 +18,10 @@ on:
 permissions:
   contents: write
   actions: write
-concurrency:
-  group: scanner5-live
-  cancel-in-progress: false
 jobs:
-  scan:
+  validate:
     runs-on: ubuntu-latest
-    timeout-minutes: 360
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v7
         with:
@@ -126,6 +123,23 @@ jobs:
               engine._impulse_signal_line = saved["impulse_line"]
           print("Scanner 5 new engine smoke tests passed")
           PY
+
+  scan:
+    needs: validate
+    runs-on: ubuntu-latest
+    timeout-minutes: 360
+    concurrency:
+      group: scanner5-live
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: true
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.11"
+          cache: pip
+      - run: pip install -r requirements.txt
       - name: Run Scanner 5 continuous session
         env:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
