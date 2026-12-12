@@ -967,7 +967,7 @@ class IndependentEngineCopyTests(unittest.TestCase):
     def test_engine_copies_use_only_their_own_btc_gate_and_lifecycle(self):
         calls1, calls2 = [], []
         with patch.object(engine1, "_btc_gate", side_effect=lambda state, **kw:
-                          (None, {"active": False, "reason": "test"})) as gate1, \\
+                          (None, {"active": False, "reason": "test"})) as gate1, \
              patch.object(engine2, "_btc_gate", side_effect=lambda state, **kw:
                           (None, {"active": False, "reason": "test"})) as gate2:
             state1, signals1, basket1, report1, btc1 = engine1.run_engine_cycle({}, {})
