@@ -1100,10 +1100,7 @@ def run(manual_report=False,status_report=False):
         cycle_id=datetime.now(REPORT_TZ).strftime("%Y%m%dT%H%M%S_%f")+f"-{os.getpid()}"
         archive_dir=Path(__file__).resolve().parent/"reports"/datetime.now(REPORT_TZ).strftime("%Y/%m/%d")/cycle_id
         archive_dir.mkdir(parents=True,exist_ok=True)
-        try:
-            from scanner5_display import send_signal_charts
-            send_signal_charts(["PF_XBTUSD","PF_XAUTUSD"],[],archive_dir=str(archive_dir))
-        except Exception as e:LOG.warning("Charts unavailable for manual report; text continues: %s",e)
+        # Manual reports are text-only; chart archives are reserved for automatic reports.
         report_text=build_message([],state,tickers,True)
         (archive_dir/"manual-report.txt").write_text(report_text+"\n",encoding="utf-8")
         today=datetime.now(REPORT_TZ).date()
