@@ -496,11 +496,25 @@ def _btc_gate(state=None, timeframe="1h", lifecycle_key=None):
 
     if status == "start_pending":
         direction = lifecycle["direction"]
+        if now_ms >= int(lifecycle.get("confirmation_deadline_ms", 0) or 0):
+            lifecycle["status"] = "expired"
+            state[lifecycle_key] = lifecycle
+            return inactive("BTC five-hour cross window expired before START delivery",
+                            direction=direction,
+                            scan_ends_ms=lifecycle.get("confirmation_deadline_ms"))
         if sc.send_text(start_message(direction)):
             started_ms = int(time.time() * 1000)
+            # The five-hour eligibility window is anchored to the BTC cross
+            # confirmation, not restarted when SMC happens to confirm.
+            end_ms = int(lifecycle["confirmation_deadline_ms"])
+            if started_ms >= end_ms:
+                lifecycle["status"] = "expired"
+                state[lifecycle_key] = lifecycle
+                return inactive("BTC five-hour cross window expired before START delivery",
+                                direction=direction, scan_ends_ms=end_ms)
             lifecycle.update({
                 "status": "active", "start_ms": started_ms,
-                "end_ms": started_ms + BTC_WINDOW_MS,
+                "end_ms": end_ms,
             })
             state[lifecycle_key] = lifecycle
             gate = {
@@ -510,14 +524,14 @@ def _btc_gate(state=None, timeframe="1h", lifecycle_key=None):
                 "elapsed_ms": max(0, started_ms - int(lifecycle["cross_confirmed_ms"])),
                 "btc_smc": lifecycle.get("btc_smc"),
                 "scan_started_ms": started_ms,
-                "scan_ends_ms": started_ms + BTC_WINDOW_MS,
+                "scan_ends_ms": end_ms,
                 "scan_elapsed_ms": 0,
             }
             return gate, {
                 "active": True, "direction": direction, "elapsed_ms": 0,
-                "remaining_ms": BTC_WINDOW_MS,
+                "remaining_ms": max(0, end_ms - started_ms),
                 "scan_started_ms": started_ms,
-                "scan_ends_ms": started_ms + BTC_WINDOW_MS,
+                "scan_ends_ms": end_ms,
                 "btc_smc": lifecycle.get("btc_smc"),
             }
         state[lifecycle_key] = lifecycle
