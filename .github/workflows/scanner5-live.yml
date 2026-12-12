@@ -25,10 +25,10 @@ jobs:
     steps:
       - name: Clean inactive runs without interrupting live scans
         env:
-          GH_TOKEN: \${{ github.token }}
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -uo pipefail
-          runs=$(gh api --paginate "repos/\${GITHUB_REPOSITORY}/actions/workflows/scanner5-live.yml/runs?per_page=100" --jq '.workflow_runs[] | [.id, .status] | @tsv') || {
+          runs=$(gh api --paginate "repos/${GITHUB_REPOSITORY}/actions/workflows/scanner5-live.yml/runs?per_page=100" --jq '.workflow_runs[] | [.id, .status] | @tsv') || {
             echo "Warning: unable to list previous runs; continuing without cleanup."
             exit 0
           }
@@ -36,10 +36,10 @@ jobs:
             [[ -z "$run_id" || "$run_id" == "$GITHUB_RUN_ID" ]] && continue
             case "$run_status" in
               queued|waiting|pending|requested)
-                gh api --method POST "repos/\${GITHUB_REPOSITORY}/actions/runs/$run_id/cancel" || echo "Warning: unable to cancel queued run $run_id"
+                gh api --method POST "repos/${GITHUB_REPOSITORY}/actions/runs/$run_id/cancel" || echo "Warning: unable to cancel queued run $run_id"
                 ;;
               completed)
-                gh api --method DELETE "repos/\${GITHUB_REPOSITORY}/actions/runs/$run_id" || echo "Warning: unable to delete completed run $run_id"
+                gh api --method DELETE "repos/${GITHUB_REPOSITORY}/actions/runs/$run_id" || echo "Warning: unable to delete completed run $run_id"
                 ;;
               *)
                 echo "Preserving run $run_id with status $run_status"
