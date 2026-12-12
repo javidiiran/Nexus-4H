@@ -1060,11 +1060,14 @@ class IndependentEngineCopyTests(unittest.TestCase):
 
     def test_engine_cycles_run_in_parallel_and_failure_is_isolated(self):
         barrier = threading.Barrier(2)
+        sessions = {}
         def motor_one(state, tickers, shared_basket=None):
+            sessions[1] = scanner._active_http_session()
             barrier.wait(timeout=3)
             state["completed"] = "motor-1"
             return state, [], [], {"chain_valid": True}, {"active": True}
         def motor_two(state, tickers, shared_basket=None):
+            sessions[2] = scanner._active_http_session()
             barrier.wait(timeout=3)
             raise RuntimeError("simulated motor 2 failure")
         outputs = scanner.run_engine_cycles_concurrently(
@@ -1073,6 +1076,7 @@ class IndependentEngineCopyTests(unittest.TestCase):
         )
         self.assertEqual(outputs["1"]["result"][0]["completed"], "motor-1")
         self.assertIn("error", outputs["2"])
+        self.assertIsNot(sessions[1], sessions[2])
 
     def test_engine_copies_use_only_their_own_btc_gate_and_lifecycle(self):
         calls1, calls2 = [], []

@@ -411,7 +411,7 @@ def send_text(message, reply_markup=None):
             payload={"chat_id":chat,"text":chunk,"disable_web_page_preview":True}
             if reply_markup and index==len(chunks):
                 payload["reply_markup"]=json.dumps(reply_markup,ensure_ascii=False)
-            response=SESSION.post(f"https://api.telegram.org/bot{token}/sendMessage",
+            response=_active_http_session().post(f"https://api.telegram.org/bot{token}/sendMessage",
                 data=payload,timeout=60)
             response.raise_for_status()
             if not response.json().get("ok"):raise RuntimeError("Telegram sendMessage returned ok=false")
