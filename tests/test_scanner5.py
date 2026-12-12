@@ -633,7 +633,7 @@ class Scanner5ReportTests(unittest.TestCase):
         with patch.object(scanner, "context_text", return_value="market status"), \
              patch.object(scanner, "report_indicator_lines", return_value=[]):
             report = scanner.build_message([], state, {}, manual=True)
-        self.assertIn("سیگنال‌های موتور جدید: 0 | سوابق موتور قبلی: 0", report)
+        self.assertIn("تعداد سیگنال‌های موتور 1: 0", report)
         self.assertIn("اجتماع سبدهای مجاز: 2", report)
         self.assertIn("سبد رشد/افت ۶ساعته: 1", report)
         self.assertIn("سبد ADX+ER شش‌ساعته: 1", report)
