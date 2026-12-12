@@ -264,6 +264,66 @@ def save_state(candidate):
             else:
                 merged.pop("pending_signal_report",None)
 
+        # Merge engine-local state independently. A Telegram clear that races
+        # an in-flight scan wins for all signals created before the clear time.
+        candidate_engines=candidate.get("engines",{}) if isinstance(candidate.get("engines"),dict) else {}
+        latest_engines=latest.get("engines",{}) if isinstance(latest.get("engines"),dict) else {}
+        merged_engines={}
+        for engine_key in ("1","2"):
+            ce=candidate_engines.get(engine_key,{})
+            le=latest_engines.get(engine_key,{})
+            ce=ce if isinstance(ce,dict) else {}
+            le=le if isinstance(le,dict) else {}
+            em=dict(le)
+            em.update(ce)
+            clear_at=max(
+                int(candidate.get("signal_history_cleared_at_ms",0) or 0),
+                int(latest.get("signal_history_cleared_at_ms",0) or 0),
+            )
+            histories={}
+            for item in list(le.get("daily_signal_history",[]))+list(ce.get("daily_signal_history",[])):
+                if not isinstance(item,dict):
+                    continue
+                try:
+                    stamp=int(item.get("signal_time_ms",0) or 0)
+                    if clear_at and stamp<=clear_at:
+                        continue
+                    removed_at=int(exclusion_times.get(str(item.get("symbol","")).upper(),0) or 0)
+                    if removed_at and stamp>=removed_at:
+                        continue
+                    if not before_or_after_day_clear(item):
+                        continue
+                    identity=(item.get("engine_id",engine_key),stamp,item.get("symbol"),
+                              item.get("direction"),item.get("signal_price"))
+                    histories[identity]=item
+                except Exception:
+                    continue
+            em["daily_signal_history"]=sorted(
+                histories.values(),key=lambda item:int(item.get("signal_time_ms",0) or 0)
+            )
+            if clear_at and clear_at>max(
+                int(ce.get("signal_history_cleared_at_ms",0) or 0),
+                int(le.get("signal_history_cleared_at_ms",0) or 0),
+            ):
+                em["emitted_cross_keys"]=[]
+            else:
+                em["emitted_cross_keys"]=list(dict.fromkeys(
+                    list(le.get("emitted_cross_keys",[]))+list(ce.get("emitted_cross_keys",[]))
+                ))[-5000:]
+            pending={}
+            for item in list(le.get("pending_signal_report",[]))+list(ce.get("pending_signal_report",[])):
+                if isinstance(item,dict):
+                    ident=(item.get("signal_time_ms"),item.get("symbol"),item.get("direction"))
+                    pending[ident]=item
+            em["pending_signal_report"]=[
+                item for item in pending.values() if before_or_after_day_clear(item)
+            ]
+            if not em["pending_signal_report"]:
+                em.pop("pending_signal_report",None)
+            em["engine_id"]=int(engine_key)
+            merged_engines[engine_key]=em
+        merged["engines"]=merged_engines
+
         merged["emitted_cross_keys"]=list(dict.fromkeys(
             list(latest.get("emitted_cross_keys",[]))+list(candidate.get("emitted_cross_keys",[]))
         ))[-5000:]
