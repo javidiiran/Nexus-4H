@@ -7,6 +7,8 @@ from unittest.mock import patch
 
 import scanner
 import scanner5_engine as engine
+import scanner5_engine_1 as engine1
+import scanner5_engine_2 as engine2
 from scanner5_continuous import TelegramControl
 
 
@@ -933,6 +935,52 @@ class Scanner5BasketSnapshotTests(unittest.TestCase):
                          [f"PF_DOWN{i:02d}" for i in range(12, 2, -1)])
         self.assertNotIn("PF_NO_DATA", [x[0] for x in buy + sell])
         self.assertNotIn("PF_NONFINITE", [x[0] for x in buy + sell])
+
+
+class IndependentEngineCopyTests(unittest.TestCase):
+    def test_engine_copies_are_full_parallel_implementations_with_only_btc_gate_difference(self):
+        import inspect
+        source1 = inspect.getsource(engine1.run_engine_cycle)
+        source2 = inspect.getsource(engine2.run_engine_cycle)
+        normalized1 = source1.replace("engine_id = 1", "engine_id = ENGINE")
+        normalized2 = source2.replace("engine_id = 2", "engine_id = ENGINE")
+        normalized1 = normalized1.replace('gate_timeframe = "1h"', 'gate_timeframe = "BTC_TF"')
+        normalized2 = normalized2.replace('gate_timeframe = "30m"', 'gate_timeframe = "BTC_TF"')
+        normalized1 = normalized1.replace('engine_version = ENGINE_VERSION', 'engine_version = ENGINE_VER')
+        normalized2 = normalized2.replace('engine_version = ENGINE_VERSION + "-btc30m"', 'engine_version = ENGINE_VER')
+        normalized1 = normalized1.replace('lifecycle_key = "btc_scan_lifecycle"', 'lifecycle_key = BTC_LIFECYCLE')
+        normalized2 = normalized2.replace('lifecycle_key = "btc_scan_lifecycle_30m"', 'lifecycle_key = BTC_LIFECYCLE')
+        for engine_number in (1, 2):
+            normalized1 = normalized1.replace(
+                f"scanner5-four-stage-v1-engine-{engine_number}",
+                "scanner5-four-stage-v1-engine-N"
+            )
+            normalized2 = normalized2.replace(
+                f"scanner5-four-stage-v1-engine-{engine_number}",
+                "scanner5-four-stage-v1-engine-N"
+            )
+        self.assertEqual(normalized1, normalized2)
+        self.assertEqual(engine1.ENGINE_VERSION, engine2.ENGINE_VERSION)
+        self.assertEqual(engine1.run_engine_cycle.__module__, "scanner5_engine_1")
+        self.assertEqual(engine2.run_engine_cycle.__module__, "scanner5_engine_2")
+
+    def test_engine_copies_use_only_their_own_btc_gate_and_lifecycle(self):
+        calls1, calls2 = [], []
+        with patch.object(engine1, "_btc_gate", side_effect=lambda state, **kw:
+                          (None, {"active": False, "reason": "test"})) as gate1, \\
+             patch.object(engine2, "_btc_gate", side_effect=lambda state, **kw:
+                          (None, {"active": False, "reason": "test"})) as gate2:
+            state1, signals1, basket1, report1, btc1 = engine1.run_engine_cycle({}, {})
+            state2, signals2, basket2, report2, btc2 = engine2.run_engine_cycle({}, {})
+        self.assertEqual(gate1.call_args.kwargs["timeframe"], "1h")
+        self.assertEqual(gate1.call_args.kwargs["lifecycle_key"], "btc_scan_lifecycle")
+        self.assertEqual(gate2.call_args.kwargs["timeframe"], "30m")
+        self.assertEqual(gate2.call_args.kwargs["lifecycle_key"], "btc_scan_lifecycle_30m")
+        self.assertIsNot(state1, state2)
+        self.assertEqual(state1["last_filter_report"]["report_version"],
+                         "scanner5-four-stage-v1-engine-1")
+        self.assertEqual(state2["last_filter_report"]["report_version"],
+                         "scanner5-four-stage-v1-engine-2")
 
 
 if __name__ == "__main__":
