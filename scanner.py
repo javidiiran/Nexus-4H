@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Scanner 5: independent Kraken Futures scanner. No orders are ever placed."""
 from __future__ import annotations
-import argparse, copy, json, logging, math, os, time
+import argparse, copy, json, logging, math, os, threading, time
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from contextlib import contextmanager
 try:
     import fcntl
@@ -17,6 +18,10 @@ STATE_PATH=Path(os.getenv("STATE_PATH","state.json")); STATE_KEY="scanner5_v1"; 
 INTERVALS={"1m":60000,"5m":300000,"15m":900000,"30m":1800000,"1h":3600000,"4h":14400000,"1d":86400000}; CANDLE_LIMIT=500; IMPULSE_LENGTH=34; IMPULSE_SIGNAL_LENGTH=9; RSI_LENGTH=14
 LOG=logging.getLogger("scanner5"); SESSION=requests.Session()
 SESSION.headers.update({"User-Agent":"Scanner5-Kraken-Futures/1.0","Accept":"application/json"})
+_HTTP_LOCAL = threading.local()
+
+def _active_http_session():
+    return getattr(_HTTP_LOCAL, "session", SESSION)
 @dataclass(frozen=True)
 class Candle:
     time:int; open:float; high:float; low:float; close:float; volume:float=0.0
@@ -24,7 +29,7 @@ def api(url,params=None):
     last=None
     for attempt in range(4):
         try:
-            r=SESSION.get(url,params=params,timeout=25);r.raise_for_status();d=r.json()
+            r=_active_http_session().get(url,params=params,timeout=25);r.raise_for_status();d=r.json()
             if isinstance(d,dict) and d.get("error"):raise RuntimeError(str(d["error"]))
             return d
         except Exception as e:last=e;time.sleep(.7*(attempt+1))
@@ -349,6 +354,43 @@ def save_state(candidate):
         data[STATE_KEY]=merged
         _write_state_document_unlocked(data)
         return merged
+
+def run_engine_cycles_concurrently(engine_runners, engine_states, tickers, shared_basket):
+    """Run both standalone engines simultaneously with isolated state and HTTP sessions."""
+    results = {}
+
+    def invoke(engine_id):
+        runner = engine_runners[engine_id]
+        session = requests.Session()
+        session.headers.update(SESSION.headers)
+        _HTTP_LOCAL.session = session
+        try:
+            return runner(
+                engine_states[str(engine_id)], tickers,
+                shared_basket=shared_basket,
+            )
+        finally:
+            session.close()
+            try:
+                del _HTTP_LOCAL.session
+            except AttributeError:
+                pass
+
+    with ThreadPoolExecutor(max_workers=2, thread_name_prefix="scanner5-engine") as pool:
+        futures = {
+            pool.submit(invoke, engine_id): str(engine_id)
+            for engine_id in (1, 2)
+        }
+        for future in as_completed(futures):
+            key = futures[future]
+            try:
+                results[key] = {"result": future.result()}
+            except Exception as exc:
+                LOG.exception("Scanner 5 engine %s cycle failed independently", key)
+                results[key] = {"error": exc}
+    return results
+
+
 def send_text(message, reply_markup=None):
     token=os.getenv("TELEGRAM_BOT_TOKEN","").strip();chat=os.getenv("TELEGRAM_CHAT_ID","").strip()
     if not token or not chat:
@@ -1302,38 +1344,71 @@ def run(manual_report=False,status_report=False,manual_engine=1,daily_report=Fal
                 return -1
             engine_state.pop("pending_signal_report", None)
 
+    import scanner5_engine_1 as engine_module_1
+    import scanner5_engine_2 as engine_module_2
     from scanner5_engine_1 import run_engine_cycle as run_engine_cycle_1, ENGINE_VERSION as ENGINE_VERSION_1
     from scanner5_engine_2 import run_engine_cycle as run_engine_cycle_2, ENGINE_VERSION as ENGINE_VERSION_2
+
+    # Advance the common six-hour market-data snapshot exactly once per cycle.
+    # Both engines read the same snapshot; their entry clocks remain private.
+    shared_cache = state.get("six_hour_universe_cache")
+    now_ms = int(time.time() * 1000)
+    expected_bucket = (now_ms // engine_module_1.SIX_HOUR_MS) * engine_module_1.SIX_HOUR_MS - engine_module_1.SIX_HOUR_MS
+    if (not isinstance(shared_cache, dict)
+            or not shared_cache.get("complete")
+            or int(shared_cache.get("bucket_start_ms", 0) or 0) != expected_bucket):
+        basket_builder_state = {"six_hour_universe_cache": shared_cache}
+        try:
+            shared_cache = engine_module_1._refresh_six_hour_universe(
+                basket_builder_state, set(state.get("excluded_symbols", []))
+            )
+        except Exception as exc:
+            LOG.exception("Shared basket snapshot refresh failed")
+            shared_cache = {
+                "complete": False, "bucket_start_ms": expected_bucket,
+                "metrics": {}, "pending": [], "failed": [],
+                "last_batch_errors": 1, "refresh_error": str(exc),
+            }
+        state["six_hour_universe_cache"] = shared_cache
     shared_basket = {
-        "six_hour_universe_cache": state.get("six_hour_universe_cache"),
-        "basket_entries": state.get("basket_entries", {}),
+        "six_hour_universe_cache": shared_cache,
+        "basket_refresh_done": True,
     }
-    per_engine = {}
+
+    engine_runners = {1: run_engine_cycle_1, 2: run_engine_cycle_2}
+    engine_states = {}
     for engine_id in (1, 2):
-        engine_state = engines[str(engine_id)]
+        engine_state = copy.deepcopy(engines[str(engine_id)])
         engine_state["excluded_symbols"] = list(state.get("excluded_symbols", []))
         engine_state["basket_exclusions"] = copy.deepcopy(state.get("basket_exclusions", {}))
-        try:
-            engine_runner = run_engine_cycle_1 if engine_id == 1 else run_engine_cycle_2
-            result_state, raw_signals, engine_basket, filter_report, gate_report = engine_runner(
-                engine_state, tickers, shared_basket=shared_basket
-            )
-        except Exception:
-            LOG.exception("Scanner 5 engine %s cycle failed", engine_id)
-            # Failure of one engine must not prevent the other engine from running.
-            per_engine[str(engine_id)] = {"error": "cycle_failed", "signals": [], "basket": []}
+        engine_states[str(engine_id)] = engine_state
+
+    cycle_outputs = run_engine_cycles_concurrently(
+        engine_runners, engine_states, tickers, shared_basket
+    )
+    per_engine = {}
+    for engine_id in (1, 2):
+        key = str(engine_id)
+        output = cycle_outputs.get(key, {})
+        if "result" not in output:
+            per_engine[key] = {"error": "cycle_failed", "signals": [], "basket": []}
             continue
+        result_state, raw_signals, engine_basket, filter_report, gate_report = output["result"]
         result_state["engine_id"] = engine_id
         for signal in raw_signals:
             signal["engine_id"] = engine_id
-        per_engine[str(engine_id)] = {
+        per_engine[key] = {
             "state": result_state, "signals": raw_signals, "basket": engine_basket,
             "filter_report": filter_report, "gate_report": gate_report,
         }
-        engines[str(engine_id)] = result_state
+        engines[key] = result_state
 
-    state["six_hour_universe_cache"] = shared_basket.get("six_hour_universe_cache")
-    state["basket_entries"] = shared_basket.get("basket_entries", state.get("basket_entries", {}))
+    state["six_hour_universe_cache"] = shared_cache
+    for mirror_key in ("1", "2"):
+        mirror_state = engines.get(mirror_key, {})
+        if isinstance(mirror_state, dict) and isinstance(mirror_state.get("basket_entries"), dict):
+            state["basket_entries"] = copy.deepcopy(mirror_state["basket_entries"])
+            break
     # Keep one shared basket snapshot for Telegram basket controls; engines retain
     # their own lifecycle, funnel, dedupe and signal history.
     available_baskets = [v.get("basket", []) for v in per_engine.values() if v.get("basket")]

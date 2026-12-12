@@ -453,7 +453,7 @@ def _btc_gate(state=None, timeframe="1h", lifecycle_key=None):
 
     def end_message(direction):
         circle = "🟢" if direction == "BUY" else "🔴"
-        return f"BTC ENDED | MOTOR {id}\n{circle} BITCOIN — {direction}"
+        return f"BTC ENDED | MOTOR {MOTOR_ID}\n{circle} BITCOIN — {direction}"
 
     # An active scan window is independent of the age of the original cross.
     if status == "active":
@@ -660,9 +660,10 @@ def run_engine_cycle(state, tickers=None, shared_basket=None):
         cache = (shared_basket.get("six_hour_universe_cache")
                  if isinstance(shared_basket, dict) else None)
         if not isinstance(cache, dict) or not cache.get("complete"):
-            cache = _refresh_six_hour_universe(state, excluded)
-            if isinstance(shared_basket, dict):
-                shared_basket["six_hour_universe_cache"] = cache
+            if not (isinstance(shared_basket, dict) and shared_basket.get("basket_refresh_done")):
+                cache = _refresh_six_hour_universe(state, excluded)
+                if isinstance(shared_basket, dict):
+                    shared_basket["six_hour_universe_cache"] = cache
         # Both engines need the exact same cache for their basket display and ranking.
         state["six_hour_universe_cache"] = cache
     except Exception as exc:
@@ -709,8 +710,7 @@ def run_engine_cycle(state, tickers=None, shared_basket=None):
             }
 
     basket_now_ms = int(time.time() * 1000)
-    old_entries = (shared_basket.get("basket_entries", {})
-                   if isinstance(shared_basket, dict) else state.get("basket_entries", {}))
+    old_entries = state.get("basket_entries", {})
     if not isinstance(old_entries, dict):
         old_entries = {}
     new_entries = {}
@@ -741,17 +741,11 @@ def run_engine_cycle(state, tickers=None, shared_basket=None):
             symbol, values, entered_at, direction, selection["sources"]
         )
     state["basket_entries"] = new_entries
-    if isinstance(shared_basket, dict):
-        shared_basket["basket_entries"] = new_entries
     cross_time_ms = int(gate["cross"]["time"])
     state["last_basket"] = basket
     state["last_basket_at_ms"] = basket_now_ms
     state["last_basket_direction"] = direction
     state["last_basket_cross_time_ms"] = cross_time_ms
-    if isinstance(shared_basket, dict):
-        shared_basket.update({"last_basket": basket, "last_basket_at_ms": basket_now_ms,
-                              "last_basket_direction": direction,
-                              "last_basket_cross_time_ms": cross_time_ms})
     refresh_basket_snapshot(state, direction, cross_time_ms)
     counts = {name: {"entered": 0, "passed": 0, "rejected": 0} for name in STAGES}
     emitted_keys = set(state.get("emitted_cross_keys", []))

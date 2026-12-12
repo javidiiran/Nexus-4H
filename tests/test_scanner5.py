@@ -1,4 +1,5 @@
 import tempfile
+import threading
 import time
 import unittest
 from pathlib import Path
@@ -981,8 +982,8 @@ class IndependentEngineCopyTests(unittest.TestCase):
         import inspect
         source1 = inspect.getsource(engine1.run_engine_cycle)
         source2 = inspect.getsource(engine2.run_engine_cycle)
-        normalized1 = source1.replace("engine_id = 1", "engine_id = ENGINE")
-        normalized2 = source2.replace("engine_id = 2", "engine_id = ENGINE")
+        normalized1 = source1
+        normalized2 = source2
         normalized1 = normalized1.replace('gate_timeframe = "1h"', 'gate_timeframe = "BTC_TF"')
         normalized2 = normalized2.replace('gate_timeframe = "30m"', 'gate_timeframe = "BTC_TF"')
         normalized1 = normalized1.replace('engine_version = ENGINE_VERSION', 'engine_version = ENGINE_VER')
@@ -1022,7 +1023,11 @@ class IndependentEngineCopyTests(unittest.TestCase):
             }}
         }
         tickers = {"PF_TEST": {"last": "110", "lastTime": "2026-12-12T19:00:00.000Z"}}
-        shared_basket = {}
+        shared_basket = {
+            "six_hour_universe_cache": cache,
+            "basket_refresh_done": True,
+        }
+        shared_basket_before = __import__("copy").deepcopy(shared_basket)
         outputs = []
         for module in (engine1, engine2):
             patchers = [
@@ -1049,8 +1054,25 @@ class IndependentEngineCopyTests(unittest.TestCase):
         self.assertEqual([x["symbol"] for x in basket1], ["PF_TEST"])
         self.assertEqual([x["symbol"] for x in basket2], ["PF_TEST"])
         self.assertIsNot(state1, state2)
+        self.assertEqual(shared_basket, shared_basket_before)
         self.assertEqual(funnel1["chain_valid"], True)
         self.assertEqual(funnel2["chain_valid"], True)
+
+    def test_engine_cycles_run_in_parallel_and_failure_is_isolated(self):
+        barrier = threading.Barrier(2)
+        def motor_one(state, tickers, shared_basket=None):
+            barrier.wait(timeout=3)
+            state["completed"] = "motor-1"
+            return state, [], [], {"chain_valid": True}, {"active": True}
+        def motor_two(state, tickers, shared_basket=None):
+            barrier.wait(timeout=3)
+            raise RuntimeError("simulated motor 2 failure")
+        outputs = scanner.run_engine_cycles_concurrently(
+            {1: motor_one, 2: motor_two},
+            {"1": {}, "2": {}}, {}, {"basket_refresh_done": True}
+        )
+        self.assertEqual(outputs["1"]["result"][0]["completed"], "motor-1")
+        self.assertIn("error", outputs["2"])
 
     def test_engine_copies_use_only_their_own_btc_gate_and_lifecycle(self):
         calls1, calls2 = [], []
