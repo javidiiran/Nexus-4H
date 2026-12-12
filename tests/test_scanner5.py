@@ -1071,5 +1071,75 @@ class IndependentEngineCopyTests(unittest.TestCase):
                          "scanner5-four-stage-v1-engine-2")
 
 
+class MotorLabelAndReportHeadingTests(unittest.TestCase):
+    def test_all_report_types_have_explicit_motor_and_signal_scope(self):
+        self.assertEqual(
+            scanner.report_heading("automatic", 1, 1),
+            "گزارش اتومات شماره 1 | موتور 1"
+        )
+        self.assertEqual(
+            scanner.report_heading("automatic", 2, 2),
+            "گزارش اتومات شماره 2 | موتور 2"
+        )
+        self.assertEqual(
+            scanner.report_heading("manual", 2),
+            "گزارش دستی | موتور 2 | سیگنال‌های روزانه موتور 2"
+        )
+        self.assertEqual(
+            scanner.report_heading("daily_aggregate", 1, 3),
+            "گزارش تجمیعی روزانه شماره 3 | موتور 1 | سیگنال‌های روزانه موتور 1"
+        )
+        self.assertEqual(
+            scanner.report_heading("pending", 2),
+            "گزارش اتومات معوق | موتور 2"
+        )
+
+    def test_btc_started_notifications_identify_the_owning_motor(self):
+        now_ms = int(time.time() * 1000)
+        notifications = []
+        for module, interval_ms, expected in (
+            (engine1, 60 * 60 * 1000, "BTC STARTED | MOTOR 1"),
+            (engine2, 30 * 60 * 1000, "BTC STARTED | MOTOR 2"),
+        ):
+            cross = {"direction": "BUY", "time": now_ms - interval_ms - 1000}
+            with patch.object(module.sc, "fetch_candles", return_value=[]), \\
+                 patch.object(module.sc, "last_closed_cross", return_value=cross), \\
+                 patch.object(module, "_btc_smc_confirmation", return_value={"bias": 1}), \\
+                 patch.object(module.sc, "send_text",
+                              side_effect=lambda message: notifications.append(message) or True):
+                gate, report = module._btc_gate({}, timeframe="1h" if module is engine1 else "30m")
+            self.assertIsNotNone(gate)
+            self.assertTrue(report["active"])
+            self.assertIn(expected, notifications[-1])
+
+    def test_full_engine_source_copies_remain_identical_except_btc_gate_configuration(self):
+        from pathlib import Path
+        source1 = Path(engine1.__file__).read_text(encoding="utf-8")
+        source2 = Path(engine2.__file__).read_text(encoding="utf-8")
+        def normalize(source, engine_id):
+            source = source.replace(f"engine_id = {engine_id}", "engine_id = ENGINE_ID")
+            source = source.replace(
+                f'gate_timeframe = "{ "1h" if engine_id == 1 else "30m" }"',
+                'gate_timeframe = "BTC_TIMEFRAME"'
+            )
+            source = source.replace(
+                'engine_version = ENGINE_VERSION' if engine_id == 1
+                else 'engine_version = ENGINE_VERSION + "-btc30m"',
+                'engine_version = ENGINE_VERSION'
+            )
+            source = source.replace(
+                'lifecycle_key = "btc_scan_lifecycle"' if engine_id == 1
+                else 'lifecycle_key = "btc_scan_lifecycle_30m"',
+                'lifecycle_key = "btc_scan_lifecycle"'
+            )
+            source = source.replace(
+                f"scanner5-four-stage-v1-engine-{engine_id}",
+                "scanner5-four-stage-v1-engine-ENGINE"
+            )
+            source = source.replace(f"MOTOR {engine_id}", "MOTOR ENGINE")
+            return source
+        self.assertEqual(normalize(source1, 1), normalize(source2, 2))
+
+
 if __name__ == "__main__":
     unittest.main()
