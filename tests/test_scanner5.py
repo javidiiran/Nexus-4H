@@ -1102,9 +1102,9 @@ class MotorLabelAndReportHeadingTests(unittest.TestCase):
             (engine2, 30 * 60 * 1000, "BTC STARTED | MOTOR 2"),
         ):
             cross = {"direction": "BUY", "time": now_ms - interval_ms - 1000}
-            with patch.object(module.sc, "fetch_candles", return_value=[]), \\
-                 patch.object(module.sc, "last_closed_cross", return_value=cross), \\
-                 patch.object(module, "_btc_smc_confirmation", return_value={"bias": 1}), \\
+            with patch.object(module.sc, "fetch_candles", return_value=[]), \
+                 patch.object(module.sc, "last_closed_cross", return_value=cross), \
+                 patch.object(module, "_btc_smc_confirmation", return_value={"bias": 1}), \
                  patch.object(module.sc, "send_text",
                               side_effect=lambda message: notifications.append(message) or True):
                 gate, report = module._btc_gate({}, timeframe="1h" if module is engine1 else "30m")
