@@ -1208,13 +1208,27 @@ def run(manual_report=False,status_report=False,manual_engine=1,daily_report=Fal
         engine_state = engines.get(key, {})
         if not isinstance(engine_state, dict):
             engine_state = {}
-        if engine_id == 1 and not engine_state.get("daily_signal_history") and isinstance(legacy_history, list):
+        if not engine_state.get("daily_signal_history") and isinstance(legacy_history, list):
             engine_state["daily_signal_history"] = [
                 item for item in legacy_history
-                if isinstance(item, dict) and int(item.get("engine_id", 1) or 1) == 1
+                if isinstance(item, dict) and int(item.get("engine_id", 1) or 1) == engine_id
             ]
         engine_state.setdefault("daily_signal_history", [])
+        legacy_keys = state.get("emitted_cross_keys", [])
+        if not engine_state.get("emitted_cross_keys") and isinstance(legacy_keys, list):
+            engine_state["emitted_cross_keys"] = [
+                item for item in legacy_keys if str(item).startswith(f"{engine_id}|")
+            ]
         engine_state.setdefault("emitted_cross_keys", [])
+        if "last_filter_report" not in engine_state:
+            legacy_report = state.get("last_filter_report", {})
+            if isinstance(legacy_report, dict) and (
+                f"engine-{engine_id}" in str(legacy_report.get("report_version", ""))
+                or (engine_id == 1 and not legacy_report.get("report_version", "").endswith("engine-2"))
+            ):
+                engine_state["last_filter_report"] = legacy_report
+        if "last_gate_report" not in engine_state and engine_id == 1:
+            engine_state["last_gate_report"] = state.get("last_gate_report", {})
         engine_state.setdefault("excluded_symbols", state.get("excluded_symbols", []))
         engines[key] = engine_state
     state["engines"] = engines
