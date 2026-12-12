@@ -1215,7 +1215,7 @@ def run(manual_report=False,status_report=False):
     for raw in raw_signals:
         engine_version=raw.get("engine_version") or (ENGINE_VERSION if int(raw.get("engine_id",1))==1 else ENGINE_VERSION+"-btc30m")
         engine_id=int(raw.get("engine_id",1))
-        key=f"{raw['symbol']}|{raw['direction']}|{raw.get('basket_entered_at_ms')}|{raw.get('cross_time_ms')}|{engine_version}"
+        key=f"{engine_id}|{raw['symbol']}|{raw['direction']}|{raw.get('basket_entered_at_ms')}|{raw.get('cross_time_ms')}|{engine_version}"
         if key in keys:
             continue
         item={
