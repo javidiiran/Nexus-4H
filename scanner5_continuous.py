@@ -392,12 +392,8 @@ def run_session():
             today=now.date().isoformat()
             if daily_process is None and time.monotonic()>=daily_retry_after and due_daily(now):
                 daily_process_day=today
-                if manual_process is not None and manual_process.poll() is None:
-                    daily_process=manual_process
-                    LOG.info("The active manual report will also satisfy the 23:30 daily report")
-                else:
-                    daily_process=_launch(["--daily-report"])
-                    LOG.info("Separate 23:30 Tehran aggregate reports for both engines started for %s",today)
+                daily_process=_launch(["--daily-report"])
+                LOG.info("Separate 23:30 Tehran aggregate reports for both engines started for %s",today)
 
             if manual_process is not None and manual_process.poll() is not None:
                 code=manual_process.returncode
