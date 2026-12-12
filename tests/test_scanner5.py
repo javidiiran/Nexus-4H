@@ -579,6 +579,32 @@ class Scanner5IndicatorTests(unittest.TestCase):
 
 
 class Scanner5ReportTests(unittest.TestCase):
+    def test_manual_report_filters_signals_and_funnel_by_selected_engine(self):
+        now_ms = int(time.time() * 1000)
+        history = [
+            {"engine_id":1,"symbol":"PF_ENGINE1","direction":"BUY","signal_time_ms":now_ms,"signal_price":10},
+            {"engine_id":2,"symbol":"PF_ENGINE2","direction":"SELL","signal_time_ms":now_ms,"signal_price":20},
+        ]
+        state = {
+            "daily_signal_history": history,
+            "last_filter_reports": {
+                "1":{"report_version":"scanner5-four-stage-v1-engine-1","eligible_filter_input":3,"data_errors":1,"confirmed_signals":1,"gate":{"active":True},"funnel":{}},
+                "2":{"report_version":"scanner5-four-stage-v1-engine-2","eligible_filter_input":7,"data_errors":2,"confirmed_signals":1,"gate":{"active":True},"funnel":{}},
+            },
+            "btc_scan_lifecycle_30m":{"direction":"SELL","cross_time_ms":now_ms-1800000},
+        }
+        with patch.object(scanner, "context_text", return_value="market status"), \
+             patch.object(scanner, "report_indicator_lines", return_value=[]), \
+             patch.object(scanner, "ticker_price", return_value=20), \
+             patch.object(scanner, "market_metrics_text", return_value="metrics"):
+            report = scanner.build_message([], state, {"PF_ENGINE2":{"last":"20"}}, manual=True, engine_id=2)
+        self.assertIn("PF_ENGINE2", report)
+        self.assertNotIn("PF_ENGINE1", report)
+        self.assertIn("تعداد سیگنال‌های موتور 2: 1", report)
+        self.assertIn("ورودی فیلتر اول: 7", report)
+        self.assertIn("خطاهای داده: 2", report)
+        self.assertIn("کنترل پیوستگی زنجیره", report)
+
     def test_manual_report_renders_real_four_stage_funnel(self):
         funnel = {
             name: {"entered":1, "passed":1 if i < 3 else 0, "rejected":0 if i < 3 else 1}
