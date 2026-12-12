@@ -1268,6 +1268,7 @@ def run(manual_report=False,status_report=False,manual_engine=1,daily_report=Fal
     for engine_id in (1, 2):
         engine_state = engines[str(engine_id)]
         engine_state["excluded_symbols"] = list(state.get("excluded_symbols", []))
+        engine_state["basket_exclusions"] = copy.deepcopy(state.get("basket_exclusions", {}))
         try:
             result_state, raw_signals, engine_basket, filter_report, gate_report = run_engine_cycle(
                 engine_state, tickers, engine_id=engine_id, shared_basket=shared_basket
