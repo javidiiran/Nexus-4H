@@ -1150,7 +1150,7 @@ def update_daily_package(archive_dir,cycle_id,report_type,metadata,state):
                 try:
                     dt=datetime.fromtimestamp(int(item["signal_time_ms"])/1000,tz=timezone.utc).astimezone(REPORT_TZ)
                     if dt.strftime("%Y%m%d")==day:
-                        key=(item.get("signal_time_ms"),item.get("symbol"),item.get("direction"),item.get("signal_price"))
+                        key=(item.get("engine_id",metadata.get("engine_id",1)),item.get("signal_time_ms"),item.get("symbol"),item.get("direction"),item.get("signal_price"))
                         signals_by_key[key]=item
                 except Exception:
                     continue
