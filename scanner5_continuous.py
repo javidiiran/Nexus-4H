@@ -45,6 +45,7 @@ class TelegramControl:
         self.offset=0
         self.stop=threading.Event()
         self.manual=threading.Event()
+        self.manual_engine=1
         self.status=threading.Event()
         self.status.set()
         self.state_dirty=threading.Event()
@@ -133,8 +134,9 @@ class TelegramControl:
             self.state_dirty.set()
             self.api("sendMessage",{"chat_id":self.chat,"text":"Scanner 5 DISABLED; the active scan will be stopped."})
         elif action in ("s5_manual:1","s5_manual:2"):
+            self.manual_engine=int(action[-1])
             self.manual.set()
-            self.api("sendMessage",{"chat_id":self.chat,"text":f"Manual report for motor {action[-1]} queued."})
+            self.api("sendMessage",{"chat_id":self.chat,"text":f"Manual report for motor {self.manual_engine} queued."})
         elif action in ("s5_baskets","s5_movers","s5_adxer"):
             from scanner import read_state_document
             document=read_state_document()
@@ -381,8 +383,8 @@ def run_session():
             if control.manual.is_set():
                 control.manual.clear()
                 if manual_process is None or manual_process.poll() is not None:
-                    manual_process=_launch(["--manual-report"])
-                    LOG.info("Independent manual report started")
+                    manual_process=_launch(["--manual-report","--manual-engine",str(control.manual_engine)])
+                    LOG.info("Independent manual report for motor %s started",control.manual_engine)
                 else:
                     LOG.info("Manual report already running; duplicate request coalesced")
 
