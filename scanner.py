@@ -1164,9 +1164,35 @@ def run(manual_report=False,status_report=False):
 
     from scanner5_engine import run_engine_cycle, ENGINE_VERSION
     try:
-        state, raw_signals, basket, filter_report, gate_report = run_engine_cycle(state,tickers)
+        # Both engines use the same persisted state and completed six-hour market
+        # cache. Their BTC gate lifecycles and signal identities are independent.
+        engine_results = {}
+        raw_signals = []
+        basket = []
+        for engine_id in (1, 2):
+            state, engine_signals, engine_basket, engine_filter, engine_gate = run_engine_cycle(
+                state, tickers, engine_id=engine_id
+            )
+            engine_results[str(engine_id)] = {
+                "filter_report": engine_filter, "gate_report": engine_gate,
+                "basket": engine_basket,
+            }
+            for signal in engine_signals:
+                signal["engine_id"] = engine_id
+            raw_signals.extend(engine_signals)
+            if engine_id == 1 or not basket:
+                basket = engine_basket
+        filter_report = {
+            "engines": engine_results,
+            "confirmed_signals": len(raw_signals),
+            "chain_valid": all(
+                bool(item["filter_report"].get("chain_valid"))
+                for item in engine_results.values()
+            ),
+        }
+        gate_report = {key: value["gate_report"] for key, value in engine_results.items()}
     except Exception:
-        LOG.exception("New Scanner 5 engine cycle failed")
+        LOG.exception("Scanner 5 dual-engine cycle failed")
         return -1
 
     # Merge Telegram removals received while this scan was running before any
@@ -1187,7 +1213,9 @@ def run(manual_report=False,status_report=False):
     keys=set(state.get("emitted_cross_keys",[]))
     signals=[]
     for raw in raw_signals:
-        key=f"{raw['symbol']}|{raw['direction']}|{raw.get('basket_entered_at_ms')}|{raw.get('cross_time_ms')}|{ENGINE_VERSION}"
+        engine_version=raw.get("engine_version") or (ENGINE_VERSION if int(raw.get("engine_id",1))==1 else ENGINE_VERSION+"-btc30m")
+        engine_id=int(raw.get("engine_id",1))
+        key=f"{raw['symbol']}|{raw['direction']}|{raw.get('basket_entered_at_ms')}|{raw.get('cross_time_ms')}|{engine_version}"
         if key in keys:
             continue
         item={
@@ -1198,7 +1226,7 @@ def run(manual_report=False,status_report=False):
             "btc_cross_confirmed_ms":raw.get("btc_cross_confirmed_ms"),
             "filter_trace":raw.get("filter_trace",{}),
             "technical_rating_4h_at_signal":signal_timeframe_rating(raw["symbol"], raw.get("signal_time_ms")),
-            "engine_version":ENGINE_VERSION,"six_hour_change":raw.get("six_hour_change"),
+            "engine_id":engine_id,"engine_version":engine_version,"six_hour_change":raw.get("six_hour_change"),
             "adx":raw.get("adx"),"er":raw.get("er"),"adx_er_score":raw.get("adx_er_score"),
             "basket_sources":raw.get("basket_sources",[]),
         }
