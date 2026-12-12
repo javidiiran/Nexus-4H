@@ -134,6 +134,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
+          ref: main
           persist-credentials: true
       - uses: actions/setup-python@v7
         with:

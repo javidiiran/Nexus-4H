@@ -1175,5 +1175,19 @@ class MotorLabelAndReportHeadingTests(unittest.TestCase):
         self.assertEqual(normalize(source1, 1), normalize(source2, 2))
 
 
+class Scanner5WorkflowContinuityTests(unittest.TestCase):
+    def test_one_serial_live_workflow_always_queues_next_session_from_latest_main(self):
+        workflow_path = Path(__file__).resolve().parents[1] / ".github" / "workflows"
+        workflow_files = list(workflow_path.glob("*.yml")) + list(workflow_path.glob("*.yaml"))
+        self.assertEqual([path.name for path in workflow_files], ["scanner5-live.yml"])
+        content = (workflow_path / "scanner5-live.yml").read_text(encoding="utf-8")
+        scan_job = content.split("  scan:\\n", 1)[1]
+        self.assertIn("group: scanner5-live", scan_job)
+        self.assertIn("cancel-in-progress: false", scan_job)
+        self.assertIn("ref: main", scan_job)
+        self.assertIn("if: always()", scan_job)
+        self.assertIn("gh workflow run scanner5-live.yml --ref main", scan_job)
+
+
 if __name__ == "__main__":
     unittest.main()
