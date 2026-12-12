@@ -61,8 +61,8 @@ class TelegramControl:
 
     def panel(self):
         keyboard={"inline_keyboard":[
-            [{"text":"▶ START SCAN","callback_data":"s5_start"},
-             {"text":"■ STOP SCAN","callback_data":"s5_stop"}],
+            [{"text":"▶ START BOTH MOTORS","callback_data":"s5_start"},
+             {"text":"■ STOP BOTH MOTORS","callback_data":"s5_stop"}],
             [{"text":"📋 MANUAL REPORT — MOTOR 1","callback_data":"s5_manual:1"},
              {"text":"📋 MANUAL REPORT — MOTOR 2","callback_data":"s5_manual:2"}],
             [{"text":"📈 SHOW 6H MOVERS","callback_data":"s5_movers"}],
@@ -130,7 +130,7 @@ class TelegramControl:
                     )
                     self.state_dirty.set()
                     self.api("sendMessage",{"chat_id":self.chat,
-                        "text":f"{symbol} از سبد {basket_source} در جهت {direction} حذف شد؛ رتبه بعدی همان سبد و همان جهت جایگزین می‌شود. سبد دیگر و جهت مخالف تغییر نمی‌کنند."})
+                        "text":f"{symbol} از سبد مشترک هر دو موتور در جهت {direction} حذف شد؛ رتبه بعدی همان سبد و همان جهت جایگزین می‌شود. سبد دیگر و جهت مخالف تغییر نمی‌کنند."})
         elif action=="s5_start":
             was_enabled=self.enabled
             self.enabled=True
@@ -138,15 +138,15 @@ class TelegramControl:
             self.state_dirty.set()
             if not was_enabled:
                 self.status.set()
-                response="Scanner 5 ENABLED; a full status report will be sent in the next scan cycle."
+                response="هر دو موتور ۱ و ۲ فعال شدند؛ گزارش وضعیت آغاز کار هر دو موتور در چرخه بعدی ارسال می‌شود."
             else:
-                response="Scanner 5 is already ENABLED; no duplicate startup report was queued."
+                response="هر دو موتور ۱ و ۲ از قبل فعال هستند؛ گزارش شروع تکراری ارسال نمی‌شود."
             self.api("sendMessage",{"chat_id":self.chat,"text":response})
         elif action=="s5_stop":
             self.enabled=False
             write_control({"scan_enabled":False})
             self.state_dirty.set()
-            self.api("sendMessage",{"chat_id":self.chat,"text":"Scanner 5 DISABLED; the active scan will be stopped."})
+            self.api("sendMessage",{"chat_id":self.chat,"text":"دستور توقف برای هر دو موتور ۱ و ۲ اعمال شد؛ چرخه اسکن متوقف می‌شود."})
         elif action in ("s5_manual:1","s5_manual:2"):
             requested_engine=int(action[-1])
             self.manual_requests.put(requested_engine)
