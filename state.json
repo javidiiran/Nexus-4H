@@ -671,7 +671,7 @@
         "last_signals_count": 0,
         "engine_id": 1,
         "daily_signal_history_date_tehran": "2026-12-12",
-        "last_cycle_at_ms": 1797105926598,
+        "last_cycle_at_ms": 1797106237943,
         "last_gate_report": {
           "active": false,
           "reason": "BTC cross already processed",
@@ -696,7 +696,7 @@
             "active": false,
             "reason": "waiting for aligned closed BTC 15m SMC box and price breakout",
             "direction": "SELL",
-            "confirmation_remaining_ms": 14073901
+            "confirmation_remaining_ms": 13763079
           },
           "basket_size": 0,
           "funnel": {
@@ -730,12 +730,12 @@
         "last_signals_count": 0,
         "engine_id": 2,
         "daily_signal_history_date_tehran": "2026-12-12",
-        "last_cycle_at_ms": 1797105926598,
+        "last_cycle_at_ms": 1797106237943,
         "last_gate_report": {
           "active": false,
           "reason": "waiting for aligned closed BTC 15m SMC box and price breakout",
           "direction": "SELL",
-          "confirmation_remaining_ms": 14073901
+          "confirmation_remaining_ms": 13763079
         }
       }
     },
@@ -2472,18 +2472,102 @@
           "er": -0.10017533606078308,
           "score": 1.629872409146973,
           "direction": "SELL"
+        },
+        "PF_XPLUSD": {
+          "six_hour_change": -0.08093889113718333,
+          "adx": 34.202282206869135,
+          "plus_di": 22.19063333305215,
+          "minus_di": 27.452241426970787,
+          "er": 0.11598746081504706,
+          "score": 3.967035867254415,
+          "direction": null
+        },
+        "PF_XRPUSD": {
+          "six_hour_change": 0.3071410289224641,
+          "adx": 26.77251500942745,
+          "plus_di": 16.190758124603004,
+          "minus_di": 22.523178086380028,
+          "er": -0.038167938931297135,
+          "score": 1.021851717917063,
+          "direction": "SELL"
+        },
+        "PF_XTZUSD": {
+          "six_hour_change": -0.1068947087119021,
+          "adx": 25.03904731560625,
+          "plus_di": 13.218984875457023,
+          "minus_di": 28.28944179771806,
+          "er": -0.3254901960784315,
+          "score": 8.149964420373802,
+          "direction": "SELL"
+        },
+        "PF_YFIUSD": {
+          "six_hour_change": 0.2830856334041121,
+          "adx": 13.590521581507478,
+          "plus_di": 24.298030721715925,
+          "minus_di": 29.85447752037309,
+          "er": 0.05405405405405406,
+          "score": 0.7346227881895935,
+          "direction": null
+        },
+        "PF_ZECUSD": {
+          "six_hour_change": -2.625483659343164,
+          "adx": 18.46374186812218,
+          "plus_di": 14.062322569232165,
+          "minus_di": 23.90385066072137,
+          "er": -0.12903817914831134,
+          "score": 2.3825276309269268,
+          "direction": "SELL"
+        },
+        "PF_ZENUSD": {
+          "six_hour_change": -0.09478672985782088,
+          "adx": 17.00828735684157,
+          "plus_di": 18.189226742581134,
+          "minus_di": 27.123120709905063,
+          "er": -0.23163841807909621,
+          "score": 3.939772777573474,
+          "direction": "SELL"
+        },
+        "PF_ZIGUSD": {
+          "six_hour_change": -0.8424008424008478,
+          "adx": 14.410371246447271,
+          "plus_di": 22.951607771288234,
+          "minus_di": 14.71231877755644,
+          "er": -0.012802275960170665,
+          "score": 0.18448554938552647,
+          "direction": null
+        },
+        "PF_ZKUSD": {
+          "six_hour_change": -0.33043478260869064,
+          "adx": 17.38678173777362,
+          "plus_di": 24.623538835025688,
+          "minus_di": 23.169703918851795,
+          "er": -0.22246696035242242,
+          "score": 3.8679844835135064,
+          "direction": null
+        },
+        "PF_ZROUSD": {
+          "six_hour_change": 2.1824462238970055,
+          "adx": 34.30872724110894,
+          "plus_di": 17.09071695258742,
+          "minus_di": 25.047110969473085,
+          "er": 0.07175572519083966,
+          "score": 2.4618476035604875,
+          "direction": null
         }
       },
-      "pending": [
-        "PF_XPLUSD",
-        "PF_XRPUSD",
-        "PF_XTZUSD",
-        "PF_YFIUSD",
-        "PF_ZECUSD",
-        "PF_ZENUSD",
-        "PF_ZIGUSD",
-        "PF_ZKUSD",
-        "PF_ZROUSD",
+      "pending": [],
+      "attempts": {
+        "FF_ETHUSD_261214": 3,
+        "FF_ETHUSD_261215": 3,
+        "FF_ETHUSD_261218": 3,
+        "FF_HYPEUSD_261218": 3,
+        "FF_HYPEUSD_261225": 3,
+        "FF_HYPEUSD_270326": 3,
+        "FF_SOLUSD_261218": 3,
+        "FF_XBTUSD_261215": 3,
+        "FF_XBTUSD_261218": 3
+      },
+      "failed": [
         "FF_ETHUSD_261214",
         "FF_ETHUSD_261215",
         "FF_ETHUSD_261218",
@@ -2494,21 +2578,9 @@
         "FF_XBTUSD_261215",
         "FF_XBTUSD_261218"
       ],
-      "attempts": {
-        "FF_ETHUSD_261214": 1,
-        "FF_ETHUSD_261215": 1,
-        "FF_ETHUSD_261218": 1,
-        "FF_HYPEUSD_261218": 1,
-        "FF_HYPEUSD_261225": 1,
-        "FF_HYPEUSD_270326": 1,
-        "FF_SOLUSD_261218": 1,
-        "FF_XBTUSD_261215": 1,
-        "FF_XBTUSD_261218": 1
-      },
-      "failed": [],
-      "complete": false,
-      "last_batch_at_ms": 1797105924202,
-      "last_batch_errors": 0
+      "complete": true,
+      "last_batch_at_ms": 1797106019151,
+      "last_batch_errors": 3
     },
     "last_engine_cycle_status": {
       "1": "ok",
