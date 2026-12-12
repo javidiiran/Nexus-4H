@@ -663,6 +663,8 @@ def run_engine_cycle(state, tickers=None, engine_id=1, shared_basket=None):
             cache = _refresh_six_hour_universe(state, excluded)
             if isinstance(shared_basket, dict):
                 shared_basket["six_hour_universe_cache"] = cache
+        # Both engines need the exact same cache for their basket display and ranking.
+        state["six_hour_universe_cache"] = cache
     except Exception as exc:
         cache = {"complete": False, "metrics": {}, "pending": [],
                  "failed": [], "last_batch_errors": 1}
