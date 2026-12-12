@@ -23,6 +23,17 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
+      - name: Delete previous completed Scanner 5 runs
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh api --paginate "repos/${GITHUB_REPOSITORY}/actions/workflows/scanner5-live.yml/runs?per_page=100" --jq '.workflow_runs[] | select(.status == "completed") | .id' | while read -r run_id; do
+            if [[ -n "$run_id" && "$run_id" != "$GITHUB_RUN_ID" ]]; then
+              gh api --method DELETE "repos/${GITHUB_REPOSITORY}/actions/runs/$run_id"
+              echo "Deleted previous completed run: $run_id"
+            fi
+          done
       - uses: actions/checkout@v7
         with:
           persist-credentials: true
