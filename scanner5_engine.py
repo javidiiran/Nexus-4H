@@ -596,11 +596,19 @@ def _btc_gate(state=None, timeframe="1h", lifecycle_key=None):
     if not sc.send_text(start_message(direction)):
         return inactive("BTC START notification delivery pending", direction=direction)
 
-    # The five-hour scan clock begins only after the START message is sent.
+    # Eligibility ends five hours after the closed BTC cross is confirmed.
+    # SMC confirmation and Telegram latency never extend that deadline.
     started_ms = int(time.time() * 1000)
+    end_ms = int(lifecycle["confirmation_deadline_ms"])
+    if started_ms >= end_ms:
+        lifecycle["status"] = "expired"
+        state[lifecycle_key] = lifecycle
+        sc.send_text(end_message(direction))
+        return inactive("BTC five-hour cross window expired during START delivery",
+                        direction=direction, scan_ends_ms=end_ms)
     lifecycle.update({
         "status": "active", "start_ms": started_ms,
-        "end_ms": started_ms + BTC_WINDOW_MS,
+        "end_ms": end_ms,
     })
     state[lifecycle_key] = lifecycle
     gate = {
@@ -610,14 +618,15 @@ def _btc_gate(state=None, timeframe="1h", lifecycle_key=None):
         "elapsed_ms": max(0, started_ms-cross_confirmed_ms),
         "btc_smc": btc_box,
         "scan_started_ms": started_ms,
-        "scan_ends_ms": started_ms + BTC_WINDOW_MS,
+        "scan_ends_ms": end_ms,
         "scan_elapsed_ms": 0,
     }
     return gate, {
         "active": True, "direction": direction,
-        "elapsed_ms": 0, "remaining_ms": BTC_WINDOW_MS,
+        "elapsed_ms": max(0, started_ms-cross_confirmed_ms),
+        "remaining_ms": max(0, end_ms-started_ms),
         "scan_started_ms": started_ms,
-        "scan_ends_ms": started_ms + BTC_WINDOW_MS,
+        "scan_ends_ms": end_ms,
         "btc_smc": btc_box,
     }
 
