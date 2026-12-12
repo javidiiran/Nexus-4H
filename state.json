@@ -671,7 +671,7 @@
         "last_signals_count": 0,
         "engine_id": 1,
         "daily_signal_history_date_tehran": "2026-12-13",
-        "last_cycle_at_ms": 1797110796704,
+        "last_cycle_at_ms": 1797111102585,
         "last_gate_report": {
           "active": false,
           "reason": "BTC cross already processed",
@@ -696,7 +696,7 @@
             "active": false,
             "reason": "waiting for aligned closed BTC 15m SMC box and price breakout",
             "direction": "SELL",
-            "confirmation_remaining_ms": 9203552
+            "confirmation_remaining_ms": 8897682
           },
           "basket_size": 0,
           "funnel": {
@@ -730,12 +730,12 @@
         "last_signals_count": 0,
         "engine_id": 2,
         "daily_signal_history_date_tehran": "2026-12-13",
-        "last_cycle_at_ms": 1797110796704,
+        "last_cycle_at_ms": 1797111102585,
         "last_gate_report": {
           "active": false,
           "reason": "waiting for aligned closed BTC 15m SMC box and price breakout",
           "direction": "SELL",
-          "confirmation_remaining_ms": 9203552
+          "confirmation_remaining_ms": 8897682
         }
       }
     },
