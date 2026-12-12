@@ -23,17 +23,155 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
-      - name: Delete previous completed Scanner 5 runs
+      - name: Clean inactive runs of this scanner
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          gh api --paginate "repos/${GITHUB_REPOSITORY}/actions/workflows/scanner5-live.yml/runs?per_page=100" --jq '.workflow_runs[] | select(.status == "completed") | .id' | while read -r run_id; do
-            if [[ -n "$run_id" && "$run_id" != "$GITHUB_RUN_ID" ]]; then
-              gh api --method DELETE "repos/${GITHUB_REPOSITORY}/actions/runs/$run_id"
-              echo "Deleted previous completed run: $run_id"
-            fi
-          done
+          workflow_file="${GITHUB_WORKFLOW_REF#${GITHUB_REPOSITORY}/}"
+          workflow_file="${workflow_file%@*}"
+          while IFS=      - uses: actions/checkout@v7
+        with:
+          persist-credentials: true
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.11"
+          cache: pip
+      - run: pip install -r requirements.txt
+      - name: Syntax validation
+        run: python -m py_compile scanner.py scanner5_display.py scanner5_continuous.py scanner5_engine.py scanner5_engine_1.py scanner5_engine_2.py
+      - name: Import validation
+        run: python -c "import scanner; import scanner5_display; import scanner5_continuous; import scanner5_engine, scanner5_engine_1, scanner5_engine_2; assert scanner5_engine_1.FINAL_WINDOW_MS == scanner5_engine_2.FINAL_WINDOW_MS == 1800000 and len(scanner5_engine_1.STAGES) == len(scanner5_engine_2.STAGES) == 4"
+      - name: Regression test suite
+        run: python -m unittest discover -s tests -v
+      - name: New engine logic smoke tests
+        run: |
+          python - <<'PY'
+          import scanner5_engine as engine
+          assert engine._pivot_pattern([4, 2, 3, 5], "BUY")
+          assert engine._pivot_pattern([2, 4, 3, 1], "SELL")
+          assert not engine._pivot_pattern([1, 2, 3, 4], "BUY")
+          assert engine.FINAL_WINDOW_MS == 30 * 60 * 1000
+          assert engine.BTC_WINDOW_MS == 5 * 60 * 60 * 1000
+          assert engine.STAGES == ("macd_1h", "sqzmom_15m", "impulse_signal_slope_5m", "impulse_pivot_1m")
+          sample = {"basket_entries":{"PF_TEST":{"entered_at_ms":1,"direction":"BUY"}},
+                    "last_basket":[{"symbol":"PF_TEST"}]}
+          engine.remove_from_basket(sample, "PF_TEST")
+          assert "PF_TEST" in sample["excluded_symbols"]
+          assert not sample["basket_entries"] and not sample["last_basket"]
+
+          import time
+          import scanner
+          import scanner5_engine_1 as engine1
+          import scanner5_engine_2 as engine2
+          assert engine1.run_engine_cycle.__module__ == "scanner5_engine_1"
+          assert engine2.run_engine_cycle.__module__ == "scanner5_engine_2"
+          assert engine1.ENGINE_VERSION == engine2.ENGINE_VERSION
+          from scanner import Candle
+          candles = [Candle(i*60000, 100+i*0.01, 101+i*0.01, 99+i*0.01, 100.5+i*0.01, 1000)
+                     for i in range(300)]
+          saved = {
+              "fetch_candles": scanner.fetch_candles,
+              "last_closed_cross": scanner.last_closed_cross,
+              "btc_smc_confirmation": engine._btc_smc_confirmation,
+              "send_text": scanner.send_text,
+              "get_instruments": scanner.get_instruments,
+              "get_tickers": scanner.get_tickers,
+              "six_hour_cache": engine._refresh_six_hour_universe,
+              "regular_macd": engine._regular_macd_direction,
+              "sqzmom": engine.sqzmom_histogram,
+              "impulse_line": engine._impulse_signal_line,
+          }
+          try:
+              scanner.fetch_candles = lambda symbol, tf: candles
+              scanner.last_closed_cross = lambda cs: {
+                  "direction":"BUY", "time":int(time.time()*1000)-2*3600000,
+                  "index":len(cs)-1
+              }
+              engine._btc_smc_confirmation = lambda cs, direction, cross_confirmed_ms=None: {"bias":1,"box_low":99.0,"box_high":100.0,"confirmation_type":"preexisting_aligned_box"}
+              scanner.send_text = lambda message: True
+              scanner.get_instruments = lambda: ["PF_XBTUSD", "PF_XAUTUSD", "PF_TEST"]
+              scanner.get_tickers = lambda symbol=None: {"PF_TEST":{"last":"110","lastTime":"2026-12-12T16:00:00.000Z"}}
+              engine._refresh_six_hour_universe = lambda state, excluded: {
+                  "complete":True,"bucket_start_ms":1,"failed":[],
+                  "metrics":{"PF_TEST":{"six_hour_change":10.0,"adx":32.0,
+                      "plus_di":28.0,"minus_di":12.0,"er":0.5,
+                      "score":16.0,"direction":"BUY"}}
+              }
+              engine._regular_macd_direction = lambda cs: "BUY"
+              engine.sqzmom_histogram = lambda cs: [None]*(len(cs)-4)+[4.0,2.0,3.0,5.0]
+              engine._impulse_signal_line = lambda cs: [4.0,2.0,3.0,5.0]
+              tickers = {"PF_TEST":{"last":"110","open24h":"100"}}
+              state1, signals1, basket1, funnel1, gate1 = engine.run_engine_cycle({}, tickers)
+              assert gate1["active"] and len(basket1)==1 and len(signals1)==1
+              assert basket1[0]["basket_sources"] == ["6H_MOVERS", "6H_ADX_ER"]
+              assert all(funnel1["funnel"][name]["entered"]==1 for name in engine.STAGES)
+              assert all(funnel1["funnel"][name]["passed"]==1 for name in engine.STAGES)
+              assert funnel1["chain_valid"] is True
+              assert funnel1["eligible_filter_input"] == 1
+              expired_state = {"basket_entries":{"PF_TEST":{
+                  "entered_at_ms":int(time.time()*1000)-31*60*1000,"direction":"BUY"
+              }}}
+              state2, signals2, basket2, funnel2, gate2 = engine.run_engine_cycle(expired_state, tickers)
+              assert not signals2
+              assert funnel2["funnel"]["impulse_pivot_1m"]["entered"]==1
+              assert funnel2["funnel"]["impulse_pivot_1m"]["passed"]==0
+              assert funnel2["funnel"]["impulse_pivot_1m"]["rejected"]==1
+          finally:
+              scanner.fetch_candles = saved["fetch_candles"]
+              scanner.last_closed_cross = saved["last_closed_cross"]
+              engine._btc_smc_confirmation = saved["btc_smc_confirmation"]
+              scanner.send_text = saved["send_text"]
+              scanner.get_instruments = saved["get_instruments"]
+              scanner.get_tickers = saved["get_tickers"]
+              engine._refresh_six_hour_universe = saved["six_hour_cache"]
+              engine._regular_macd_direction = saved["regular_macd"]
+              engine.sqzmom_histogram = saved["sqzmom"]
+              engine._impulse_signal_line = saved["impulse_line"]
+          print("Scanner 5 new engine smoke tests passed")
+          PY
+
+  scan:
+    needs: validate
+    runs-on: ubuntu-latest
+    timeout-minutes: 360
+    concurrency:
+      group: scanner5-live
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: main
+          persist-credentials: true
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.11"
+          cache: pip
+      - run: pip install -r requirements.txt
+      - name: Run Scanner 5 continuous session
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          PYTHONUNBUFFERED: "1"
+        run: python -u scanner5_continuous.py
+      - name: Queue the next continuous session
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run scanner5-live.yml --ref main
+\t' read -r run_id run_status; do
+            [[ -z "$run_id" || "$run_id" == "$GITHUB_RUN_ID" ]] && continue
+            case "$run_status" in
+              queued|waiting|pending|requested)
+                gh api --method POST "repos/${GITHUB_REPOSITORY}/actions/runs/$run_id/cancel"
+                echo "Cancelled inactive queued run: $run_id"
+                ;;
+              completed)
+                gh api --method DELETE "repos/${GITHUB_REPOSITORY}/actions/runs/$run_id"
+                echo "Deleted completed run: $run_id"
+                ;;
+            esac
+          done < <(gh api --paginate "repos/${GITHUB_REPOSITORY}/actions/workflows/$workflow_file/runs?per_page=100" --jq '.workflow_runs[] | [.id, .status] | @tsv')
       - uses: actions/checkout@v7
         with:
           persist-credentials: true
