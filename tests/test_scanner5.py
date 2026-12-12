@@ -32,7 +32,7 @@ class Scanner5EngineTests(unittest.TestCase):
 
     def patch_market(self):
         stack = [
-            patch.object(scanner, "fetch_candles", return_value=candles),
+            patch.object(scanner, "fetch_candles", return_value=self.candles),
             patch.object(scanner, "last_closed_cross", return_value={
                 "direction": "BUY",
                 "time": int(time.time() * 1000) - 2 * 60 * 60 * 1000,
@@ -993,7 +993,7 @@ class IndependentEngineCopyTests(unittest.TestCase):
                 patch.object(module, "sqzmom_histogram", return_value=[4.0, 2.0, 3.0, 5.0]),
                 patch.object(module, "_impulse_signal_line",
                              side_effect=[[1.0, 2.0, 3.0, 4.0], [4.0, 2.0, 3.0, 5.0]]),
-                patch.object(scanner, "fetch_candles", return_value=self.candles),
+                patch.object(scanner, "fetch_candles", return_value=candles),
                 patch.object(scanner, "get_tickers", return_value=tickers),
                 patch.object(scanner, "last_trade_price", return_value=110.0),
             ]
