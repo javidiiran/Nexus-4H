@@ -1224,7 +1224,7 @@ def run(manual_report=False,status_report=False,manual_engine=1,daily_report=Fal
             legacy_report = state.get("last_filter_report", {})
             if isinstance(legacy_report, dict) and (
                 f"engine-{engine_id}" in str(legacy_report.get("report_version", ""))
-                or (engine_id == 1 and not legacy_report.get("report_version", "").endswith("engine-2"))
+                or (engine_id == 1 and not str(legacy_report.get("report_version", "")).endswith("engine-2"))
             ):
                 engine_state["last_filter_report"] = legacy_report
         if "last_gate_report" not in engine_state and engine_id == 1:
