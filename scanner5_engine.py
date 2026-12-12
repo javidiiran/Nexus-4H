@@ -631,7 +631,7 @@ def _btc_gate(state=None, timeframe="1h", lifecycle_key=None):
     }
 
 
-def run_engine_cycle(state, tickers=None, engine_id=1):
+def run_engine_cycle(state, tickers=None, engine_id=1, shared_basket=None):
     """Run BTC gate, union of two six-hour baskets, and the four-stage funnel."""
     tickers = tickers if isinstance(tickers, dict) else sc.get_tickers()
     state = state if isinstance(state, dict) else {}
@@ -657,7 +657,12 @@ def run_engine_cycle(state, tickers=None, engine_id=1):
     direction = gate["direction"]
     excluded = set(state.get("excluded_symbols", []))
     try:
-        cache = _refresh_six_hour_universe(state, excluded)
+        cache = (shared_basket.get("six_hour_universe_cache")
+                 if isinstance(shared_basket, dict) else None)
+        if not isinstance(cache, dict) or not cache.get("complete"):
+            cache = _refresh_six_hour_universe(state, excluded)
+            if isinstance(shared_basket, dict):
+                shared_basket["six_hour_universe_cache"] = cache
     except Exception as exc:
         cache = {"complete": False, "metrics": {}, "pending": [],
                  "failed": [], "last_batch_errors": 1}
@@ -702,7 +707,8 @@ def run_engine_cycle(state, tickers=None, engine_id=1):
             }
 
     basket_now_ms = int(time.time() * 1000)
-    old_entries = state.get("basket_entries", {})
+    old_entries = (shared_basket.get("basket_entries", {})
+                   if isinstance(shared_basket, dict) else state.get("basket_entries", {}))
     if not isinstance(old_entries, dict):
         old_entries = {}
     new_entries = {}
@@ -733,11 +739,17 @@ def run_engine_cycle(state, tickers=None, engine_id=1):
             symbol, values, entered_at, direction, selection["sources"]
         )
     state["basket_entries"] = new_entries
+    if isinstance(shared_basket, dict):
+        shared_basket["basket_entries"] = new_entries
     cross_time_ms = int(gate["cross"]["time"])
     state["last_basket"] = basket
     state["last_basket_at_ms"] = basket_now_ms
     state["last_basket_direction"] = direction
     state["last_basket_cross_time_ms"] = cross_time_ms
+    if isinstance(shared_basket, dict):
+        shared_basket.update({"last_basket": basket, "last_basket_at_ms": basket_now_ms,
+                              "last_basket_direction": direction,
+                              "last_basket_cross_time_ms": cross_time_ms})
     refresh_basket_snapshot(state, direction, cross_time_ms)
     counts = {name: {"entered": 0, "passed": 0, "rejected": 0} for name in STAGES}
     emitted_keys = set(state.get("emitted_cross_keys", []))
