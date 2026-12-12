@@ -151,6 +151,48 @@ class Scanner5EngineTests(unittest.TestCase):
             self.assertIn("BITCOIN", send.call_args.args[0])
             self.assertIn("𝗘𝗡𝗗𝗘𝗗", send.call_args.args[0])
 
+    def test_engine_two_gate_uses_30m_candles_and_its_own_lifecycle(self):
+        now_ms = int(time.time() * 1000)
+        cross = {
+            "direction": "BUY",
+            "time": now_ms - 60 * 60 * 1000,
+            "index": len(self.candles)-1,
+        }
+        calls = []
+        state = {}
+        def fetch(symbol, timeframe):
+            calls.append((symbol, timeframe))
+            return self.candles
+        aligned = {"bias": 1, "box_low": 99.0, "box_high": 100.0}
+        with patch.object(engine.time, "time", return_value=now_ms / 1000), \
+             patch.object(scanner, "fetch_candles", side_effect=fetch), \
+             patch.object(scanner, "last_closed_cross", return_value=cross), \
+             patch.object(engine, "_btc_smc_confirmation", return_value=aligned), \
+             patch.object(scanner, "send_text", return_value=True):
+            gate, report = engine._btc_gate(state, timeframe="30m",
+                                            lifecycle_key="btc_scan_lifecycle_30m")
+        self.assertTrue(report["active"])
+        self.assertTrue(gate)
+        self.assertIn(("PF_XBTUSD", "30m"), calls)
+        self.assertIn(("PF_XBTUSD", "15m"), calls)
+        self.assertIn("btc_scan_lifecycle_30m", state)
+        self.assertNotIn("btc_scan_lifecycle", state)
+        self.assertEqual(
+            gate["scan_ends_ms"],
+            cross["time"] + 30 * 60 * 1000 + engine.BTC_WINDOW_MS,
+        )
+
+    def test_engine_two_emitted_signal_keeps_distinct_engine_version(self):
+        self.patch_market()
+        tickers = {"PF_TEST": {"last": "110", "change24h": 10.0}}
+        state, signals, basket, funnel, gate = engine.run_engine_cycle(
+            {}, tickers, engine_id=2
+        )
+        self.assertTrue(gate["active"])
+        self.assertEqual(len(signals), 1)
+        self.assertEqual(signals[0]["engine_version"], engine.ENGINE_VERSION + "-btc30m")
+        self.assertEqual(funnel["report_version"], "scanner5-four-stage-v1-engine-2")
+
     def test_btc_cross_confirmation_expires_after_five_hours_without_start(self):
         now_ms = int(time.time() * 1000)
         cross = {
