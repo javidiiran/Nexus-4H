@@ -973,6 +973,22 @@ def report_indicator_lines(symbol):
         "   Impulse MACD: "+" | ".join(f"{tf}: {macd[tf]}" for tf in timeframes)
     ]
 
+def report_heading(report_type, engine_id, report_number=None):
+    """Make every delivered report identify its type, sequence and owning motor."""
+    engine_id = int(engine_id)
+    if report_type == "automatic":
+        return (f"گزارش اتومات شماره {int(report_number)} | موتور {engine_id}"
+                if report_number is not None else f"گزارش اتومات | موتور {engine_id}")
+    if report_type == "manual":
+        return f"گزارش دستی | موتور {engine_id} | سیگنال‌های روزانه موتور {engine_id}"
+    if report_type == "daily_aggregate":
+        number = f" شماره {int(report_number)}" if report_number is not None else ""
+        return f"گزارش تجمیعی روزانه{number} | موتور {engine_id} | سیگنال‌های روزانه موتور {engine_id}"
+    if report_type == "pending":
+        return f"گزارش اتومات معوق | موتور {engine_id}"
+    return f"گزارش | موتور {engine_id}"
+
+
 def build_message(signals,state,tickers,manual=False,basket=None,engine_id=1):
     reports_by_engine=state.get("last_filter_reports",{})
     engine_report=reports_by_engine.get(str(engine_id),{}) if isinstance(reports_by_engine,dict) else {}
@@ -980,7 +996,7 @@ def build_message(signals,state,tickers,manual=False,basket=None,engine_id=1):
         engine_report=state.get("last_filter_report",{})
     gate_active=bool(((engine_report or {}).get("gate") or {}).get("active"))
     title_prefix="🟡 دروازه BTC فعال | " if gate_active else ""
-    lines=[f"{title_prefix}🔷 Scanner 5 | Kraken Futures | {datetime.now(REPORT_TZ):%Y-%m-%d %H:%M:%S} Tehran",
+    lines=[f"{title_prefix}🔷 Scanner 5 | MOTOR {int(engine_id)} | Kraken Futures | {datetime.now(REPORT_TZ):%Y-%m-%d %H:%M:%S} Tehran",
            "","━━ BTC STATUS ━━"]
     for sym in ("PF_XBTUSD","PF_XAUTUSD"):
         try:txt=context_text(sym,tickers.get(sym,{}))
@@ -1004,7 +1020,7 @@ def build_message(signals,state,tickers,manual=False,basket=None,engine_id=1):
                 lines.append(f"زمان تقاطع مبنا: {cross_dt:%Y-%m-%d %H:%M:%S} تهران")
             except Exception:
                 pass
-        lines.extend(["","━━ DAILY SIGNAL HISTORY ━━"])
+        lines.extend(["",f"━━ سیگنال‌های روزانه موتور {int(engine_id)} ━━"])
         today=datetime.now(REPORT_TZ).date()
         items=[]
         for item in state.get("daily_signal_history",[]):
@@ -1250,10 +1266,7 @@ def run(manual_report=False,status_report=False,manual_engine=1,daily_report=Fal
             report_text=build_message([],report_state,tickers,True,engine_id=selected_engine)
             report_type="daily_aggregate" if daily_report else "manual"
             report_number=next_auto_report_number() if daily_report else None
-            heading=f"━━ گزارش {'تجمیعی روزانه' if daily_report else 'دستی'} | موتور {selected_engine} ━━"
-            if report_number is not None:
-                heading=f"گزارش تجمیعی روزانه شماره {report_number} | موتور {selected_engine}"
-            report_text=heading+"\n"+report_text
+            report_text=report_heading(report_type,selected_engine,report_number)+"\n"+report_text
             report_file="daily-aggregate.txt" if daily_report else "manual-report.txt"
             (archive_dir/report_file).write_text(report_text+"\n",encoding="utf-8")
             today=datetime.now(REPORT_TZ).date()
@@ -1284,7 +1297,7 @@ def run(manual_report=False,status_report=False,manual_engine=1,daily_report=Fal
         pending = engine_state.get("pending_signal_report", [])
         if isinstance(pending, list) and pending:
             retry_text = build_message(pending, engine_state, tickers, engine_id=engine_id)
-            if not send_text(f"گزارش معوق موتور {engine_id}\n"+retry_text):
+            if not send_text(report_heading("pending",engine_id)+"\n"+retry_text):
                 LOG.error("Pending signal report delivery still failing for engine %s", engine_id)
                 return -1
             engine_state.pop("pending_signal_report", None)
@@ -1395,7 +1408,7 @@ def run(manual_report=False,status_report=False,manual_engine=1,daily_report=Fal
                 LOG.warning("Charts unavailable for engine %s; text report continues: %s",engine_id,exc)
             report_number=next_auto_report_number()
             report_text=build_message(signals,engine_state,tickers,False,result.get("basket",[]),engine_id=engine_id)
-            report_text=f"گزارش خودکار شماره {report_number} | موتور {engine_id}\n"+report_text
+            report_text=report_heading("automatic",engine_id,report_number)+"\n"+report_text
             (archive_dir/"automatic-report.txt").write_text(report_text+"\n",encoding="utf-8")
             metadata={"cycle_id":cycle_id,"report_type":"automatic","engine_id":engine_id,
                       "engine_version":ENGINE_VERSION_1 if engine_id==1 else ENGINE_VERSION_2,
