@@ -23,14 +23,17 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
-      - name: Clean inactive runs of this scanner
+      - name: Clean inactive runs without interrupting live scans
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          set -euo pipefail
-          workflow_file="${GITHUB_WORKFLOW_REF#${GITHUB_REPOSITORY}/}"
-          workflow_file="${workflow_file%@*}"
-          while IFS=      - uses: actions/checkout@v7
+          set -uo pipefail
+          runs=$(gh api --paginate "repos/${GITHUB_REPOSITORY}/actions/workflows/scanner5-live.yml/runs?per_page=100" --jq '.workflow_runs[] | [.id, .status] | @tsv') || {
+            echo "Warning: unable to list previous runs; continuing without cleanup."
+            exit 0
+          }
+          while IFS=
+      - uses: actions/checkout@v7
         with:
           persist-credentials: true
       - uses: actions/setup-python@v7
@@ -159,19 +162,28 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: gh workflow run scanner5-live.yml --ref main
-\t' read -r run_id run_status; do
+\\t' read -r run_id run_status; do
             [[ -z "$run_id" || "$run_id" == "$GITHUB_RUN_ID" ]] && continue
             case "$run_status" in
               queued|waiting|pending|requested)
-                gh api --method POST "repos/${GITHUB_REPOSITORY}/actions/runs/$run_id/cancel"
-                echo "Cancelled inactive queued run: $run_id"
+                if gh api --method POST "repos/${GITHUB_REPOSITORY}/actions/runs/$run_id/cancel"; then
+                  echo "Cancelled queued run: $run_id"
+                else
+                  echo "Warning: could not cancel queued run $run_id; continuing."
+                fi
                 ;;
               completed)
-                gh api --method DELETE "repos/${GITHUB_REPOSITORY}/actions/runs/$run_id"
-                echo "Deleted completed run: $run_id"
+                if gh api --method DELETE "repos/${GITHUB_REPOSITORY}/actions/runs/$run_id"; then
+                  echo "Deleted completed run: $run_id"
+                else
+                  echo "Warning: could not delete completed run $run_id; continuing."
+                fi
+                ;;
+              *)
+                echo "Preserving run $run_id with status $run_status"
                 ;;
             esac
-          done < <(gh api --paginate "repos/${GITHUB_REPOSITORY}/actions/workflows/$workflow_file/runs?per_page=100" --jq '.workflow_runs[] | [.id, .status] | @tsv')
+          done <<< "$runs"
       - uses: actions/checkout@v7
         with:
           persist-credentials: true
