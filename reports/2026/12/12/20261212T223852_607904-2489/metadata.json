@@ -1,0 +1,105 @@
+{
+  "cycle_id": "20261212T223852_607904-2489",
+  "report_type": "automatic",
+  "report_number": 1,
+  "created_at_tehran": "2026-12-12T22:39:03.729715+03:30",
+  "symbols": [
+    "PF_XBTUSD",
+    "PF_XAUTUSD"
+  ],
+  "signal_count": 0,
+  "signals": [],
+  "basket": [],
+  "filter_report": {
+    "engines": {
+      "1": {
+        "filter_report": {
+          "report_version": "scanner5-four-stage-v1-engine-1",
+          "gate": {
+            "active": false,
+            "reason": "BTC cross already processed",
+            "direction": "BUY"
+          },
+          "basket_size": 0,
+          "funnel": {
+            "macd_1h": {
+              "entered": 0,
+              "passed": 0,
+              "rejected": 0
+            },
+            "sqzmom_15m": {
+              "entered": 0,
+              "passed": 0,
+              "rejected": 0
+            },
+            "impulse_signal_slope_5m": {
+              "entered": 0,
+              "passed": 0,
+              "rejected": 0
+            },
+            "impulse_pivot_1m": {
+              "entered": 0,
+              "passed": 0,
+              "rejected": 0
+            }
+          },
+          "final_pass": 0,
+          "confirmed_signals": 0,
+          "chain_valid": true
+        },
+        "gate_report": {
+          "active": false,
+          "reason": "BTC cross already processed",
+          "direction": "BUY"
+        },
+        "basket": []
+      },
+      "2": {
+        "filter_report": {
+          "report_version": "scanner5-four-stage-v1-engine-2",
+          "gate": {
+            "active": false,
+            "reason": "waiting for aligned closed BTC 15m SMC box and price breakout",
+            "direction": "SELL",
+            "confirmation_remaining_ms": 17468388
+          },
+          "basket_size": 0,
+          "funnel": {
+            "macd_1h": {
+              "entered": 0,
+              "passed": 0,
+              "rejected": 0
+            },
+            "sqzmom_15m": {
+              "entered": 0,
+              "passed": 0,
+              "rejected": 0
+            },
+            "impulse_signal_slope_5m": {
+              "entered": 0,
+              "passed": 0,
+              "rejected": 0
+            },
+            "impulse_pivot_1m": {
+              "entered": 0,
+              "passed": 0,
+              "rejected": 0
+            }
+          },
+          "final_pass": 0,
+          "confirmed_signals": 0,
+          "chain_valid": true
+        },
+        "gate_report": {
+          "active": false,
+          "reason": "waiting for aligned closed BTC 15m SMC box and price breakout",
+          "direction": "SELL",
+          "confirmation_remaining_ms": 17468388
+        },
+        "basket": []
+      }
+    },
+    "confirmed_signals": 0,
+    "chain_valid": true
+  }
+}
