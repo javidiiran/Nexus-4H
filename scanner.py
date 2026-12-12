@@ -1082,7 +1082,7 @@ def update_daily_package(archive_dir,cycle_id,report_type,metadata,state):
         if isinstance(existing_signals,list):
             for item in existing_signals:
                 if isinstance(item,dict):
-                    key=(item.get("signal_time_ms"),item.get("symbol"),item.get("direction"),item.get("signal_price"))
+                    key=(item.get("engine_id",1),item.get("signal_time_ms"),item.get("symbol"),item.get("direction"),item.get("signal_price"))
                     signals_by_key[key]=item
         history=state.get("daily_signal_history",[])
         if isinstance(history,list):
