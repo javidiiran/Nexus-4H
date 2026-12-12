@@ -544,7 +544,7 @@ class Scanner5TelegramBasketRemovalTests(unittest.TestCase):
             "sendMessage",
             {
                 "chat_id": "12345",
-                "text": "PF_UP12 از سبد 6H_MOVERS در جهت BUY حذف شد؛ رتبه بعدی همان سبد و همان جهت جایگزین می‌شود. سبد دیگر و جهت مخالف تغییر نمی‌کنند.",
+                "text": "PF_UP12 از سبد مشترک هر دو موتور در جهت BUY حذف شد؛ رتبه بعدی همان سبد و همان جهت جایگزین می‌شود. سبد دیگر و جهت مخالف تغییر نمی‌کنند.",
             },
         )
 
@@ -1117,6 +1117,7 @@ class MotorLabelAndReportHeadingTests(unittest.TestCase):
         source1 = Path(engine1.__file__).read_text(encoding="utf-8")
         source2 = Path(engine2.__file__).read_text(encoding="utf-8")
         def normalize(source, engine_id):
+            source = source.replace(f"MOTOR_ID = {engine_id}", "MOTOR_ID = ENGINE_ID")
             source = source.replace(f"engine_id = {engine_id}", "engine_id = ENGINE_ID")
             source = source.replace(
                 f'gate_timeframe = "{ "1h" if engine_id == 1 else "30m" }"',
