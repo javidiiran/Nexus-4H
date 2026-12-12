@@ -1293,6 +1293,13 @@ def run(manual_report=False,status_report=False,manual_engine=1,daily_report=Fal
     available_baskets = [v.get("basket", []) for v in per_engine.values() if v.get("basket")]
     if available_baskets:
         state["last_basket"] = available_baskets[0]
+    for engine_key in ("1", "2"):
+        engine_state = engines.get(engine_key, {})
+        if isinstance(engine_state, dict) and isinstance(engine_state.get("last_baskets"), dict):
+            state["last_baskets"] = engine_state["last_baskets"]
+            state["last_basket_direction"] = engine_state.get("last_basket_direction")
+            state["last_basket_cross_time_ms"] = engine_state.get("last_basket_cross_time_ms")
+            break
     state["engines"] = engines
     latest_state=load_state()
     excluded=set(state.get("excluded_symbols",[])) | set(latest_state.get("excluded_symbols",[]))
