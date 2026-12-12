@@ -1154,11 +1154,11 @@ def run(manual_report=False,status_report=False,manual_engine=1,daily_report=Fal
             report_number=None
             if daily_report:
                 report_number=next_auto_report_number()
-                report_text=f"گزارش تجمیعی روزانه شماره {report_number} | موتور {selected_engine}\\n"+report_text
+                report_text=f"گزارش تجمیعی روزانه شماره {report_number} | موتور {selected_engine}\n"+report_text
                 report_file="daily-aggregate.txt"
             else:
                 report_file="manual-report.txt"
-            (archive_dir/report_file).write_text(report_text+"\\n",encoding="utf-8")
+            (archive_dir/report_file).write_text(report_text+"\n",encoding="utf-8")
             today=datetime.now(REPORT_TZ).date()
             todays_signals=[]
             for item in state.get("daily_signal_history",[]):
@@ -1173,7 +1173,7 @@ def run(manual_report=False,status_report=False,manual_engine=1,daily_report=Fal
                       "report_number":report_number,"created_at_tehran":datetime.now(REPORT_TZ).isoformat(),
                       "symbols":["PF_XBTUSD","PF_XAUTUSD"],"signal_count":len(todays_signals),
                       "signals":todays_signals}
-            (archive_dir/"metadata.json").write_text(json.dumps(metadata,ensure_ascii=False,indent=2)+"\\n",encoding="utf-8")
+            (archive_dir/"metadata.json").write_text(json.dumps(metadata,ensure_ascii=False,indent=2)+"\n",encoding="utf-8")
             update_daily_package(archive_dir,cycle_id,report_type,metadata,state)
             delivered=send_text(report_text)
             all_delivered=all_delivered and delivered
