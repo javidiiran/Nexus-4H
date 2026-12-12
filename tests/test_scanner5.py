@@ -135,7 +135,10 @@ class Scanner5EngineTests(unittest.TestCase):
             self.assertTrue(gate)
             self.assertTrue(report["active"])
             self.assertEqual(gate["scan_started_ms"], now_ms)
-            self.assertEqual(gate["scan_ends_ms"], now_ms + engine.BTC_WINDOW_MS)
+            self.assertEqual(
+                gate["scan_ends_ms"],
+                cross["time"] + 60 * 60 * 1000 + engine.BTC_WINDOW_MS,
+            )
             self.assertIn("BITCOIN", send.call_args.args[0])
             self.assertIn("BUY", send.call_args.args[0])
 
