@@ -913,8 +913,12 @@ def report_indicator_lines(symbol):
         "   Impulse MACD: "+" | ".join(f"{tf}: {macd[tf]}" for tf in timeframes)
     ]
 
-def build_message(signals,state,tickers,manual=False,basket=None):
-    gate_active=bool(((state.get("last_filter_report") or {}).get("gate") or {}).get("active"))
+def build_message(signals,state,tickers,manual=False,basket=None,engine_id=1):
+    reports_by_engine=state.get("last_filter_reports",{})
+    engine_report=reports_by_engine.get(str(engine_id),{}) if isinstance(reports_by_engine,dict) else {}
+    if not engine_report:
+        engine_report=state.get("last_filter_report",{})
+    gate_active=bool(((engine_report or {}).get("gate") or {}).get("active"))
     title_prefix="🟡 دروازه BTC فعال | " if gate_active else ""
     lines=[f"{title_prefix}🔷 Scanner 5 | Kraken Futures | {datetime.now(REPORT_TZ):%Y-%m-%d %H:%M:%S} Tehran",
            "","━━ BTC STATUS ━━"]
@@ -926,7 +930,8 @@ def build_message(signals,state,tickers,manual=False,basket=None):
         lines.extend(report_indicator_lines(sym))
     if manual:
         snapshot = state.get("last_baskets") if isinstance(state.get("last_baskets"), dict) else {}
-        lifecycle = state.get("btc_scan_lifecycle") if isinstance(state.get("btc_scan_lifecycle"), dict) else {}
+        lifecycle_key = "btc_scan_lifecycle" if int(engine_id)==1 else "btc_scan_lifecycle_30m"
+        lifecycle = state.get(lifecycle_key) if isinstance(state.get(lifecycle_key), dict) else {}
         basket_direction = lifecycle.get("direction") or snapshot.get("direction") or state.get("last_basket_direction")
         snapshot_direction = snapshot.get("direction")
         cross_time_ms = lifecycle.get("cross_time_ms") or snapshot.get("cross_time_ms") or state.get("last_basket_cross_time_ms")
@@ -944,6 +949,8 @@ def build_message(signals,state,tickers,manual=False,basket=None):
         items=[]
         for item in state.get("daily_signal_history",[]):
             try:
+                if int(item.get("engine_id",1)) != int(engine_id):
+                    continue
                 dt=datetime.fromtimestamp(int(item["signal_time_ms"])/1000,tz=timezone.utc).astimezone(REPORT_TZ)
                 if dt.date()==today:items.append((dt,item))
             except Exception:
@@ -985,7 +992,7 @@ def build_message(signals,state,tickers,manual=False,basket=None):
         # The final section of the manual report is always the last completed
         # scan's sequential filter funnel and per-stage rejections.
         lines.extend(["","━━ LAST CYCLE FILTER RESULTS ━━"])
-        fr=state.get("last_filter_report")
+        fr=engine_report or state.get("last_filter_report")
         lines.append(
             f"سبد رشد/افت ۶ساعته: {fr.get('mover_basket_size',0) if isinstance(fr,dict) else 0} | "
             f"سبد ADX+ER شش‌ساعته: {fr.get('adx_er_basket_size',0) if isinstance(fr,dict) else 0} | "
@@ -1125,13 +1132,15 @@ def update_daily_package(archive_dir,cycle_id,report_type,metadata,state):
         tmp.write_text(json.dumps(package,ensure_ascii=False,indent=2)+"\n",encoding="utf-8")
         tmp.replace(package_path)
 
-def run(manual_report=False,status_report=False):
+def run(manual_report=False,status_report=False,manual_engine=1):
     state=load_state()
     try:tickers=get_tickers()
     except Exception as exc:
         LOG.warning("Ticker snapshot unavailable; scanning/report continues with N/A live prices: %s",exc)
         tickers={}
     if manual_report:
+        if int(manual_engine) not in (1, 2):
+            raise ValueError("manual_engine must be 1 or 2")
         from scanner5_engine import refresh_basket_snapshot
         state = refresh_basket_snapshot(state)
         state = save_state(state)
@@ -1139,17 +1148,19 @@ def run(manual_report=False,status_report=False):
         archive_dir=Path(__file__).resolve().parent/"reports"/datetime.now(REPORT_TZ).strftime("%Y/%m/%d")/cycle_id
         archive_dir.mkdir(parents=True,exist_ok=True)
         # Manual reports are text-only; chart archives are reserved for automatic reports.
-        report_text=build_message([],state,tickers,True)
+        report_text=build_message([],state,tickers,True,engine_id=manual_engine)
         (archive_dir/"manual-report.txt").write_text(report_text+"\n",encoding="utf-8")
         today=datetime.now(REPORT_TZ).date()
         todays_signals=[]
         for item in state.get("daily_signal_history",[]):
             try:
+                if int(item.get("engine_id",1)) != int(manual_engine):
+                    continue
                 if datetime.fromtimestamp(int(item["signal_time_ms"])/1000,tz=timezone.utc).astimezone(REPORT_TZ).date()==today:
                     todays_signals.append(item)
             except Exception:
                 continue
-        metadata={"cycle_id":cycle_id,"report_type":"manual","created_at_tehran":datetime.now(REPORT_TZ).isoformat(),"symbols":["PF_XBTUSD","PF_XAUTUSD"],"signal_count":len(todays_signals),"signals":todays_signals}
+        metadata={"cycle_id":cycle_id,"report_type":"manual","engine_id":int(manual_engine),"created_at_tehran":datetime.now(REPORT_TZ).isoformat(),"symbols":["PF_XBTUSD","PF_XAUTUSD"],"signal_count":len(todays_signals),"signals":todays_signals}
         (archive_dir/"metadata.json").write_text(json.dumps(metadata,ensure_ascii=False,indent=2)+"\n",encoding="utf-8")
         update_daily_package(archive_dir,cycle_id,"manual",metadata,state)
         return 0 if send_text(report_text) else 1
@@ -1191,6 +1202,9 @@ def run(manual_report=False,status_report=False):
             ),
         }
         gate_report = {key: value["gate_report"] for key, value in engine_results.items()}
+        state["last_filter_reports"] = {
+            key: value["filter_report"] for key, value in engine_results.items()
+        }
     except Exception:
         LOG.exception("Scanner 5 dual-engine cycle failed")
         return -1
@@ -1284,6 +1298,6 @@ def run(manual_report=False,status_report=False):
 
 if __name__=="__main__":
     logging.basicConfig(level=os.getenv("LOG_LEVEL","INFO"),format="%(asctime)s %(levelname)s %(message)s")
-    p=argparse.ArgumentParser();p.add_argument("--manual-report",action="store_true");p.add_argument("--status-report",action="store_true");a=p.parse_args()
-    try:raise SystemExit(0 if run(a.manual_report,a.status_report)>=0 else 1)
+    p=argparse.ArgumentParser();p.add_argument("--manual-report",action="store_true");p.add_argument("--manual-engine",type=int,choices=(1,2),default=1);p.add_argument("--status-report",action="store_true");a=p.parse_args()
+    try:raise SystemExit(0 if run(a.manual_report,a.status_report,a.manual_engine)>=0 else 1)
     except Exception:LOG.exception("Scanner 5 cycle failed");raise SystemExit(1)
