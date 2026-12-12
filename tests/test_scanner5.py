@@ -647,6 +647,45 @@ class Scanner5ReportTests(unittest.TestCase):
 
 
 class Scanner5ArchiveTests(unittest.TestCase):
+    def test_each_engine_gets_a_separate_daily_archive_and_reports_share_one_sequence(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            old_file, old_lock = scanner.__file__, scanner.STATE_LOCK_PATH
+            scanner.__file__ = str(root / "scanner.py")
+            scanner.STATE_LOCK_PATH = root / "state.json.lock"
+            try:
+                from datetime import datetime
+                from zoneinfo import ZoneInfo
+                stamp = datetime(2026, 12, 12, 12, 0, tzinfo=ZoneInfo("Asia/Tehran"))
+                self.assertEqual(scanner.next_auto_report_number(stamp), 1)
+                self.assertEqual(scanner.next_auto_report_number(stamp), 2)
+                for engine_id in (1, 2):
+                    cycle = f"engine-{engine_id}-cycle"
+                    archive = root / "reports" / f"engine-{engine_id}" / "2026" / "12" / "12" / cycle
+                    archive.mkdir(parents=True)
+                    metadata = {
+                        "engine_id": engine_id,
+                        "created_at_tehran": stamp.isoformat(),
+                        "signals": [{
+                            "engine_id": engine_id, "symbol": f"PF_ENGINE{engine_id}",
+                            "direction": "BUY", "signal_time_ms": int(stamp.timestamp()*1000),
+                            "signal_price": 100 + engine_id
+                        }]
+                    }
+                    scanner.update_daily_package(
+                        archive, cycle, "automatic", metadata,
+                        {"daily_signal_history": metadata["signals"]}
+                    )
+                package1 = root / "reports" / "engine-1" / "2026" / "12" / "12" / "daily-package.json"
+                package2 = root / "reports" / "engine-2" / "2026" / "12" / "12" / "daily-package.json"
+                data1 = __import__("json").loads(package1.read_text(encoding="utf-8"))
+                data2 = __import__("json").loads(package2.read_text(encoding="utf-8"))
+                self.assertEqual([x["symbol"] for x in data1["signals"]], ["PF_ENGINE1"])
+                self.assertEqual([x["symbol"] for x in data2["signals"]], ["PF_ENGINE2"])
+                self.assertNotEqual(package1, package2)
+            finally:
+                scanner.__file__, scanner.STATE_LOCK_PATH = old_file, old_lock
+
     def test_daily_package_merges_concurrent_reports_and_chart_paths(self):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
