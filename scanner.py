@@ -956,11 +956,7 @@ def build_message(signals,state,tickers,manual=False,basket=None,engine_id=1):
             except Exception:
                 continue
         items.sort(key=lambda pair:pair[0])
-        new_engine_count=sum(1 for _,item in items if item.get("engine_version")=="scanner5-basket-pivot-v2")
-        previous_engine_count=len(items)-new_engine_count
-        lines.append(
-            f"سیگنال‌های موتور جدید: {new_engine_count} | سوابق موتور قبلی: {previous_engine_count}"
-        )
+        lines.append(f"تعداد سیگنال‌های موتور {engine_id}: {len(items)}")
         if not items:
             lines.append("امروز هنوز سیگنالی ثبت نشده است.")
         for dt,item in items:
@@ -998,11 +994,11 @@ def build_message(signals,state,tickers,manual=False,basket=None,engine_id=1):
             f"سبد ADX+ER شش‌ساعته: {fr.get('adx_er_basket_size',0) if isinstance(fr,dict) else 0} | "
             f"اجتماع سبدهای مجاز: {fr.get('basket_size',0) if isinstance(fr,dict) else 0} | "
             f"قبلاً سیگنال‌شده در همین ورود: {fr.get('already_signaled_in_basket',0) if isinstance(fr,dict) else 0} | "
-            f"ورودی فیلتر اول: {state.get('last_symbols_scanned',0)} | "
-            f"خطاهای داده: {state.get('last_data_errors',0)} | "
-            f"سیگنال‌های همان چرخه: {state.get('last_signals_count',0)}"
+            f"ورودی فیلتر اول: {fr.get('eligible_filter_input',0) if isinstance(fr,dict) else 0} | "
+            f"خطاهای داده: {fr.get('data_errors',0) if isinstance(fr,dict) else 0} | "
+            f"سیگنال‌های همان چرخه: {fr.get('confirmed_signals',0) if isinstance(fr,dict) else 0}"
         )
-        if isinstance(fr,dict) and fr.get("report_version") == "scanner5-four-stage-v1":
+        if isinstance(fr,dict) and str(fr.get("report_version","")).startswith("scanner5-four-stage-v1"):
             gate=fr.get("gate",{})
             lines.append("دروازه BTC: "+("فعال" if gate.get("active") else str(gate.get("reason","نامشخص"))))
             if fr.get("market_data_refreshing"):
