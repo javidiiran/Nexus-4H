@@ -8,6 +8,8 @@ on:
       - "scanner5_display.py"
       - "scanner5_continuous.py"
       - "scanner5_engine.py"
+      - "scanner5_engine_1.py"
+      - "scanner5_engine_2.py"
       - "tests/**"
       - ".github/workflows/scanner5-live.yml"
       - "requirements.txt"
@@ -33,9 +35,9 @@ jobs:
           cache: pip
       - run: pip install -r requirements.txt
       - name: Syntax validation
-        run: python -m py_compile scanner.py scanner5_display.py scanner5_continuous.py scanner5_engine.py
+        run: python -m py_compile scanner.py scanner5_display.py scanner5_continuous.py scanner5_engine.py scanner5_engine_1.py scanner5_engine_2.py
       - name: Import validation
-        run: python -c "import scanner; import scanner5_display; import scanner5_continuous; import scanner5_engine; assert scanner5_engine.FINAL_WINDOW_MS == 1800000 and len(scanner5_engine.STAGES) == 4"
+        run: python -c "import scanner; import scanner5_display; import scanner5_continuous; import scanner5_engine, scanner5_engine_1, scanner5_engine_2; assert scanner5_engine_1.FINAL_WINDOW_MS == scanner5_engine_2.FINAL_WINDOW_MS == 1800000 and len(scanner5_engine_1.STAGES) == len(scanner5_engine_2.STAGES) == 4"
       - name: Regression test suite
         run: python -m unittest discover -s tests -v
       - name: New engine logic smoke tests
@@ -56,6 +58,11 @@ jobs:
 
           import time
           import scanner
+          import scanner5_engine_1 as engine1
+          import scanner5_engine_2 as engine2
+          assert engine1.run_engine_cycle.__module__ == "scanner5_engine_1"
+          assert engine2.run_engine_cycle.__module__ == "scanner5_engine_2"
+          assert engine1.ENGINE_VERSION == engine2.ENGINE_VERSION
           from scanner import Candle
           candles = [Candle(i*60000, 100+i*0.01, 101+i*0.01, 99+i*0.01, 100.5+i*0.01, 1000)
                      for i in range(300)]
