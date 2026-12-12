@@ -32,7 +32,7 @@ class Scanner5EngineTests(unittest.TestCase):
 
     def patch_market(self):
         stack = [
-            patch.object(scanner, "fetch_candles", return_value=self.candles),
+            patch.object(scanner, "fetch_candles", return_value=candles),
             patch.object(scanner, "last_closed_cross", return_value={
                 "direction": "BUY",
                 "time": int(time.time() * 1000) - 2 * 60 * 60 * 1000,
@@ -965,6 +965,7 @@ class IndependentEngineCopyTests(unittest.TestCase):
         self.assertEqual(engine2.run_engine_cycle.__module__, "scanner5_engine_2")
 
     def test_both_independent_copies_can_emit_signals_from_the_same_shared_basket(self):
+        candles = sample_candles()
         now_ms = int(time.time() * 1000)
         gate = {
             "direction": "BUY",
