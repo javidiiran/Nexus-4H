@@ -1197,50 +1197,6 @@ def run(manual_report=False,status_report=False,manual_engine=1,daily_report=Fal
     except Exception as exc:
         LOG.warning("Ticker snapshot unavailable; scanning/report continues with N/A live prices: %s",exc)
         tickers={}
-    if manual_report or daily_report:
-        if int(manual_engine) not in (1, 2):
-            raise ValueError("manual_engine must be 1 or 2")
-        from scanner5_engine import refresh_basket_snapshot
-        state = refresh_basket_snapshot(state)
-        state = save_state(state)
-        selected_engines = (1, 2) if daily_report else (int(manual_engine),)
-        all_delivered = True
-        for selected_engine in selected_engines:
-            cycle_id=datetime.now(REPORT_TZ).strftime("%Y%m%dT%H%M%S_%f")+f"-{os.getpid()}-engine-{selected_engine}"
-            archive_dir=Path(__file__).resolve().parent/"reports"/datetime.now(REPORT_TZ).strftime("%Y/%m/%d")/cycle_id
-            archive_dir.mkdir(parents=True,exist_ok=True)
-            report_text=build_message([],state,tickers,True,engine_id=selected_engine)
-            report_type="daily_aggregate" if daily_report else "manual"
-            report_number=None
-            if daily_report:
-                report_number=next_auto_report_number()
-                report_text=f"گزارش تجمیعی روزانه شماره {report_number} | موتور {selected_engine}\n"+report_text
-                report_file="daily-aggregate.txt"
-            else:
-                report_file="manual-report.txt"
-            (archive_dir/report_file).write_text(report_text+"\n",encoding="utf-8")
-            today=datetime.now(REPORT_TZ).date()
-            todays_signals=[]
-            for item in state.get("daily_signal_history",[]):
-                try:
-                    if int(item.get("engine_id",1)) != selected_engine:
-                        continue
-                    if datetime.fromtimestamp(int(item["signal_time_ms"])/1000,tz=timezone.utc).astimezone(REPORT_TZ).date()==today:
-                        todays_signals.append(item)
-                except Exception:
-                    continue
-            metadata={"cycle_id":cycle_id,"report_type":report_type,"engine_id":selected_engine,
-                      "report_number":report_number,"created_at_tehran":datetime.now(REPORT_TZ).isoformat(),
-                      "symbols":["PF_XBTUSD","PF_XAUTUSD"],"signal_count":len(todays_signals),
-                      "signals":todays_signals}
-            (archive_dir/"metadata.json").write_text(json.dumps(metadata,ensure_ascii=False,indent=2)+"\n",encoding="utf-8")
-            update_daily_package(archive_dir,cycle_id,report_type,metadata,state)
-            delivered=send_text(report_text)
-            all_delivered=all_delivered and delivered
-            if not delivered:
-                LOG.error("%s report delivery failed for engine %s",report_type,selected_engine)
-        return 0 if all_delivered else 1
-
     # Engine runtime state is isolated. Only the six-hour basket snapshot,
     # exclusions and Telegram control state remain shared at the root.
     engines = state.get("engines", {})
@@ -1319,7 +1275,8 @@ def run(manual_report=False,status_report=False,manual_engine=1,daily_report=Fal
                 return -1
             engine_state.pop("pending_signal_report", None)
 
-    from scanner5_engine import run_engine_cycle, ENGINE_VERSION
+    from scanner5_engine_1 import run_engine_cycle as run_engine_cycle_1, ENGINE_VERSION as ENGINE_VERSION_1
+    from scanner5_engine_2 import run_engine_cycle as run_engine_cycle_2, ENGINE_VERSION as ENGINE_VERSION_2
     shared_basket = {
         "six_hour_universe_cache": state.get("six_hour_universe_cache"),
         "basket_entries": state.get("basket_entries", {}),
@@ -1330,8 +1287,9 @@ def run(manual_report=False,status_report=False,manual_engine=1,daily_report=Fal
         engine_state["excluded_symbols"] = list(state.get("excluded_symbols", []))
         engine_state["basket_exclusions"] = copy.deepcopy(state.get("basket_exclusions", {}))
         try:
-            result_state, raw_signals, engine_basket, filter_report, gate_report = run_engine_cycle(
-                engine_state, tickers, engine_id=engine_id, shared_basket=shared_basket
+            engine_runner = run_engine_cycle_1 if engine_id == 1 else run_engine_cycle_2
+            result_state, raw_signals, engine_basket, filter_report, gate_report = engine_runner(
+                engine_state, tickers, shared_basket=shared_basket
             )
         except Exception:
             LOG.exception("Scanner 5 engine %s cycle failed", engine_id)
@@ -1379,7 +1337,7 @@ def run(manual_report=False,status_report=False,manual_engine=1,daily_report=Fal
         emitted = set(engine_state.get("emitted_cross_keys", []))
         signals = []
         for raw in raw_signals:
-            engine_version=raw.get("engine_version") or (ENGINE_VERSION if engine_id==1 else ENGINE_VERSION+"-btc30m")
+            engine_version=raw.get("engine_version") or (ENGINE_VERSION_1 if engine_id==1 else ENGINE_VERSION_2)
             identity=f"{engine_id}|{raw['symbol']}|{raw['direction']}|{raw.get('basket_entered_at_ms')}|{raw.get('cross_time_ms')}|{engine_version}"
             if identity in emitted:
                 continue
@@ -1426,7 +1384,7 @@ def run(manual_report=False,status_report=False,manual_engine=1,daily_report=Fal
             report_text=f"گزارش خودکار شماره {report_number} | موتور {engine_id}\n"+report_text
             (archive_dir/"automatic-report.txt").write_text(report_text+"\n",encoding="utf-8")
             metadata={"cycle_id":cycle_id,"report_type":"automatic","engine_id":engine_id,
-                      "engine_version":ENGINE_VERSION if engine_id==1 else ENGINE_VERSION+"-btc30m",
+                      "engine_version":ENGINE_VERSION_1 if engine_id==1 else ENGINE_VERSION_2,
                       "report_number":report_number,"created_at_tehran":datetime.now(REPORT_TZ).isoformat(),
                       "symbols":report_symbols,"signal_count":len(signals),"signals":signals,
                       "basket":result.get("basket",[]),"filter_report":result.get("filter_report",{}),
