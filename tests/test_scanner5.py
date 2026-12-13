@@ -962,9 +962,9 @@ class Scanner5ReportTests(unittest.TestCase):
         self.assertIn("ورودی فیلتر اول: 1", report)
         self.assertIn("فیلتر | ورودی | ردشده | خروجی", report)
         self.assertIn("۱) MACD یک‌ساعته خود ارز", report)
-        self.assertIn("۲) دو شیب غیرصفر آخر هیستوگرام SQZMOM پانزده‌دقیقه‌ای", report)
-        self.assertIn("۳) هم‌جهتی شیب خط سیگنال", report)
-        self.assertIn("۴) چرخش خط سیگنال", report)
+        self.assertIn("۲) دو شیب غیرصفر آخر SQZMOM پانزده‌دقیقه‌ای", report)
+        self.assertIn("۳) تقاطع و شیب خط سیگنال Impulse MACD پنج‌دقیقه‌ای خود ارز", report)
+        self.assertIn("۴) دو شیب غیرصفر آخر خط سیگنال Impulse MACD یک‌دقیقه‌ای", report)
         self.assertIn("کنترل پیوستگی زنجیره: سالم", report)
 
 
