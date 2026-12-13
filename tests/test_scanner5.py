@@ -361,6 +361,15 @@ class Scanner5CompleteDirectionalBasketTests(unittest.TestCase):
 
 
 
+class Scanner5ImpulsePivotHelperTests(unittest.TestCase):
+    def test_one_minute_impulse_signal_line_pivot_direction_in_both_motors(self):
+        for motor in (engine1, engine2):
+            self.assertTrue(motor._pivot_pattern([4.0, 2.0, 3.0, 2.0, 5.0], "BUY"))
+            self.assertTrue(motor._pivot_pattern([1.0, 3.0, 2.0, 4.0, 1.0], "SELL"))
+            self.assertFalse(motor._pivot_pattern([1.0, 2.0, 3.0, 4.0], "BUY"))
+            self.assertEqual(motor._last_two_nonzero_slopes([1.0, 1.0, 2.0, 1.5]), [1, -1])
+
+
 class Scanner5EngineTests(unittest.TestCase):
     def setUp(self):
         self.candles = sample_candles()
@@ -389,8 +398,6 @@ class Scanner5EngineTests(unittest.TestCase):
                 }}
             }),
             patch.object(engine, "_regular_macd_direction", return_value="BUY"),
-            patch.object(engine, "_macd_signal_line_12_26_9",
-                         return_value=[None] * 296 + [4.0, 2.0, 3.0, 5.0]),
             patch.object(engine, "_impulse_signal_line",
                          return_value=[None] * 296 + [4.0, 2.0, 3.0, 5.0]),
         ]
