@@ -142,10 +142,13 @@ def _refresh_six_hour_universe(state, excluded):
         symbol for symbol in sc.get_instruments()
         if symbol not in ("PF_XBTUSD", "PF_XAUTUSD") and symbol not in excluded
     ]
+    refresh_bucket_start = (now_ms // 3_600_000) * 3_600_000
     cache = state.get("six_hour_universe_cache")
-    if not isinstance(cache, dict) or int(cache.get("bucket_start_ms", 0) or 0) != bucket_start:
+    if (not isinstance(cache, dict)
+            or int(cache.get("refresh_bucket_start_ms", 0) or 0) != refresh_bucket_start):
         cache = {
             "bucket_start_ms": bucket_start,
+            "refresh_bucket_start_ms": refresh_bucket_start,
             "metrics": {},
             "pending": list(universe),
             "attempts": {},
@@ -689,10 +692,17 @@ def run_engine_cycle(state, tickers=None, engine_id=1, shared_basket=None):
         state["last_signals_count"] = 0
         return state, [], [], summary, gate_report
 
-    mover_ranked, adx_er_ranked = _select_allowed_baskets(
-        direction, cache.get("metrics", {}), excluded,
-        state.get("basket_exclusions", {}),
-    )
+    prepared = (shared_basket.get("directional_baskets", {}).get(direction)
+                if isinstance(shared_basket, dict)
+                and isinstance(shared_basket.get("directional_baskets"), dict) else None)
+    if isinstance(prepared, dict):
+        mover_ranked = prepared.get("movers", [])
+        adx_er_ranked = prepared.get("adx_er", [])
+    else:
+        mover_ranked, adx_er_ranked = _select_allowed_baskets(
+            direction, cache.get("metrics", {}), excluded,
+            state.get("basket_exclusions", {}),
+        )
     union = {}
     for symbol, change, values in mover_ranked:
         union[symbol] = {
