@@ -1647,6 +1647,30 @@ class Scanner5TenCandleBTCTimingTests(unittest.TestCase):
             self.assertIn("expired after 10 closed candles", report["reason"])
             self.assertEqual(state[lifecycle_key]["status"], "expired")
 
+    def test_waiting_candidate_expires_after_ten_candles_even_if_latest_cross_disappears(self):
+        now_ms = int(time.time() * 1000)
+        candles = sample_candles()
+        for module, timeframe, lifecycle_key, interval in (
+            (engine1, "1h", "btc_scan_lifecycle", 60 * 60 * 1000),
+            (engine2, "30m", "btc_scan_lifecycle_30m", 30 * 60 * 1000),
+        ):
+            state = {lifecycle_key: {
+                "status": "pending", "direction": "BUY",
+                "cross_time_ms": now_ms - 12 * interval,
+                "cross_confirmed_ms": now_ms - 11 * interval,
+            }}
+            with patch.object(module.time, "time", return_value=now_ms / 1000), \
+                 patch.object(scanner, "fetch_candles", return_value=candles), \
+                 patch.object(module, "_newest_reversal_cross", return_value=None), \
+                 patch.object(scanner, "last_closed_cross", return_value=None):
+                gate, report = module._btc_gate(
+                    state, timeframe=timeframe, lifecycle_key=lifecycle_key,
+                    require_1h_alignment=(module is engine2),
+                )
+            self.assertIsNone(gate)
+            self.assertIn("expired after 10 closed candles", report["reason"])
+            self.assertEqual(state[lifecycle_key]["status"], "expired")
+
     def test_pending_candidate_checks_opposite_cross_each_cycle_for_both_motors(self):
         now_ms = int(time.time() * 1000)
         candles = sample_candles()
