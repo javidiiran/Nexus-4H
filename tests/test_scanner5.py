@@ -27,6 +27,68 @@ def sample_candles(count=300):
     ]
 
 
+class Scanner5SharedBasketStartupTests(unittest.TestCase):
+    def test_first_cycle_bootstraps_both_directions_before_six_hour_cache_completes(self):
+        tickers = {
+            "PF_UP1": {"change24h": 8.0},
+            "PF_UP2": {"change24h": 3.0},
+            "PF_DOWN1": {"change24h": -9.0},
+            "PF_DOWN2": {"change24h": -2.0},
+        }
+        baskets = scanner.build_shared_directional_baskets(
+            engine1, {"complete": False, "metrics": {}, "pending": ["PF_WAIT"]},
+            tickers,
+        )
+        self.assertEqual([x[0] for x in baskets["BUY"]["movers"]], ["PF_UP1", "PF_UP2"])
+        self.assertEqual([x[0] for x in baskets["SELL"]["movers"]], ["PF_DOWN1", "PF_DOWN2"])
+        self.assertTrue(baskets["BUY"]["movers"][0][2]["bootstrap_24h"])
+        self.assertTrue(baskets["SELL"]["movers"][0][2]["bootstrap_24h"])
+
+    def test_hourly_refresh_keeps_last_published_baskets_until_new_cache_is_complete(self):
+        previous = {
+            "BUY": {"movers": [
+                {"symbol": "PF_OLD_BUY", "six_hour_change": 12.0}
+            ], "adx_er": []},
+            "SELL": {"movers": [
+                {"symbol": "PF_OLD_SELL", "six_hour_change": -11.0}
+            ], "adx_er": []},
+        }
+        baskets = scanner.build_shared_directional_baskets(
+            engine1, {"complete": False, "metrics": {"PF_PARTIAL": {
+                "six_hour_change": 99.0, "direction": "BUY"
+            }}}, {"PF_NEW": {"change24h": 20.0}}, previous_rows=previous,
+        )
+        self.assertEqual([x[0] for x in baskets["BUY"]["movers"]], ["PF_OLD_BUY"])
+        self.assertEqual([x[0] for x in baskets["SELL"]["movers"]], ["PF_OLD_SELL"])
+
+    def test_complete_hourly_cache_replaces_bootstrap_with_ranked_six_hour_basket(self):
+        metrics = {
+            "PF_NEW": {"six_hour_change": 15.0, "direction": "BUY"},
+            "PF_OLD": {"six_hour_change": 4.0, "direction": "BUY"},
+        }
+        previous = {"BUY": {"movers": [
+            {"symbol": "PF_BOOTSTRAP", "six_hour_change": 25.0}
+        ], "adx_er": []}}
+        baskets = scanner.build_shared_directional_baskets(
+            engine1, {"complete": True, "metrics": metrics}, {},
+            previous_rows=previous,
+        )
+        self.assertEqual([x[0] for x in baskets["BUY"]["movers"]], ["PF_NEW", "PF_OLD"])
+
+    def test_engine_retains_shared_basket_even_when_its_btc_gate_is_inactive(self):
+        shared = {"directional_baskets": {
+            "BUY": {"movers": [("PF_BUY", 5.0, {"six_hour_change": 5.0})], "adx_er": []},
+            "SELL": {"movers": [("PF_SELL", -5.0, {"six_hour_change": -5.0})], "adx_er": []},
+        }}
+        with patch.object(engine1, "_btc_gate", return_value=(None, {"active": False})):
+            state, signals, basket, funnel, gate = engine1.run_engine_cycle(
+                {}, {}, shared_basket=shared
+            )
+        self.assertEqual(state["shared_directional_baskets"], shared["directional_baskets"])
+        self.assertEqual(signals, [])
+        self.assertFalse(gate["active"])
+
+
 class Scanner5EngineTests(unittest.TestCase):
     def setUp(self):
         self.candles = sample_candles()
