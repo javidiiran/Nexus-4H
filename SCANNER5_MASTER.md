@@ -34,6 +34,14 @@ The exact source files at this baseline remain recoverable from the commit above
 7. Preserve the existing one-live-workflow/latest-run cleanup behavior. Do not weaken or rewrite it during unrelated fixes.
 8. Permanent Actions history retention: in `.github/workflows/scanner5-live.yml`, after a successful scan and before queuing the next continuous session, delete only completed runs of this same workflow whose `created_at` is earlier than the current successful run. Keep the current run; never delete queued or in-progress runs. Keep this rule and its regression test in every future workflow edit. This cleanup affects Actions run history only; it must not delete repository reports, signal archives, or scanner state.
 
+## Crypto Futures universe and shared basket invariants
+
+- get_instruments() is the single authoritative allow-listed crypto Futures universe for all three shared baskets.
+- Match Futures records by normalized underlying first, then by contract symbol base/quote only when the base exists in Kraken Spot assets with aclass=currency. Never admit a Futures contract solely because its symbol starts with PF_ or FF_; that would admit FX, xStocks, indices, equities, or commodities.
+- Preserve accepted contract types, tradeable checks, and suspension checks for all baskets.
+- All three shared directional sources (movers, adx_er, daily_movers) must be independently ranked and validated to the same BASKET_SIZE target for BUY and SELL, then passed to both engines through the same shared-basket object.
+- Any future edit to the crypto-universe resolver must retain tests for BTC/XBT aliases, symbol fallback, non-crypto exclusion, and all-three-source propagation to both engines.
+
 ## How to restore the exact master source
 
 Use commit `92d1cfa24b1b0e9b11671e71d55e527531c43422` as the pinned source baseline (canonical full SHA is listed in the Frozen baseline section). Retrieve the required file at that commit; do not restore the whole repository when only one function needs correction.
