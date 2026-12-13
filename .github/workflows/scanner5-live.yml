@@ -181,6 +181,24 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
+      - name: Delete older completed workflow runs after a successful scan
+        if: needs.scan.result == 'success'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          workflow_path="scanner5-live.yml"
+          current_run_id="$GITHUB_RUN_ID"
+          current_created_at="$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$current_run_id" --jq '.created_at')"
+          echo "Keeping current successful run: $current_run_id ($current_created_at)"
+          gh api --paginate "repos/$GITHUB_REPOSITORY/actions/workflows/$workflow_path/runs?per_page=100" \
+            --jq ".workflow_runs[] | select(.id != $current_run_id and .status == \"completed\" and .created_at < \"$current_created_at\") | .id" |
+          while IFS= read -r old_run_id; do
+            [ -n "$old_run_id" ] || continue
+            echo "Deleting older completed workflow run: $old_run_id"
+            gh api --method DELETE "repos/$GITHUB_REPOSITORY/actions/runs/$old_run_id"
+          done
       - name: Queue the next continuous session even if the scan job times out
         env:
           GH_TOKEN: ${{ github.token }}
