@@ -1491,7 +1491,7 @@ class Scanner5MotorAlignmentAndDailyMaintenanceTests(unittest.TestCase):
         self.assertIsNone(gate)
         self.assertIn("five-closed-candle", report["reason"])
     
-    def test_motor1_smc_requires_price_breakout_of_latest_aligned_15m_box(self):
+    def test_both_motors_use_live_price_breakout_not_closed_candle_breakout(self):
         import scanner5_display as display
         candles = [
             scanner.Candle(0, 98, 99, 97, 98.5, 1),
@@ -1499,21 +1499,22 @@ class Scanner5MotorAlignmentAndDailyMaintenanceTests(unittest.TestCase):
             scanner.Candle(1_800_000, 100, 102, 99, 101, 1),
         ]
         box = SimpleNamespace(bias=1, created_index=0, bar_high=100, bar_low=98)
-        with patch.object(display, "_smc_build_order_blocks",
-                          side_effect=lambda cs, length, kind, return_latest:
-                          [(kind, box)] if kind == "internal" else []):
-            result = engine1._btc_smc_confirmation(candles, "BUY", 900_000)
-        self.assertEqual(result["confirmation_type"], "new_box_breakout")
-        self.assertEqual(result["breakout_close"], 101.0)
+        for module in (engine1, engine2):
+            with patch.object(display, "_smc_build_order_blocks",
+                              side_effect=lambda cs, length, kind, return_latest:
+                              [(kind, box)] if kind == "internal" else []), \
+                 patch.object(scanner, "get_tickers",
+                              return_value={"PF_XBTUSD": {"last": "100.5"}}):
+                result = module._btc_smc_confirmation(candles, "BUY")
+            self.assertEqual(result["confirmation_type"], "live_price_breakout")
+            self.assertEqual(result["live_price"], 100.5)
 
-        no_breakout = candles[:2] + [
-            scanner.Candle(1_800_000, 99, 100, 98, 99.5, 1)
-        ]
-        with patch.object(display, "_smc_build_order_blocks",
-                          side_effect=lambda cs, length, kind, return_latest:
-                          [(kind, box)] if kind == "internal" else []):
-            result = engine1._btc_smc_confirmation(no_breakout, "BUY", 900_000)
-        self.assertIsNone(result)
+            with patch.object(display, "_smc_build_order_blocks",
+                              side_effect=lambda cs, length, kind, return_latest:
+                              [(kind, box)] if kind == "internal" else []), \
+                 patch.object(scanner, "get_tickers",
+                              return_value={"PF_XBTUSD": {"last": "99.9"}}):
+                self.assertIsNone(module._btc_smc_confirmation(candles, "BUY"))
 
     def test_motor2_requires_btc_1h_impulse_direction_to_match_30m_cross(self):
         now_ms = int(time.time() * 1000)
