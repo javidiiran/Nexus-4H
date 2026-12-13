@@ -135,6 +135,26 @@ class Scanner5SharedBasketStartupTests(unittest.TestCase):
         self.assertFalse(gate["active"])
 
 
+    def test_daily_movers_are_ranked_independently_for_both_directions(self):
+        tickers = {
+            **{f"PF_UP{i}": {"change24h": float(i)} for i in range(1, 13)},
+            **{f"PF_DOWN{i}": {"change24h": -float(i)} for i in range(1, 13)},
+        }
+        baskets = scanner.build_shared_directional_baskets(
+            engine1, {"complete": True, "metrics": {}}, tickers,
+        )
+        self.assertEqual(
+            [x[0] for x in baskets["BUY"]["daily_movers"]],
+            [f"PF_UP{i}" for i in range(12, 2, -1)],
+        )
+        self.assertEqual(
+            [x[0] for x in baskets["SELL"]["daily_movers"]],
+            [f"PF_DOWN{i}" for i in range(12, 2, -1)],
+        )
+        self.assertEqual(baskets["BUY"]["daily_movers"][0][2]["daily_change"], 12.0)
+        self.assertEqual(baskets["SELL"]["daily_movers"][0][2]["daily_change"], -12.0)
+
+
 class Scanner5DirectionalBasketDisplayTests(unittest.TestCase):
     def test_shared_snapshot_keeps_buy_and_sell_lists_separate_and_ranked(self):
         hour = 1_800_000_000_000
