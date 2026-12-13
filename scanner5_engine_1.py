@@ -396,18 +396,8 @@ def _btc_smc_confirmation(candles_15m, direction, cross_confirmed_ms=None):
     box_confirmed_ms = created_time + 15 * 60 * 1000
     box_low, box_high = _smc_price_bounds(ob)
 
-    # If the latest aligned box was already closed when the 1h cross was
-    # confirmed, the two conditions meet immediately; no later breakout is
-    # required in this branch.
-    if cross_confirmed_ms is not None and box_confirmed_ms <= int(cross_confirmed_ms):
-        return {
-            "bias": int(ob.bias), "kind": kind,
-            "created_time": created_time,
-            "box_confirmed_ms": box_confirmed_ms,
-            "box_low": float(box_low), "box_high": float(box_high),
-            "confirmation_type": "preexisting_aligned_box",
-        }
-
+    # A same-colour box is not sufficient by itself: price must have
+    # crossed its boundary in the signal direction on a closed 15m candle.
     # A box formed after the cross must close, and a closed 15m candle
     # from its creation candle onward must break its boundary in signal direction.
     breakout = None
@@ -458,7 +448,30 @@ def _btc_gate(state=None, timeframe="1h", lifecycle_key=None):
         circle = "🟢" if direction == "BUY" else "🔴"
         return f"BTC ENDED | MOTOR {MOTOR_ID}\n{circle} BITCOIN — {direction}"
 
-    # An active scan window is independent of the age of the original cross.
+    # A confirmed opposite 1h cross closes the old window immediately.
+    # The new cross is evaluated below as a fresh candidate.
+    if status == "active":
+        try:
+            active_btc_1h = sc.fetch_candles("PF_XBTUSD", "1h")
+            newest_cross = sc.last_closed_cross(active_btc_1h)
+        except Exception as exc:
+            return inactive("unable to check BTC 1h reversal while window is active", error=str(exc))
+        if (newest_cross
+                and newest_cross["direction"] != lifecycle.get("direction")
+                and int(newest_cross["time"]) > int(lifecycle.get("cross_time_ms", 0) or 0)):
+            old_direction = lifecycle["direction"]
+            lifecycle["status"] = "end_pending"
+            lifecycle["ended_at_ms"] = now_ms
+            state[lifecycle_key] = lifecycle
+            if sc.send_text(end_message(old_direction)):
+                lifecycle["status"] = "ended"
+                lifecycle["end_message_sent_at_ms"] = now_ms
+                state[lifecycle_key] = lifecycle
+                status = "ended"
+            else:
+                return inactive("BTC reversal detected; prior window close notification pending",
+                                direction=old_direction, reversal_direction=newest_cross["direction"])
+    # An active scan window remains live until its original five-hour deadline.
     if status == "active":
         direction = lifecycle["direction"]
         start_ms = int(lifecycle["start_ms"])
@@ -555,33 +568,29 @@ def _btc_gate(state=None, timeframe="1h", lifecycle_key=None):
         state[lifecycle_key] = lifecycle
         return inactive(f"BTC {timeframe} Impulse MACD cross not found")
 
-    # Motor 1 only: accept a 1h BTC Impulse MACD cross only when the
-    # latest closed 4h BTC Impulse MACD direction agrees with that cross.
+    # Motor 1 initial gate: the 1h cross must be among the latest five
+    # closed 1h candles and align with BTC's closed 4h Overall Technical Rating.
+    if int(cross.get("index", -999999)) < max(0, len(btc_1h) - 5):
+        state[lifecycle_key] = lifecycle
+        return inactive("BTC 1h cross is older than the five-closed-candle eligibility window",
+                        cross_direction=cross["direction"], cross_index=cross.get("index"),
+                        latest_closed_index=len(btc_1h)-1)
     try:
         btc_4h_alignment = sc.fetch_candles("PF_XBTUSD", "4h")
-        four_hour_md, four_hour_signal = sc.impulse(btc_4h_alignment)
-        if (not four_hour_md or not four_hour_signal
-                or four_hour_md[-1] is None or four_hour_signal[-1] is None):
-            state[lifecycle_key] = lifecycle
-            return inactive("waiting for valid closed BTC 4h Impulse MACD direction",
-                            cross_direction=cross["direction"])
-        if four_hour_md[-1] > four_hour_signal[-1]:
-            four_hour_direction = "BUY"
-        elif four_hour_md[-1] < four_hour_signal[-1]:
-            four_hour_direction = "SELL"
-        else:
-            four_hour_direction = None
+        four_hour_rating = sc.calculate_technical_rating(btc_4h_alignment)
+        four_hour_direction = four_hour_rating if four_hour_rating in ("BUY", "SELL") else None
         if four_hour_direction != cross["direction"]:
             state[lifecycle_key] = lifecycle
             return inactive(
-                "BTC 1h cross rejected: direction does not align with BTC 4h Impulse MACD",
+                "BTC 1h cross is waiting for alignment with BTC 4h Technical Rating",
                 cross_direction=cross["direction"],
                 higher_timeframe="4h",
                 higher_timeframe_direction=four_hour_direction,
+                technical_rating=four_hour_rating,
             )
     except Exception as exc:
         state[lifecycle_key] = lifecycle
-        return inactive("BTC 4h Impulse MACD alignment data unavailable",
+        return inactive("BTC 4h Technical Rating data unavailable",
                         cross_direction=cross["direction"], error=str(exc))
 
     cross_time_ms = int(cross["time"])
