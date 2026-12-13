@@ -769,7 +769,8 @@ def ensure_shared_directional_baskets(engine_module, state, tickers, now_ms=None
     }
     state["directional_baskets"] = rows
     state["directional_baskets_bucket_start_ms"] = hour_bucket
-    state["directional_baskets_snapshot_at_ms"] = int(time.time() * 1000)
+    # Keep the original snapshot/entry clock stable during the UTC hour.
+    # It is reset only in the refresh branch above when a new basket is published.
     state["directional_baskets_incomplete"] = incomplete_final
     if incomplete_final:
         cache["complete"] = False
