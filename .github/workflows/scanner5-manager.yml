@@ -64,11 +64,20 @@ jobs:
             scan_started_epoch="$(date -u -d "$scan_started_at" +%s)"
             if [ "$heartbeat_run" = "$run_id" ] && [ "$heartbeat_epoch" -gt 0 ]; then
               heartbeat_age=$((now_epoch-heartbeat_epoch))
+              scan_process_state="$(jq -r '.scan_process // "unknown"' <<< "$heartbeat_body")"
+              scan_started_epoch="$(jq -r '.scan_started_epoch // 0' <<< "$heartbeat_body")"
+              scan_cycle_age=0
+              if [ "$scan_started_epoch" -gt 0 ]; then
+                scan_cycle_age=$((now_epoch-scan_started_epoch))
+              fi
               if [ "$heartbeat_age" -gt 600 ]; then
                 echo "Heartbeat for active scan $run_id is stale (${heartbeat_age}s)."
                 stale_runs+=("$run_id")
+              elif [ "$scan_process_state" = "running" ] && [ "$scan_cycle_age" -gt 1200 ]; then
+                echo "Scan subprocess for run $run_id has not completed a cycle for ${scan_cycle_age}s."
+                stale_runs+=("$run_id")
               else
-                echo "Active scan $run_id heartbeat is healthy (${heartbeat_age}s old)."
+                echo "Active scan $run_id heartbeat is healthy (${heartbeat_age}s old); scan subprocess state=$scan_process_state, cycle age=${scan_cycle_age}s."
               fi
             else
               scan_age=$((now_epoch-scan_started_epoch))
