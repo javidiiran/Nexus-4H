@@ -108,7 +108,7 @@ class TelegramControl:
             [{"text":"🪟 گزارش پنجره‌ها + نمودار BTC و آخرین باکس SMC","callback_data":"s5_windows"}],
             [{"text":"📈 SHOW 6H MOVERS — BUY + SELL","callback_data":"s5_movers"}],
             [{"text":"📊 SHOW 6H ADX+ER — BUY + SELL","callback_data":"s5_adxer"}],
-            [{"text":"🗑 CLEAR ALL SIGNAL HISTORY","callback_data":"s5_clear"}]
+            [{"text":"🗑 CLEAR TODAY'S SIGNALS","callback_data":"s5_clear"}]
         ]}
         self.api("sendMessage",{"chat_id":self.chat,
             "text":f"Scanner 5 control panel — scan status: {'ENABLED' if self.enabled else 'DISABLED'}",
@@ -199,9 +199,24 @@ class TelegramControl:
             self.api("sendMessage", {"chat_id":self.chat,
                 "text":"گزارش پنجره‌ها ساخته شد، اما دریافت/ارسال نمودار BTC یا محاسبه SMC ناموفق بود: " + str(exc)[:700]})
     def clear_history(self):
+        """Clear only today's Tehran signal history; preserve older history and dedupe state."""
         from scanner import update_state_document
-        now_ms=int(time.time()*1000)
-        count_box={"count":0}
+        now_ms = int(time.time() * 1000)
+        today = datetime.now(TEHRAN).date().isoformat()
+        count_box = {"count": 0}
+
+        def is_today(item):
+            try:
+                stamp = int(item.get("signal_time_ms", 0) or 0)
+                return datetime.fromtimestamp(
+                    stamp / 1000, tz=timezone.utc
+                ).astimezone(TEHRAN).date().isoformat() == today
+            except Exception:
+                return False
+
+        def keep_older(items):
+            return [item for item in items if isinstance(item, dict) and not is_today(item)]
+
         def mutate(state):
             total = 0
             engines = state.get("engines", {})
@@ -211,23 +226,44 @@ class TelegramControl:
                     if not isinstance(engine_state, dict):
                         engine_state = {}
                     history = engine_state.get("daily_signal_history", [])
-                    total += len(history) if isinstance(history, list) else 0
-                    engine_state["daily_signal_history"] = []
-                    engine_state["emitted_cross_keys"] = []
-                    engine_state.pop("pending_signal_report", None)
+                    history = history if isinstance(history, list) else []
+                    total += sum(1 for item in history if is_today(item))
+                    engine_state["daily_signal_history"] = keep_older(history)
+                    pending = engine_state.get("pending_signal_report", [])
+                    if isinstance(pending, list):
+                        pending = keep_older(pending)
+                        if pending:
+                            engine_state["pending_signal_report"] = pending
+                        else:
+                            engine_state.pop("pending_signal_report", None)
+                    # emitted_cross_keys are permanent dedupe records and must survive.
                     engines[engine_id] = engine_state
                 state["engines"] = engines
+
             legacy = state.get("daily_signal_history", [])
-            total += len(legacy) if isinstance(legacy, list) else 0
-            state["daily_signal_history"] = []
-            state.pop("pending_signal_report", None)
-            state["signal_history_cleared_at_ms"] = now_ms
+            legacy = legacy if isinstance(legacy, list) else []
+            total += sum(1 for item in legacy if is_today(item))
+            state["daily_signal_history"] = keep_older(legacy)
+            pending = state.get("pending_signal_report", [])
+            if isinstance(pending, list):
+                pending = keep_older(pending)
+                if pending:
+                    state["pending_signal_report"] = pending
+                else:
+                    state.pop("pending_signal_report", None)
+
+            clear_map = state.get("daily_history_clear_at_ms_by_date", {})
+            if not isinstance(clear_map, dict):
+                clear_map = {}
+            clear_map[today] = max(int(clear_map.get(today, 0) or 0), now_ms)
+            state["daily_history_clear_at_ms_by_date"] = clear_map
             count_box["count"] = total
             return state
+
         update_state_document(mutate)
         self.state_dirty.set()
         self.api("sendMessage",{"chat_id":self.chat,
-            "text":f"تمام تاریخچه سیگنال‌های هر دو موتور پاک شد: {count_box['count']} سیگنال. آرشیو گزارش‌ها و تصاویر قبلی دست‌نخورده باقی ماند."})
+            "text":f"سیگنال‌های امروز تهران از تاریخچهٔ هر دو موتور پاک شد: {count_box['count']} مورد. تاریخچهٔ روزهای قبل، کلیدهای جلوگیری از سیگنال تکراری، وضعیت موتورها و آرشیو گزارش‌ها حفظ شدند."})
 
     def handle(self,update):
         callback=update.get("callback_query") or {}
@@ -402,7 +438,7 @@ def daily_report_sent(day):
 def due_daily(now=None):
     now=now or datetime.now(TEHRAN)
     day=now.date().isoformat()
-    return now.hour==23 and now.minute>=30 and not daily_report_sent(day)
+    return now.hour==23 and now.minute>=50 and not daily_report_sent(day)
 
 
 def mark_daily(day=None):
@@ -555,7 +591,7 @@ def run_session():
             if daily_process is None and time.monotonic()>=daily_retry_after and due_daily(now):
                 daily_process_day=today
                 daily_process=_launch(["--daily-report"])
-                LOG.info("Separate 23:30 Tehran aggregate reports for both engines started for %s",today)
+                LOG.info("Separate 23:50 Tehran aggregate reports for both engines started for %s",today)
 
             for completed_engine,process in list(manual_processes.items()):
                 if process.poll() is not None:
@@ -566,7 +602,7 @@ def run_session():
 
             if daily_process is not None and daily_process.poll() is not None:
                 code=daily_process.returncode
-                LOG.info("23:30 two-engine daily aggregate finished with exit code %s",code)
+                LOG.info("23:50 two-engine daily aggregate finished with exit code %s",code)
                 if code==0:
                     mark_daily(daily_process_day)
                     persist_runtime_state(force=True)
