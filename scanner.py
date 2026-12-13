@@ -1454,6 +1454,7 @@ def run(manual_report=False,status_report=False,manual_engine=1,daily_report=Fal
     shared_basket = {
         "six_hour_universe_cache": shared_cache,
         "directional_baskets": directional_baskets,
+        "basket_snapshot_at_ms": int(time.time() * 1000),
         "basket_refresh_done": True,
     }
 
