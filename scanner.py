@@ -35,68 +35,54 @@ def api(url,params=None):
             return d
         except Exception as e:last=e;time.sleep(.7*(attempt+1))
     raise RuntimeError(f"Kraken request failed: {url}: {last}")
+# Crypto bases supported by the Futures scanner. This is deliberately a
+# Futures-only allow-list: do not call Kraken Spot endpoints to discover or
+# validate contracts. Extend this set only when a new crypto Futures contract
+# is listed by Kraken. Non-crypto Futures (FX, tokenized equities, indices,
+# equities, and commodities) remain excluded.
+FUTURES_CRYPTO_BASES = frozenset("""
+1INCH AAVE ACA ACH ADA AGLD ALCX ALGO ALICE ALLO ALPHA ANKR APE API3 APT ARB
+ARKM ASTER ATOM AUCTION AUDIO AVAX AXS BCH BEAM BICO BIGTIME BLUR BNB BONK
+BSV BTC C98 CAKE CELO CELR CFX CHR CHZ COMP CRO CRV DASH DOGE DOT DYDX EGLD
+ENA ENJ ENS EOS ETC ETH ETHFI FET FIL FLOKI FLOW FLUX FTM GALA GAS GMT GMX
+GNO GRT HBAR HFT ICP ICX ILV IMX INJ IOTA JASMY JTO JUP KAVA KDA KNC KSM
+LDO LINK LPT LTC MANA MASK MEME MINA MKR MOVR NEAR NEO NOT OCEAN OMG ONDO
+ONT OP ORDI PAXG PENDLE PEPE PERP POL POLYX POWR PYTH QNT QTUM RARE RAY
+RDNT REEF REN RENDER REQ RLC RNDR RONIN ROSE RSR RUNE RVN SAND SEI SHIB
+SKL SNX SOL SPELL STG STORJ STRK STX SUI SUPER SUSHI T TIA TON TRB TRU TRUMP
+TRX TWT UMA UNI USUAL VET W WAVES WAXP WIF WLD XAUT XBT XLM XMR XRP XTZ
+YFI YGG ZEC ZEN ZETA ZIL ZK ZRO 1000BONK 1000FLOKI 1000PEPE
+""".split())
+
+
 def get_instruments():
     rows = api(INSTRUMENTS).get("instruments", [])
     accepted = {
         "futures_inverse", "futures_vanilla", "flexible_futures",
         "perpetual_inverse", "perpetual_vanilla",
     }
-    # Spot currency metadata is the allow-list: never infer crypto solely
-    # from a PF_/FF_ prefix because Kraken also lists FX, xStocks, indices,
-    # equities, and commodities in Futures.
-    assets = api("https://api.kraken.com/0/public/Assets").get("result", {})
-    fiat = {
-        "USD", "EUR", "GBP", "CHF", "CAD", "AUD", "JPY", "NZD", "SGD",
-        "NOK", "SEK", "DKK", "PLN", "CZK", "HUF", "TRY", "BRL", "MXN",
-        "ZAR", "HKD", "CNY", "CNH", "INR", "KRW", "THB", "AED", "SAR",
-        "ILS", "RON", "BGN", "HRK", "ISK", "RUB", "UAH",
-    }
-    crypto_codes = set()
-    for asset_id, meta in assets.items():
-        if not isinstance(meta, dict) or str(meta.get("aclass", "")).lower() != "currency":
-            continue
-        for code in (asset_id, meta.get("altname")):
-            code = str(code or "").upper().replace("/", "").replace("_", "")
-            if code and code not in fiat:
-                crypto_codes.add(code)
-    if "XBT" in crypto_codes:
-        crypto_codes.add("BTC")
-    if "BTC" in crypto_codes:
-        crypto_codes.add("XBT")
-
     quotes = ("USDT", "USDC", "USD", "EUR", "GBP", "BTC", "ETH")
     quote_suffixes = tuple(sorted(quotes, key=len, reverse=True))
 
-    def is_allowed_crypto_underlying(value):
-        # Kraken's underlying is normally rr_<base><quote>. Normalize
-        # harmless format differences before matching the base asset.
+    def crypto_base(value):
         normalized = str(value or "").upper().replace("RR_", "")
-        normalized = normalized.replace("/", "").replace("_", "").replace("-", "")
+        for prefix in ("PF_", "FF_", "PI_", "FI_"):
+            if normalized.startswith(prefix):
+                normalized = normalized[len(prefix):]
+                break
+        normalized = normalized.split("_", 1)[0]
+        normalized = normalized.replace("/", "").replace("-", "")
         for quote in quote_suffixes:
             if normalized.endswith(quote):
                 base = normalized[:-len(quote)]
-                return bool(base and base in crypto_codes)
-        return False
-
-    def symbol_has_allowed_crypto_base(value):
-        # Fallback for Futures records whose underlying field is absent or
-        # uses a newer alias. Contract base must still exist in Spot currency
-        # metadata, so FX/xStocks/index/commodity contracts remain excluded.
-        symbol = str(value or "").upper()
-        for prefix in ("PF_", "FF_", "PI_", "FI_"):
-            if symbol.startswith(prefix):
-                symbol = symbol[len(prefix):]
-                break
-        symbol = symbol.split("_", 1)[0]
-        for quote in quote_suffixes:
-            if symbol.endswith(quote):
-                base = symbol[:-len(quote)]
-                return bool(base and base in crypto_codes)
-        return False
+                return base if base in FUTURES_CRYPTO_BASES else ""
+        return ""
 
     out = []
     rejected = {"type": 0, "tradeable": 0, "suspended": 0, "non_crypto": 0}
     for item in rows:
+        if not isinstance(item, dict):
+            continue
         symbol = str(item.get("symbol", "")).upper()
         if not symbol:
             continue
@@ -109,10 +95,8 @@ def get_instruments():
         if item.get("suspended") is True:
             rejected["suspended"] += 1
             continue
-        if not (
-            is_allowed_crypto_underlying(item.get("underlying"))
-            or symbol_has_allowed_crypto_base(symbol)
-        ):
+        base = crypto_base(item.get("underlying")) or crypto_base(symbol)
+        if not base:
             rejected["non_crypto"] += 1
             continue
         out.append(symbol)
@@ -131,12 +115,12 @@ def get_instruments():
         ]
         raise RuntimeError(
             "Kraken returned no tradable crypto Futures instruments "
-            f"(instruments={len(rows)}, spot_crypto_assets={len(crypto_codes)}, "
+            f"(instruments={len(rows)}, futures_crypto_bases={len(FUTURES_CRYPTO_BASES)}, "
             f"rejected={rejected}, sample={sample})"
         )
     LOG.info(
-        "Kraken crypto Futures universe: instruments=%d spot_crypto_assets=%d accepted=%d rejected=%s",
-        len(rows), len(crypto_codes), len(result), rejected,
+        "Kraken Futures-only crypto universe: instruments=%d accepted=%d rejected=%s",
+        len(rows), len(result), rejected,
     )
     return result
 def get_tickers(symbol=None):
