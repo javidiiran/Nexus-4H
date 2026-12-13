@@ -32,6 +32,7 @@ The exact source files at this baseline remain recoverable from the commit above
 5. After editing, inspect the diff and verify that only the requested section changed. Run the relevant tests and the Scanner 5 regression/smoke checks before reporting success.
 6. Keep work on `main`; do not create test branches or duplicate engine/workflow structures.
 7. Preserve the existing one-live-workflow/latest-run cleanup behavior. Do not weaken or rewrite it during unrelated fixes.
+8. Permanent Actions history retention: in `.github/workflows/scanner5-live.yml`, after a successful scan and before queuing the next continuous session, delete only completed runs of this same workflow whose `created_at` is earlier than the current successful run. Keep the current run; never delete queued or in-progress runs. Keep this rule and its regression test in every future workflow edit. This cleanup affects Actions run history only; it must not delete repository reports, signal archives, or scanner state.
 
 ## How to restore the exact master source
 
