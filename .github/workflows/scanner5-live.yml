@@ -117,7 +117,8 @@ jobs:
               assert funnel1["chain_valid"] is True
               assert funnel1["eligible_filter_input"] == 1
               expired_state = {"basket_entries":{"PF_TEST":{
-                  "entered_at_ms":int(time.time()*1000)-31*60*1000,"direction":"BUY"
+                  "entered_at_ms":int(time.time()*1000)-31*60*1000,
+               "final_filter_entered_at_ms":int(time.time()*1000)-31*60*1000,"direction":"BUY"
               }}}
               state2, signals2, basket2, funnel2, gate2 = engine.run_engine_cycle(expired_state, tickers)
               assert not signals2
