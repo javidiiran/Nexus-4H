@@ -55,7 +55,7 @@ jobs:
                 echo "Preserving active run $run_id; live scans must not be interrupted."
                 ;;
               completed)
-                gh api --method DELETE "repos/${GITHUB_REPOSITORY}/actions/runs/$run_id" || echo "Warning: unable to delete completed run $run_id"
+                echo "Preserving completed run $run_id for diagnostics and history."
                 ;;
               *)
                 echo "Preserving run $run_id with status $run_status"
@@ -210,7 +210,7 @@ jobs:
                 echo "Preserving active run $run_id; live scans must not be interrupted."
                 ;;
               completed)
-                gh api --method DELETE "repos/${GITHUB_REPOSITORY}/actions/runs/$run_id" || echo "Warning: unable to delete completed run $run_id"
+                echo "Preserving completed run $run_id for diagnostics and history."
                 ;;
               *)
                 echo "Preserving run $run_id with status $run_status"
@@ -232,8 +232,17 @@ jobs:
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
           PYTHONUNBUFFERED: "1"
         run: python -u scanner5_continuous.py
-      - name: Queue the next continuous session
-        if: always()
+
+  continue:
+    needs: scan
+    if: always() && needs.scan.result != 'skipped'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Queue the next continuous session even if the scan job times out
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh workflow run scanner5-live.yml --ref main
+        run: |
+          echo "Previous scan job result: ${{ needs.scan.result }}"
+          sleep 30
+          gh workflow run scanner5-live.yml --ref main
