@@ -1261,7 +1261,7 @@ def build_message(signals,state,tickers,manual=False,basket=None,engine_id=1):
         snapshot_direction = snapshot.get("direction")
         cross_time_ms = lifecycle.get("cross_time_ms") or snapshot.get("cross_time_ms") or state.get("last_basket_cross_time_ms")
         lines.append("سبدهای مشترک BUY و SELL مستقل از تقاطع BTC آماده‌اند؛ هر موتور هنگام تقاطع، فقط سبد هم‌جهت را مصرف می‌کند.")
-        lines.append("جهت آخرین تقاطع بیت‌کوین موتور: " + str(basket_direction or "نامشخص"))
+        lines.append("جهت آخرین تقاطع بیت‌کوین و مبنای سبدها: " + str(basket_direction or "نامشخص"))
         if snapshot_direction and basket_direction and snapshot_direction != basket_direction:
             lines.append("توجه: فهرست ذخیره‌شده هنوز با جهت تقاطع جدید بازرتبه‌بندی نشده است؛ داده‌های سبد جدید کامل نیست.")
         if cross_time_ms:
