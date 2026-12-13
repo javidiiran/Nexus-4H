@@ -1,0 +1,57 @@
+{
+  "cycle_id": "20261213T222237_099038-2250-engine-1",
+  "report_type": "automatic",
+  "engine_id": 1,
+  "engine_version": "scanner5-basket-pivot-v2",
+  "report_number": 29,
+  "created_at_tehran": "2026-12-13T22:22:45.051450+03:30",
+  "symbols": [
+    "PF_XBTUSD",
+    "PF_XAUTUSD"
+  ],
+  "signal_count": 0,
+  "signals": [],
+  "basket": [],
+  "filter_report": {
+    "report_version": "scanner5-four-stage-v1-engine-1",
+    "gate": {
+      "active": false,
+      "reason": "BTC 4h Technical Rating opposes window direction; cycle paused",
+      "direction": "SELL",
+      "technical_rating": "NEUTRAL",
+      "scan_started_ms": 1797174122059,
+      "scan_ends_ms": 1797210122059,
+      "remaining_ms": 22165391
+    },
+    "basket_size": 0,
+    "funnel": {
+      "macd_signal_slope_15m": {
+        "entered": 0,
+        "passed": 0,
+        "rejected": 0
+      },
+      "impulse_signal_slope_5m": {
+        "entered": 0,
+        "passed": 0,
+        "rejected": 0
+      },
+      "impulse_pivot_1m": {
+        "entered": 0,
+        "passed": 0,
+        "rejected": 0
+      }
+    },
+    "final_pass": 0,
+    "confirmed_signals": 0,
+    "chain_valid": true
+  },
+  "gate_report": {
+    "active": false,
+    "reason": "BTC 4h Technical Rating opposes window direction; cycle paused",
+    "direction": "SELL",
+    "technical_rating": "NEUTRAL",
+    "scan_started_ms": 1797174122059,
+    "scan_ends_ms": 1797210122059,
+    "remaining_ms": 22165391
+  }
+}
