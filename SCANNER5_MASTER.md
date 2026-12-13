@@ -35,4 +35,4 @@ The exact source files at this baseline remain recoverable from the commit above
 
 ## How to restore the exact master source
 
-Use commit `92d1cfa24b1b0e9b11671e71aa0a8f471604222` as the pinned source baseline (canonical full SHA is listed in the Frozen baseline section). Retrieve the required file at that commit; do not restore the whole repository when only one function needs correction.
+Use commit `92d1cfa24b1b0e9b11671e71d55e527531c43422` as the pinned source baseline (canonical full SHA is listed in the Frozen baseline section). Retrieve the required file at that commit; do not restore the whole repository when only one function needs correction.
