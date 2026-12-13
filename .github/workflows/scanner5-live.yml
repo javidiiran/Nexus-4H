@@ -85,6 +85,7 @@ jobs:
           assert not engine._pivot_pattern([1, 2, 3, 4], "BUY")
           assert engine.FINAL_WINDOW_MS == 30 * 60 * 1000
           assert engine.BTC_WINDOW_MS == 10 * 60 * 60 * 1000
+          import scanner5_engine_2 as engine2
           assert engine2.BTC_WINDOW_MS == 10 * 30 * 60 * 1000
           assert engine.BTC_CROSS_MAX_AGE_CANDLES == engine2.BTC_CROSS_MAX_AGE_CANDLES == 10
           assert engine.STAGES == ("macd_1h", "sqzmom_15m", "impulse_signal_slope_5m", "impulse_pivot_1m")
