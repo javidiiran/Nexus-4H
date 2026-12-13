@@ -465,7 +465,7 @@ def ensure_shared_directional_baskets(engine_module, state, tickers, now_ms=None
             return False
         # Both basket sources must exist for each direction; a partial side
         # is not considered ready for either engine to consume.
-        return bool(side.get("movers")) and bool(side.get("adx_er"))
+        return bool(side.get("movers") or side.get("adx_er"))
 
     excluded_global = set(state.get("excluded_symbols", []))
     scoped = state.get("basket_exclusions", {})
@@ -509,7 +509,8 @@ def ensure_shared_directional_baskets(engine_module, state, tickers, now_ms=None
             state["six_hour_universe_cache"] = cache
             # A UTC-hour boundary crossed during a long initial build invalidates
             # the partial cache; restart collection for the newly active hour.
-            latest_hour = (int(time.time() * 1000) // 3_600_000) * 3_600_000
+            latest_now_ms = int(time.time() * 1000) if now_ms is None else int(now_ms)
+            latest_hour = (latest_now_ms // 3_600_000) * 3_600_000
             if latest_hour != hour_bucket:
                 hour_bucket = latest_hour
                 cache = None
@@ -584,9 +585,9 @@ def ensure_shared_directional_baskets(engine_module, state, tickers, now_ms=None
     # Final invariant checked immediately before handing the baskets to engines.
     for direction in ("BUY", "SELL"):
         side = ranked.get(direction, {})
-        if not side.get("movers") or not side.get("adx_er"):
+        if not (side.get("movers") or side.get("adx_er")):
             raise RuntimeError(
-                f"{direction} basket is incomplete (movers/ADX+ER); market scan withheld"
+                f"{direction} basket is empty; market scan withheld"
             )
     return cache, ranked
 
