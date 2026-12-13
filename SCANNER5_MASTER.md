@@ -37,8 +37,9 @@ The exact source files at this baseline remain recoverable from the commit above
 ## Crypto Futures universe and shared basket invariants
 
 - get_instruments() is the single authoritative allow-listed crypto Futures universe for all three shared baskets.
-- Match Futures records by normalized underlying first, then by contract symbol base/quote only when the base exists in Kraken Spot assets with aclass=currency. Never admit a Futures contract solely because its symbol starts with PF_ or FF_; that would admit FX, xStocks, indices, equities, or commodities.
-- Preserve accepted contract types, tradeable checks, and suspension checks for all baskets.
+- Scanner 5 is Futures-only: instrument discovery uses only the Kraken Futures instruments endpoint; market prices and 24h changes use only the Kraken Futures tickers endpoint. Never call Kraken Spot endpoints or use Spot asset metadata in basket formation.
+- Identify eligible crypto contracts using the maintained FUTURES_CRYPTO_BASES allow-list against the normalized Futures underlying, with contract-symbol fallback. Do not admit a contract solely from PF_/FF_ prefixes; non-crypto Futures (FX, tokenized equities, indices, equities, and commodities) remain excluded.
+- Preserve accepted Futures contract types, tradeable checks, and suspension checks for all baskets.
 - All three shared directional sources (movers, adx_er, daily_movers) must be independently ranked and validated to the same BASKET_SIZE target for BUY and SELL, then passed to both engines through the same shared-basket object.
 - Any future edit to the crypto-universe resolver must retain tests for BTC/XBT aliases, symbol fallback, non-crypto exclusion, and all-three-source propagation to both engines.
 
