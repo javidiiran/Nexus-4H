@@ -992,6 +992,9 @@ def run_engine_cycle(state, tickers=None, shared_basket=None):
             passed = bool(cached_5m.get("passed"))
             if passed:
                 counts["impulse_signal_slope_5m"]["passed"] += 1
+                final_entered_at = int(new_entries[symbol].get("final_filter_entered_at_ms") or time.time() * 1000)
+                new_entries[symbol]["final_filter_entered_at_ms"] = final_entered_at
+                item["final_filter_entered_at_ms"] = final_entered_at
                 next_symbols.append(symbol)
             _stage_record(
                 item, "impulse_signal_slope_5m", passed,
@@ -1033,19 +1036,21 @@ def run_engine_cycle(state, tickers=None, shared_basket=None):
         )
         if passed:
             counts["impulse_signal_slope_5m"]["passed"] += 1
+            final_entered_at = int(new_entries[symbol].get("final_filter_entered_at_ms") or time.time() * 1000)
+            new_entries[symbol]["final_filter_entered_at_ms"] = final_entered_at
+            item["final_filter_entered_at_ms"] = final_entered_at
             next_symbols.append(symbol)
     counts["impulse_signal_slope_5m"]["rejected"] = counts["impulse_signal_slope_5m"]["entered"]-counts["impulse_signal_slope_5m"]["passed"]
     current = next_symbols
 
-    # Stage 3: wait for a 1m Impulse Signal-line pivot. The 30m clock is
-    # checked after candle retrieval, and the signal price is fetched live
-    # only when the pivot is confirmed.
+    # Stage 3: wait for a 1m Impulse Signal-line pivot. The 30m clock starts
+    # when the symbol enters this final-filter basket after passing stage 2.
     signals = []
     next_symbols = []
     for symbol in current:
         item = results[symbol]
         counts["impulse_pivot_1m"]["entered"] += 1
-        entered_at_ms = int(item["basket_entered_at_ms"])
+        entered_at_ms = int(new_entries[symbol]["final_filter_entered_at_ms"])
         error = None
         try:
             candles = sc.fetch_candles(symbol, "1m")
