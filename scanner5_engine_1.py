@@ -498,19 +498,20 @@ def _btc_gate(state=None, timeframe="1h", lifecycle_key=None, require_1h_alignme
         start_ms = int(lifecycle["start_ms"])
         end_ms = int(lifecycle["end_ms"])
         if now_ms < end_ms:
-            # During every open-window cycle, only the colour of the latest
-            # closed 15m BTC SMC box is checked; no price breakout is required.
+            # The full SMC condition is permanent throughout the active scan window:
+            # latest 15m box colour must align AND live BTC price must remain
+            # strictly beyond the directional edge of that box.
             try:
                 btc_15m = sc.fetch_candles("PF_XBTUSD", "15m")
-                aligned_box = _btc_latest_box_alignment(btc_15m, direction)
+                aligned_box = _btc_smc_confirmation(btc_15m, direction)
             except Exception as exc:
                 state[lifecycle_key] = lifecycle
-                return inactive("BTC 15m SMC box colour unavailable; market scan paused",
+                return inactive("BTC 15m SMC alignment/live breakout unavailable; market scan paused",
                                 direction=direction, error=str(exc),
                                 scan_started_ms=start_ms, scan_ends_ms=end_ms)
             if aligned_box is None:
                 state[lifecycle_key] = lifecycle
-                return inactive("latest BTC 15m SMC box colour opposes or cannot confirm window direction; market scan paused",
+                return inactive("BTC 15m SMC condition lost: latest same-colour box and live-price breakout are both required; market scan paused",
                                 direction=direction, btc_smc=lifecycle.get("btc_smc"),
                                 scan_started_ms=start_ms, scan_ends_ms=end_ms)
             lifecycle["btc_smc"] = aligned_box
