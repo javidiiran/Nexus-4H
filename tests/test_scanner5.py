@@ -962,7 +962,8 @@ class Scanner5ReportTests(unittest.TestCase):
         self.assertIn("تعداد سیگنال‌های موتور 2: 1", report)
         self.assertIn("ورودی فیلتر اول: 7", report)
         self.assertIn("خطاهای داده: 2", report)
-        self.assertIn("کنترل پیوستگی زنجیره", report)
+        self.assertIn("⚫ 7 | 🔴 0 | 🟢 0", report)
+        self.assertNotIn("کنترل پیوستگی زنجیره", report)
 
     def test_manual_report_shows_shared_basket_counts_when_btc_gate_is_inactive(self):
         shared = {
@@ -1025,12 +1026,12 @@ class Scanner5ReportTests(unittest.TestCase):
         self.assertIn("سبد رشد/افت ۶ساعته: 1", report)
         self.assertIn("سبد ADX+ER شش‌ساعته: 1", report)
         self.assertIn("ورودی فیلتر اول: 1", report)
-        self.assertIn("فیلتر | ورودی | ردشده | خروجی", report)
         self.assertIn("۱) MACD یک‌ساعته خود ارز", report)
         self.assertIn("۲) دو شیب غیرصفر آخر SQZMOM پانزده‌دقیقه‌ای", report)
         self.assertIn("۳) تقاطع و شیب خط سیگنال Impulse MACD پنج‌دقیقه‌ای خود ارز", report)
         self.assertIn("۴) دو شیب غیرصفر آخر خط سیگنال Impulse MACD یک‌دقیقه‌ای", report)
-        self.assertIn("کنترل پیوستگی زنجیره: سالم", report)
+        self.assertIn("⚫ 1 | 🔴 0 | 🟢 1", report)
+        self.assertNotIn("ورودی این فیلتر = خروجی فیلتر قبل", report)
 
 
 class Scanner5ArchiveTests(unittest.TestCase):
