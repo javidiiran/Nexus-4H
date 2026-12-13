@@ -248,6 +248,7 @@ def _basket_rows(ranked, source, direction):
         rows.append({
             "rank": rank, "symbol": symbol, "direction": direction,
             "six_hour_change": values.get("six_hour_change"),
+            "daily_change": values.get("daily_change"),
             "adx": values.get("adx"), "plus_di": values.get("plus_di"),
             "minus_di": values.get("minus_di"), "er": values.get("er"),
             "adx_er_score": values.get("score"),
@@ -782,7 +783,7 @@ def run_engine_cycle(state, tickers=None, shared_basket=None):
             side = state["shared_directional_baskets"].get(basket_direction, {})
             symbols = set()
             if isinstance(side, dict):
-                for source in ("movers", "adx_er"):
+                for source in ("movers", "adx_er", "daily_movers")
                     for item in side.get(source, []) or []:
                         if isinstance(item, dict) and item.get("symbol"):
                             symbols.add(str(item["symbol"]).upper())
@@ -841,7 +842,7 @@ def run_engine_cycle(state, tickers=None, shared_basket=None):
                 and isinstance(shared_basket.get("directional_baskets"), dict) else None)
     prepared_has_members = (
         isinstance(prepared, dict)
-        and bool(prepared.get("movers") or prepared.get("adx_er"))
+        and bool(prepared.get("movers") or prepared.get("adx_er") or prepared.get("daily_movers"))
     )
     if not cache.get("complete") and not prepared_has_members:
         summary = {
@@ -883,6 +884,14 @@ def run_engine_cycle(state, tickers=None, shared_basket=None):
             union[symbol] = {
                 "metrics": values,
                 "sources": ["6H_ADX_ER"],
+            }
+    for symbol, change, values in prepared.get("daily_movers", []) if isinstance(prepared, dict) else []:
+        if symbol in union:
+            union[symbol]["sources"].append("24H_MOVERS")
+        else:
+            union[symbol] = {
+                "metrics": values,
+                "sources": ["24H_MOVERS"],
             }
 
     basket_now_ms = int(time.time() * 1000)
@@ -1073,6 +1082,9 @@ def run_engine_cycle(state, tickers=None, shared_basket=None):
             item["confirmed"] = True
             item["price"] = signal_price
             item["signal_time_ms"] = confirmation_time_ms
+            item["window_active_ms"] = max(
+                0, confirmation_time_ms-int(gate.get("cross_confirmed_ms") or confirmation_time_ms)
+            )
             item["signal_price"] = signal_price
             item["signal_price_last_time"] = live_ticker.get("lastTime")
             item["cross_time_ms"] = int(gate["cross"]["time"])
@@ -1133,7 +1145,7 @@ def remove_from_basket(state, symbol, basket_source=None, direction=None):
     The two-argument legacy form retains the old global-exclusion behavior.
     """
     symbol = str(symbol).upper()
-    if basket_source in ("6H_MOVERS", "6H_ADX_ER") and direction in ("BUY", "SELL"):
+    if basket_source in ("6H_MOVERS", "6H_ADX_ER", "24H_MOVERS") and direction in ("BUY", "SELL"):
         exclusions = state.get("basket_exclusions", {})
         if not isinstance(exclusions, dict):
             exclusions = {}
@@ -1145,6 +1157,29 @@ def remove_from_basket(state, symbol, basket_source=None, direction=None):
         source_map[direction] = sorted(removed)
         exclusions[basket_source] = source_map
         state["basket_exclusions"] = exclusions
+
+        if basket_source == "24H_MOVERS":
+            directional = state.get("directional_baskets", {})
+            if isinstance(directional, dict):
+                side = directional.get(direction, {})
+                if isinstance(side, dict):
+                    side["daily_movers"] = [
+                        row for row in side.get("daily_movers", [])
+                        if str(row.get("symbol", "")).upper() != symbol
+                    ]
+                    directional[direction] = side
+                    state["directional_baskets"] = directional
+            snapshot = state.get("last_baskets", {})
+            if isinstance(snapshot, dict):
+                directions = snapshot.get("directions", {})
+                if isinstance(directions, dict) and isinstance(directions.get(direction), dict):
+                    directions[direction]["daily_movers"] = [
+                        row for row in directions[direction].get("daily_movers", [])
+                        if str(row.get("symbol", "")).upper() != symbol
+                    ]
+                    snapshot["directions"] = directions
+                    state["last_baskets"] = snapshot
+            return state
 
         # Replace the removed member immediately in this exact shared side.
         cache = state.get("six_hour_universe_cache")
@@ -1163,6 +1198,9 @@ def remove_from_basket(state, symbol, basket_source=None, direction=None):
                 directional[side_direction] = {
                     "movers": _basket_rows(side_movers, "6H_MOVERS", side_direction),
                     "adx_er": _basket_rows(side_adx, "6H_ADX_ER", side_direction),
+                    "daily_movers": list(
+                        directional.get(side_direction, {}).get("daily_movers", [])
+                    ),
                 }
             state["directional_baskets"] = directional
 
@@ -1173,6 +1211,7 @@ def remove_from_basket(state, symbol, basket_source=None, direction=None):
                 side_direction: {
                     "movers": list(directional[side_direction]["movers"]),
                     "adx_er": list(directional[side_direction]["adx_er"]),
+                    "daily_movers": list(directional[side_direction].get("daily_movers", [])),
                 }
                 for side_direction in ("BUY", "SELL")
             }
