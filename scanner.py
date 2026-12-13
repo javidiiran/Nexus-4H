@@ -671,6 +671,33 @@ def ensure_shared_directional_baskets(engine_module, state, tickers, now_ms=None
             previous,
             active_symbols,
         )
+        # The six-hour cache can take many batches to complete. The ticker
+        # snapshot captured at cycle start may therefore be stale or may have
+        # failed transiently. Refresh it when either 24h source is short, then
+        # rebuild only the daily lists from the fresh exchange snapshot.
+        daily_short = any(
+            len(ranked[direction].get("daily_movers", [])) < basket_size
+            for direction in ("BUY", "SELL")
+        )
+        if daily_short:
+            try:
+                fresh_tickers = engine_module.sc.get_tickers()
+                if isinstance(fresh_tickers, dict) and fresh_tickers:
+                    tickers = fresh_tickers
+                    ranked = build_shared_directional_baskets(
+                        engine_module, cache, tickers,
+                        state.get("excluded_symbols", []),
+                        state.get("basket_exclusions", {}),
+                        previous,
+                        active_symbols,
+                    )
+                    LOG.info(
+                        "Scanner 5 refreshed 24h ticker snapshot: BUY=%d/%d SELL=%d/%d",
+                        len(ranked["BUY"].get("daily_movers", [])), basket_size,
+                        len(ranked["SELL"].get("daily_movers", [])), basket_size,
+                    )
+            except Exception as exc:
+                LOG.warning("Scanner 5 24h ticker refresh failed; retaining valid basket members: %s", exc)
         rows = {
             direction: {
                 "movers": engine_module._basket_rows(
