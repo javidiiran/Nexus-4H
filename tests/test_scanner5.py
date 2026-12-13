@@ -1454,7 +1454,7 @@ class Scanner5WorkflowContinuityTests(unittest.TestCase):
 
 
 class Scanner5MotorAlignmentAndDailyMaintenanceTests(unittest.TestCase):
-        def test_motor1_requires_btc_4h_technical_rating_to_match_recent_1h_cross(self):
+    def test_motor1_requires_btc_4h_technical_rating_to_match_recent_1h_cross(self):
         now_ms = int(time.time() * 1000)
         candles = sample_candles()
         cross = {"direction": "BUY", "time": now_ms - 2 * 60 * 60 * 1000,
