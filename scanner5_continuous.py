@@ -130,6 +130,20 @@ class TelegramControl:
             f"وضعیت فرمان اسکن: {'فعال' if self.enabled else 'متوقف'}",
             ""
         ]
+        no_window = state.get("no_window_scan", {}) if isinstance(state, dict) else {}
+        if isinstance(no_window, dict) and no_window.get("status") == "active":
+            no_start = int(no_window.get("start_ms", 0) or 0)
+            no_end = int(no_window.get("end_ms", 0) or 0)
+            no_remaining = max(0, no_end-now_ms)
+            no_start_text = (datetime.fromtimestamp(no_start/1000, tz=timezone.utc)
+                             .astimezone(TEHRAN).strftime("%Y-%m-%d %H:%M:%S")
+                             if no_start else "نامشخص")
+            lines.extend([
+                "━━ اسکن بی‌پنجره ━━",
+                f"وضعیت: فعال | شروع: {no_start_text} تهران",
+                f"زمان باقی‌مانده: {no_remaining//60000} دقیقه و {(no_remaining%60000)//1000} ثانیه",
+                ""
+            ])
         for engine_id, tf, life_key in (
             ("1", "1h", "btc_scan_lifecycle"),
             ("2", "30m", "btc_scan_lifecycle_30m"),
@@ -159,17 +173,28 @@ class TelegramControl:
                               .astimezone(TEHRAN).strftime("%Y-%m-%d %H:%M:%S")
                               if confirmed_ms else "هنوز تأیید نشده")
             deadline_ms = int(life.get("confirmation_deadline_ms", 0) or 0)
-            remaining = max(0, deadline_ms-now_ms) if deadline_ms else None
-            remaining_text = f"{remaining//60000} دقیقه" if remaining is not None else "نامشخص"
+            confirmation_remaining = max(0, deadline_ms-now_ms) if deadline_ms else None
+            confirmation_remaining_text = (f"{confirmation_remaining//60000} دقیقه"
+                                           if confirmation_remaining is not None else "نامشخص")
+            window_start_ms = int(life.get("start_ms", 0) or 0)
+            window_end_ms = int(life.get("end_ms", 0) or 0)
+            window_start_text = (datetime.fromtimestamp(window_start_ms/1000, tz=timezone.utc)
+                                 .astimezone(TEHRAN).strftime("%Y-%m-%d %H:%M:%S")
+                                 if window_start_ms else "ثبت نشده")
+            window_remaining = max(0, window_end_ms-now_ms) if window_end_ms else 0
+            window_remaining_text = (f"{window_remaining//60000} دقیقه و {(window_remaining%60000)//1000} ثانیه"
+                                     if status == "active" and window_end_ms > now_ms else "۰؛ پنجره فعال نیست")
             active = bool(gate.get("active", False))
             lines.extend([
                 f"━━ موتور {engine_id} | پنجره BTC {tf} ━━",
                 f"وضعیت پنجره: {status} | دروازه اسکن: {'فعال' if active else 'غیرفعال'}",
+                f"زمان شروع پنجره: {window_start_text} تهران",
+                f"زمان باقی‌مانده پنجره: {window_remaining_text}",
                 f"جهت آخرین تقاطع: {direction}",
                 f"زمان آخرین تقاطع: {cross_text} تهران",
                 f"تعداد کندل‌های بسته‌شده بعد از تقاطع ({tf}): {count if count is not None else 'N/A'}",
                 f"زمان تأیید تقاطع: {confirmed_text} تهران",
-                f"مهلت باقی‌مانده پنجره: {remaining_text}",
+                f"مهلت تأیید اولیه تقاطع: {confirmation_remaining_text}",
                 f"وضعیت/علت فعلی: {reason}",
                 f"ارزهای بررسی‌شده در آخرین چرخه: {int(engine.get('last_symbols_scanned', 0) or 0)}",
                 f"سیگنال آخرین چرخه: {int(engine.get('last_signals_count', 0) or 0)}",
