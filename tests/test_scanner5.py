@@ -275,7 +275,7 @@ class Scanner5EngineTests(unittest.TestCase):
             gate["scan_ends_ms"],
             now_ms + engine1.BTC_WINDOW_MS,
         )
-        self.assertIn("BITCOIN", send.call_args.args[0])
+        self.assertIn("BTC STARTED", send.call_args.args[0])
         self.assertIn("BUY", send.call_args.args[0])
 
         with patch.object(engine1.time, "time", return_value=(now_ms + engine1.BTC_WINDOW_MS) / 1000), \
