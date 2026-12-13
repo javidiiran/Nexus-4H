@@ -1016,7 +1016,7 @@
         "last_signals_count": 0,
         "engine_id": 1,
         "daily_signal_history_date_tehran": "2026-12-13",
-        "last_cycle_at_ms": 1797134293686,
+        "last_cycle_at_ms": 1797134599747,
         "last_gate_report": {
           "active": false,
           "reason": "BTC cross already processed",
@@ -1029,33 +1029,19 @@
         "excluded_symbols": [],
         "basket_exclusions": {},
         "btc_scan_lifecycle_30m": {
-          "status": "ended",
-          "direction": "SELL",
-          "cross_time_ms": 1797100200000,
-          "cross_confirmed_ms": 1797102000000,
-          "confirmation_deadline_ms": 1797120000000,
-          "btc_smc": {
-            "bias": -1,
-            "kind": "internal",
-            "created_time": 1797116400000,
-            "box_confirmed_ms": 1797117300000,
-            "box_low": 47962.0,
-            "box_high": 48139.0,
-            "breakout_candle_time": 1797116400000,
-            "breakout_close": 47483.0,
-            "confirmation_type": "new_box_breakout"
-          },
-          "start_ms": 1797117300698,
-          "end_ms": 1797120000000,
-          "ended_at_ms": 1797120000000,
-          "end_message_sent_at_ms": 1797120007773
+          "status": "pending",
+          "direction": "BUY",
+          "cross_time_ms": 1797132600000,
+          "cross_confirmed_ms": 1797134400000,
+          "confirmation_deadline_ms": 1797152400000
         },
         "last_filter_report": {
           "report_version": "scanner5-four-stage-v1-engine-2",
           "gate": {
             "active": false,
-            "reason": "BTC cross already processed",
-            "direction": "SELL"
+            "reason": "waiting for aligned closed BTC 15m SMC box and price breakout",
+            "direction": "BUY",
+            "confirmation_remaining_ms": 17800662
           },
           "basket_size": 0,
           "funnel": {
@@ -1089,11 +1075,12 @@
         "last_signals_count": 0,
         "engine_id": 2,
         "daily_signal_history_date_tehran": "2026-12-13",
-        "last_cycle_at_ms": 1797134293686,
+        "last_cycle_at_ms": 1797134599747,
         "last_gate_report": {
           "active": false,
-          "reason": "BTC cross already processed",
-          "direction": "SELL"
+          "reason": "waiting for aligned closed BTC 15m SMC box and price breakout",
+          "direction": "BUY",
+          "confirmation_remaining_ms": 17800662
         },
         "six_hour_universe_cache": {
           "bucket_start_ms": 1797076800000,
