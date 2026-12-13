@@ -137,8 +137,10 @@ class Scanner5SharedBasketStartupTests(unittest.TestCase):
 
     def test_daily_movers_are_ranked_independently_for_both_directions(self):
         tickers = {
-            **{f"PF_UP{i}": {"change24h": float(i)} for i in range(1, 13)},
-            **{f"PF_DOWN{i}": {"change24h": -float(i)} for i in range(1, 13)},
+            **{f"PF_UP{i}": {"change24h": float(i)} for i in range(1, 7)},
+            **{f"PF_UP{i}": {"last": str(100 + i), "open24h": "100"} for i in range(7, 13)},
+            **{f"PF_DOWN{i}": {"change24h": -float(i)} for i in range(1, 7)},
+            **{f"PF_DOWN{i}": {"last": str(100 - i), "open24h": "100"} for i in range(7, 13)},
             "PF_NONCRYPTO": {"change24h": 99.0},
         }
         allowed = set(tickers) - {"PF_NONCRYPTO"}
