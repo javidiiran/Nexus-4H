@@ -961,7 +961,7 @@ class Scanner5ReportTests(unittest.TestCase):
         self.assertIn("سبد ADX+ER شش‌ساعته: 1", report)
         self.assertIn("ورودی فیلتر اول: 1", report)
         self.assertIn("فیلتر | ورودی | ردشده | خروجی", report)
-        self.assertIn("۱) هم‌جهتی MACD یک‌ساعته خود ارز", report)
+        self.assertIn("۱) MACD یک‌ساعته خود ارز", report)
         self.assertIn("۲) دو شیب غیرصفر آخر هیستوگرام SQZMOM پانزده‌دقیقه‌ای", report)
         self.assertIn("۳) هم‌جهتی شیب خط سیگنال", report)
         self.assertIn("۴) چرخش خط سیگنال", report)
@@ -1361,9 +1361,9 @@ class IndependentEngineCopyTests(unittest.TestCase):
                 patch.object(module, "_regular_macd_direction", return_value="BUY"),
                 patch.object(module.sc, "last_closed_cross",
                              return_value={"direction": "BUY", "time": now_ms}),
-                patch.object(module, "sqzmom_histogram", return_value=[4.0, 2.0, 3.0, 5.0]),
+                patch.object(module, "sqzmom_histogram", return_value=[4.0, 2.0, 3.0, 2.0, 5.0]),
                 patch.object(module, "_impulse_signal_line",
-                             side_effect=[[1.0, 2.0, 3.0, 4.0], [4.0, 2.0, 3.0, 5.0]]),
+                             side_effect=[[1.0, 2.0, 3.0, 4.0], [4.0, 2.0, 3.0, 2.0, 5.0]]),
             ]
             for patcher in patchers:
                 patcher.start()
@@ -1462,7 +1462,7 @@ class MotorLabelAndReportHeadingTests(unittest.TestCase):
             (engine1, 60 * 60 * 1000, "BTC STARTED | MOTOR 1"),
             (engine2, 30 * 60 * 1000, "BTC STARTED | MOTOR 2"),
         ):
-            cross = {"direction": "BUY", "time": now_ms - interval_ms - 1000}
+            cross = {"direction": "BUY", "time": now_ms - interval_ms - 1000, "index": 299}
             with patch.object(module.sc, "fetch_candles", return_value=[]), \
                  patch.object(module.sc, "last_closed_cross", return_value=cross), \
                  patch.object(module.sc, "impulse", return_value=([1.0], [0.0])), \
