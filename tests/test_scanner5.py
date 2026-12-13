@@ -127,15 +127,19 @@ class Scanner5CompleteDirectionalBasketTests(unittest.TestCase):
             "six_hour_universe_cache": {"complete": True, "refresh_bucket_start_ms": hour, "metrics": {}},
             "directional_baskets_bucket_start_ms": hour,
             "directional_baskets": {
-                "BUY": {"movers": [{"symbol": "PF_BUY", "direction": "BUY"}], "adx_er": []},
-                "SELL": {"movers": [], "adx_er": [{"symbol": "PF_SELL", "direction": "SELL"}]},
+                "BUY": {"movers": [{"symbol": f"PF_BUY_{i}", "direction": "BUY"} for i in range(10)],
+                        "adx_er": [{"symbol": f"PF_BUY_ADX_{i}", "direction": "BUY"} for i in range(10)]},
+                "SELL": {"movers": [{"symbol": f"PF_SELL_{i}", "direction": "SELL"} for i in range(10)],
+                         "adx_er": [{"symbol": f"PF_SELL_ADX_{i}", "direction": "SELL"} for i in range(10)]},
             },
         }
         cache, ranked = scanner.ensure_shared_directional_baskets(
             engine1, state, {}, now_ms=hour + 1_000
         )
-        self.assertTrue(ranked["BUY"]["movers"])
-        self.assertTrue(ranked["SELL"]["adx_er"])
+        self.assertEqual(len(ranked["BUY"]["movers"]), 10)
+        self.assertEqual(len(ranked["BUY"]["adx_er"]), 10)
+        self.assertEqual(len(ranked["SELL"]["movers"]), 10)
+        self.assertEqual(len(ranked["SELL"]["adx_er"]), 10)
         self.assertEqual(state["last_baskets"]["direction"], "BOTH")
 
 
@@ -688,6 +692,23 @@ class Scanner5ScopedBasketReplacementTests(unittest.TestCase):
         self.assertEqual(state["directional_baskets"]["BUY"]["adx_er"][0]["symbol"], "PF_BUY_A")
         self.assertEqual(state["directional_baskets"]["SELL"]["movers"][0]["symbol"], "PF_SELL_A")
         self.assertEqual(state["last_baskets"]["directions"]["BUY"]["movers"][0]["symbol"], "PF_BUY_B")
+
+
+
+class Scanner5BasketEntryClockTests(unittest.TestCase):
+    def test_shared_dict_rows_start_each_direction_clock_at_snapshot_time(self):
+        snapshot_ms = 1_800_000_000_000
+        shared = {"directional_baskets": {
+            "BUY": {"movers": [{"symbol": "PF_BUY"}] * 10, "adx_er": [{"symbol": "PF_BUY_ADX"}] * 10},
+            "SELL": {"movers": [{"symbol": "PF_SELL"}] * 10, "adx_er": [{"symbol": "PF_SELL_ADX"}] * 10},
+        }, "basket_snapshot_at_ms": snapshot_ms}
+        with patch.object(engine1, "_btc_gate", return_value=(None, {"active": False})):
+            state, signals, basket, funnel, gate = engine1.run_engine_cycle({}, {}, shared)
+        entries = state["basket_entries_by_direction"]
+        self.assertEqual(entries["BUY"]["PF_BUY"]["entered_at_ms"], snapshot_ms)
+        self.assertEqual(entries["SELL"]["PF_SELL"]["entered_at_ms"], snapshot_ms)
+        self.assertEqual(entries["BUY"]["PF_BUY_ADX"]["direction"], "BUY")
+        self.assertEqual(entries["SELL"]["PF_SELL_ADX"]["direction"], "SELL")
 
 
 
