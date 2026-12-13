@@ -374,12 +374,29 @@ def _last_two_nonzero_slopes(values):
 
 
 def _pivot_pattern(values, direction):
-    """Use the latest two non-zero slopes: BUY down/up, SELL up/down."""
+    """Mode 1: the latest two non-zero slopes are BUY down/up or SELL up/down."""
     slopes = _last_two_nonzero_slopes(values)
     if len(slopes) != 2 or direction not in ("BUY", "SELL"):
         return False
     expected = [-1, 1] if direction == "BUY" else [1, -1]
     return slopes == expected
+
+
+def _recent_seven_pivot_pattern(values, direction):
+    """Mode 2: in the last seven closed tips, an opposite slope precedes the final directional slope."""
+    if direction not in ("BUY", "SELL") or len(values) < 7:
+        return False
+    recent = [_num(value) for value in values[-7:]]
+    if any(value is None for value in recent):
+        return False
+    slopes = []
+    for left, right in zip(recent, recent[1:]):
+        delta = right - left
+        slopes.append(1 if delta > 0 else -1 if delta < 0 else 0)
+    final_slope = slopes[-1]
+    if direction == "SELL":
+        return final_slope == -1 and 1 in slopes[:-1]
+    return final_slope == 1 and -1 in slopes[:-1]
 
 
 def _impulse_signal_line(candles):
@@ -955,9 +972,11 @@ def run_engine_cycle(state, tickers=None, shared_basket=None):
         try:
             candles = sc.fetch_candles(symbol, "15m")
             histogram = sqzmom_histogram(candles)
-            pattern = _pivot_pattern(histogram, direction)
+            mode_one = _pivot_pattern(histogram, direction)
+            mode_two = _recent_seven_pivot_pattern(histogram, direction)
+            pattern = mode_one or mode_two
             slopes = _last_two_nonzero_slopes(histogram)
-            recent_values = histogram[-8:] if len(histogram) >= 8 else histogram[:]
+            recent_values = histogram[-7:] if len(histogram) >= 7 else histogram[:]
         except Exception as exc:
             pattern = False
             slopes = []
@@ -968,6 +987,7 @@ def run_engine_cycle(state, tickers=None, shared_basket=None):
         _stage_record(
             item, "sqzmom_15m", pattern,
             latest_nonzero_slopes=slopes, recent_histogram_tips=recent_values,
+            mode_one_pivot=mode_one, mode_two_recent_seven=mode_two,
             required_slopes=[-1, 1] if direction == "BUY" else [1, -1],
             error=error,
         )
