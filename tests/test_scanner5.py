@@ -1,4 +1,5 @@
 import tempfile
+from datetime import timedelta
 import threading
 import time
 import unittest
@@ -10,6 +11,7 @@ import scanner
 import scanner5_engine as engine
 import scanner5_engine_1 as engine1
 import scanner5_engine_2 as engine2
+import scanner5_continuous as continuous
 from scanner5_continuous import TelegramControl
 
 
@@ -1421,6 +1423,148 @@ class Scanner5WorkflowContinuityTests(unittest.TestCase):
         self.assertIn("ref: main", scan_job)
         self.assertIn("if: always()", scan_job)
         self.assertIn("gh workflow run scanner5-live.yml --ref main", scan_job)
+
+
+
+class Scanner5MotorAlignmentAndDailyMaintenanceTests(unittest.TestCase):
+    def test_motor1_requires_btc_4h_impulse_direction_to_match_1h_cross(self):
+        now_ms = int(time.time() * 1000)
+        cross = {"direction": "BUY", "time": now_ms - 2 * 60 * 60 * 1000,
+                 "index": 10}
+        candles = sample_candles()
+
+        with patch.object(scanner, "fetch_candles", return_value=candles) as fetch, \
+             patch.object(scanner, "last_closed_cross", return_value=cross), \
+             patch.object(scanner, "impulse", return_value=([0.0], [1.0])), \
+             patch.object(engine1, "_btc_smc_confirmation") as smc, \
+             patch.object(scanner, "send_text", return_value=True):
+            state = {}
+            gate, report = engine1._btc_gate(state, timeframe="1h")
+        self.assertIsNone(gate)
+        self.assertFalse(report["active"])
+        self.assertIn(("PF_XBTUSD", "4h"), fetch.call_args_list[1].args)
+        smc.assert_not_called()
+
+        with patch.object(scanner, "fetch_candles", return_value=candles), \
+             patch.object(scanner, "last_closed_cross", return_value=cross), \
+             patch.object(scanner, "impulse", return_value=([1.0], [0.0])), \
+             patch.object(engine1, "_btc_smc_confirmation", return_value={"bias": 1}), \
+             patch.object(scanner, "send_text", return_value=True):
+            gate, report = engine1._btc_gate({}, timeframe="1h")
+        self.assertTrue(report["active"])
+        self.assertEqual(gate["direction"], "BUY")
+
+    def test_motor2_requires_btc_1h_impulse_direction_to_match_30m_cross(self):
+        now_ms = int(time.time() * 1000)
+        cross = {"direction": "SELL", "time": now_ms - 60 * 60 * 1000,
+                 "index": 10}
+        candles = sample_candles()
+
+        with patch.object(scanner, "fetch_candles", return_value=candles) as fetch, \
+             patch.object(scanner, "last_closed_cross", return_value=cross), \
+             patch.object(scanner, "impulse", return_value=([1.0], [0.0])), \
+             patch.object(engine2, "_btc_smc_confirmation") as smc, \
+             patch.object(scanner, "send_text", return_value=True):
+            state = {}
+            gate, report = engine2._btc_gate(
+                state, timeframe="30m",
+                lifecycle_key="btc_scan_lifecycle_30m",
+                require_1h_alignment=True,
+            )
+        self.assertIsNone(gate)
+        self.assertFalse(report["active"])
+        self.assertIn(("PF_XBTUSD", "1h"), fetch.call_args_list[1].args)
+        smc.assert_not_called()
+        self.assertNotIn("btc_scan_lifecycle", state)
+
+        with patch.object(scanner, "fetch_candles", return_value=candles), \
+             patch.object(scanner, "last_closed_cross", return_value=cross), \
+             patch.object(scanner, "impulse", return_value=([0.0], [1.0])), \
+             patch.object(engine2, "_btc_smc_confirmation", return_value={"bias": -1}), \
+             patch.object(scanner, "send_text", return_value=True):
+            gate, report = engine2._btc_gate(
+                {}, timeframe="30m",
+                lifecycle_key="btc_scan_lifecycle_30m",
+                require_1h_alignment=True,
+            )
+        self.assertTrue(report["active"])
+        self.assertEqual(gate["direction"], "SELL")
+
+    def test_motor_report_uses_its_own_initial_btc_macd_timeframe(self):
+        with patch.object(scanner, "fetch_candles", return_value=sample_candles()) as fetch, \
+             patch.object(scanner, "impulse", return_value=([1.0], [0.0])):
+            line1 = scanner.motor_initial_macd_direction_line(1)
+            line2 = scanner.motor_initial_macd_direction_line(2)
+        self.assertEqual(fetch.call_args_list[0].args, ("PF_XBTUSD", "1h"))
+        self.assertEqual(fetch.call_args_list[1].args, ("PF_XBTUSD", "30m"))
+        self.assertIn("1h", line1)
+        self.assertIn("30m", line2)
+        self.assertIn("صعودی", line1)
+        self.assertIn("صعودی", line2)
+
+    def test_clear_today_preserves_previous_days_and_emitted_dedupe_keys(self):
+        now = datetime.now(continuous.TEHRAN)
+        today_ms = int(now.timestamp() * 1000)
+        yesterday_ms = int((now - timedelta(days=1)).timestamp() * 1000)
+        state = {
+            "engines": {
+                "1": {
+                    "daily_signal_history": [
+                        {"symbol": "PF_TODAY1", "signal_time_ms": today_ms},
+                        {"symbol": "PF_OLD1", "signal_time_ms": yesterday_ms},
+                    ],
+                    "pending_signal_report": [
+                        {"symbol": "PF_TODAY_PENDING", "signal_time_ms": today_ms},
+                        {"symbol": "PF_OLD_PENDING", "signal_time_ms": yesterday_ms},
+                    ],
+                    "emitted_cross_keys": ["keep-engine-1"],
+                },
+                "2": {
+                    "daily_signal_history": [
+                        {"symbol": "PF_TODAY2", "signal_time_ms": today_ms},
+                        {"symbol": "PF_OLD2", "signal_time_ms": yesterday_ms},
+                    ],
+                    "emitted_cross_keys": ["keep-engine-2"],
+                },
+            },
+            "daily_signal_history": [
+                {"symbol": "PF_TODAY_LEGACY", "signal_time_ms": today_ms},
+                {"symbol": "PF_OLD_LEGACY", "signal_time_ms": yesterday_ms},
+            ],
+            "emitted_cross_keys": ["keep-global"],
+        }
+
+        def apply_mutation(mutator):
+            return mutator(state)
+
+        control = TelegramControl()
+        with patch.object(scanner, "update_state_document", side_effect=apply_mutation), \
+             patch.object(control, "api") as api:
+            control.clear_history()
+
+        for engine_id in ("1", "2"):
+            history = state["engines"][engine_id]["daily_signal_history"]
+            self.assertTrue(all(item["signal_time_ms"] == yesterday_ms for item in history))
+            self.assertEqual(state["engines"][engine_id]["emitted_cross_keys"],
+                             [f"keep-engine-{engine_id}"])
+        self.assertEqual(
+            state["engines"]["1"]["pending_signal_report"],
+            [{"symbol": "PF_OLD_PENDING", "signal_time_ms": yesterday_ms}],
+        )
+        self.assertEqual(state["daily_signal_history"],
+                         [{"symbol": "PF_OLD_LEGACY", "signal_time_ms": yesterday_ms}])
+        self.assertEqual(state["emitted_cross_keys"], ["keep-global"])
+        self.assertIn(now.date().isoformat(), state["daily_history_clear_at_ms_by_date"])
+        api.assert_called_once()
+
+    def test_daily_aggregate_is_not_due_before_2350_tehran(self):
+        with patch.object(continuous, "daily_report_sent", return_value=False):
+            before = datetime(2026, 12, 13, 23, 49, tzinfo=continuous.TEHRAN)
+            due = datetime(2026, 12, 13, 23, 50, tzinfo=continuous.TEHRAN)
+            after = datetime(2026, 12, 13, 23, 55, tzinfo=continuous.TEHRAN)
+            self.assertFalse(continuous.due_daily(before))
+            self.assertTrue(continuous.due_daily(due))
+            self.assertTrue(continuous.due_daily(after))
 
 
 if __name__ == "__main__":
