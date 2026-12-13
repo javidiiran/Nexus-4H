@@ -50,6 +50,13 @@ def get_instruments():
             code=str(code or "").upper()
             if code and code not in fiat:
                 crypto_codes.add(code)
+    # Kraken has historically used XBT in some Futures underlyings and BTC
+    # in others for the same Bitcoin asset. Normalize both aliases so a
+    # naming difference cannot empty the entire eligible crypto universe.
+    if "XBT" in crypto_codes:
+        crypto_codes.add("BTC")
+    if "BTC" in crypto_codes:
+        crypto_codes.add("XBT")
     quotes=("USDT","USD","USDC","EUR","GBP","BTC","ETH")
     crypto_underlyings={
         "rr_"+asset.lower()+quote.lower()
