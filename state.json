@@ -10569,6 +10569,7 @@
     },
     "directional_baskets_bucket_start_ms": 1797174000000,
     "directional_baskets_snapshot_at_ms": 1797174120878,
-    "signal_history_cleared_at_ms": 0
+    "signal_history_cleared_at_ms": 0,
+    "basket_readiness_error": "Kraken returned no tradable crypto Futures instruments"
   }
 }
