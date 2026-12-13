@@ -701,36 +701,36 @@ def _btc_gate(state=None, timeframe="1h", lifecycle_key=None, require_1h_alignme
         return inactive(f"BTC {timeframe} cross expired after {BTC_CROSS_MAX_AGE_CANDLES} closed candles",
                         direction=direction, cross_deadline_ms=cross_deadline_ms)
 
-    if timeframe == "1h":
+    # Both motors require BTC 4h Technical Rating to align with the opening cross.
+    try:
+        btc_4h = sc.fetch_candles("PF_XBTUSD","4h")
+        rating = sc.calculate_technical_rating(btc_4h)
+        rating_direction = rating if rating in ("BUY","SELL") else None
+    except Exception as exc:
+        state[lifecycle_key] = lifecycle
+        return inactive("BTC 4h Technical Rating unavailable", direction=direction,error=str(exc))
+    if rating_direction != direction:
+        state[lifecycle_key] = lifecycle
+        return inactive("waiting for BTC 4h Technical Rating alignment",
+                        cross_direction=direction, technical_rating=rating)
+
+    # Motor 2 additionally requires the latest closed 1h Impulse direction to align.
+    if timeframe == "30m" and require_1h_alignment:
         try:
-            btc_4h = sc.fetch_candles("PF_XBTUSD","4h")
-            rating = sc.calculate_technical_rating(btc_4h)
-            rating_direction = rating if rating in ("BUY","SELL") else None
+            btc_1h = sc.fetch_candles("PF_XBTUSD","1h")
+            md, signal = sc.impulse(btc_1h)
+            hourly_direction = ("BUY" if md and signal and md[-1] is not None
+                                and signal[-1] is not None and md[-1] > signal[-1]
+                                else "SELL" if md and signal and md[-1] is not None
+                                and signal[-1] is not None and md[-1] < signal[-1]
+                                else None)
         except Exception as exc:
             state[lifecycle_key] = lifecycle
-            return inactive("BTC 4h Technical Rating unavailable", direction=direction,error=str(exc))
-        if rating_direction != direction:
+            return inactive("BTC 1h Impulse MACD alignment unavailable",direction=direction,error=str(exc))
+        if hourly_direction != direction:
             state[lifecycle_key] = lifecycle
-            return inactive("waiting for BTC 4h Technical Rating alignment",
-                            cross_direction=direction, technical_rating=rating)
-    else:
-        # Motor 2: closed 30m cross must align with the latest closed 1h Impulse direction.
-        if require_1h_alignment:
-            try:
-                btc_1h = sc.fetch_candles("PF_XBTUSD","1h")
-                md, signal = sc.impulse(btc_1h)
-                hourly_direction = ("BUY" if md and signal and md[-1] is not None
-                                    and signal[-1] is not None and md[-1] > signal[-1]
-                                    else "SELL" if md and signal and md[-1] is not None
-                                    and signal[-1] is not None and md[-1] < signal[-1]
-                                    else None)
-            except Exception as exc:
-                state[lifecycle_key] = lifecycle
-                return inactive("BTC 1h Impulse MACD alignment unavailable",direction=direction,error=str(exc))
-            if hourly_direction != direction:
-                state[lifecycle_key] = lifecycle
-                return inactive("waiting for BTC 1h Impulse MACD alignment",
-                                cross_direction=direction,hourly_impulse_direction=hourly_direction or "NEUTRAL")
+            return inactive("waiting for BTC 1h Impulse MACD alignment",
+                            cross_direction=direction,hourly_impulse_direction=hourly_direction or "NEUTRAL")
 
     # SMC is display-only: it must never block either motor's scan window.
     if now_ms < cross_confirmed_ms:
