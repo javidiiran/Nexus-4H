@@ -784,6 +784,13 @@ def run_engine_cycle(state, tickers=None, shared_basket=None):
                         previous.get(symbol, {}).get("entered_at_ms") or snapshot_at_ms
                     ),
                     "direction": basket_direction,
+                    **(
+                        {"impulse_signal_slope_5m": previous[symbol]["impulse_signal_slope_5m"]}
+                        if isinstance(previous.get(symbol), dict)
+                        and isinstance(previous[symbol].get("impulse_signal_slope_5m"), dict)
+                        and previous[symbol]["impulse_signal_slope_5m"].get("checked")
+                        else {}
+                    ),
                 }
                 for symbol in symbols
             }
@@ -897,7 +904,11 @@ def run_engine_cycle(state, tickers=None, shared_basket=None):
             entered_at = int(previous["entered_at_ms"])
         else:
             entered_at = basket_now_ms
-        new_entries[symbol] = {"entered_at_ms": entered_at, "direction": direction}
+        entry_state = {"entered_at_ms": entered_at, "direction": direction}
+        cached_5m = previous.get("impulse_signal_slope_5m")
+        if isinstance(cached_5m, dict) and cached_5m.get("checked"):
+            entry_state["impulse_signal_slope_5m"] = cached_5m
+        new_entries[symbol] = entry_state
         entry = {
             "symbol": symbol,
             "six_hour_change": values.get("six_hour_change"),
@@ -976,6 +987,18 @@ def run_engine_cycle(state, tickers=None, shared_basket=None):
     for symbol in current:
         item = results[symbol]
         counts["impulse_signal_slope_5m"]["entered"] += 1
+        cached_5m = new_entries[symbol].get("impulse_signal_slope_5m")
+        if isinstance(cached_5m, dict) and cached_5m.get("checked"):
+            passed = bool(cached_5m.get("passed"))
+            if passed:
+                counts["impulse_signal_slope_5m"]["passed"] += 1
+                next_symbols.append(symbol)
+            _stage_record(
+                item, "impulse_signal_slope_5m", passed,
+                **{key: value for key, value in cached_5m.items() if key != "checked"},
+                check_mode="cached_single_snapshot",
+            )
+            continue
         error = None
         try:
             candles = sc.fetch_candles(symbol, "5m")
@@ -991,15 +1014,20 @@ def run_engine_cycle(state, tickers=None, shared_basket=None):
         if error:
             stage_data_errors += 1
         passed = pattern and not error
-        _stage_record(
-            item, "impulse_signal_slope_5m", passed,
-            latest_nonzero_slopes=slopes,
-            recent_signal_line_values=recent_values,
-            required_slopes=[-1, 1] if direction == "BUY" else [1, -1],
-            check_mode="single_snapshot_no_deadline",
-            error=error,
-            reason="data_error" if error else "confirmed" if pattern else "pivot_not_confirmed",
-        )
+        check_details = {
+            "passed": bool(passed),
+            "checked_at_ms": int(time.time() * 1000),
+            "latest_nonzero_slopes": slopes,
+            "recent_signal_line_values": recent_values,
+            "required_slopes": [-1, 1] if direction == "BUY" else [1, -1],
+            "check_mode": "single_snapshot_no_deadline",
+            "error": error,
+            "reason": "data_error" if error else "confirmed" if pattern else "pivot_not_confirmed",
+        }
+        new_entries[symbol]["impulse_signal_slope_5m"] = {
+            "checked": True, **check_details
+        }
+        _stage_record(item, "impulse_signal_slope_5m", passed, **check_details)
         if passed:
             counts["impulse_signal_slope_5m"]["passed"] += 1
             next_symbols.append(symbol)
