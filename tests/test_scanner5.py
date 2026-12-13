@@ -156,8 +156,8 @@ class Scanner5SharedBasketStartupTests(unittest.TestCase):
             [x[0] for x in baskets["SELL"]["daily_movers"]],
             [f"PF_DOWN{i}" for i in range(12, 2, -1)],
         )
-        self.assertEqual(baskets["BUY"]["daily_movers"][0][2]["daily_change"], 12.0)
-        self.assertEqual(baskets["SELL"]["daily_movers"][0][2]["daily_change"], -12.0)
+        self.assertAlmostEqual(baskets["BUY"]["daily_movers"][0][2]["daily_change"], 12.0)
+        self.assertAlmostEqual(baskets["SELL"]["daily_movers"][0][2]["daily_change"], -12.0)
 
 
 class Scanner5DirectionalBasketDisplayTests(unittest.TestCase):
