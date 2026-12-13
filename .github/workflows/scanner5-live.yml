@@ -45,7 +45,11 @@ jobs:
             [[ -z "$run_id" || "$run_id" == "$GITHUB_RUN_ID" ]] && continue
             case "$run_status" in
               queued|waiting|pending|requested)
-                gh api --method POST "repos/${GITHUB_REPOSITORY}/actions/runs/$run_id/cancel" || echo "Warning: unable to cancel previous run $run_id"
+                if [[ "$run_id" -gt "$GITHUB_RUN_ID" ]]; then
+                  echo "Preserving newer pending run $run_id; it may contain newer main-branch fixes."
+                else
+                  gh api --method POST "repos/${GITHUB_REPOSITORY}/actions/runs/$run_id/cancel" || echo "Warning: unable to cancel previous run $run_id"
+                fi
                 ;;
               in_progress)
                 echo "Preserving active run $run_id; live scans must not be interrupted."
@@ -193,7 +197,11 @@ jobs:
             [[ -z "$run_id" || "$run_id" == "$GITHUB_RUN_ID" ]] && continue
             case "$run_status" in
               queued|waiting|pending|requested)
-                gh api --method POST "repos/${GITHUB_REPOSITORY}/actions/runs/$run_id/cancel" || echo "Warning: unable to cancel previous run $run_id"
+                if [[ "$run_id" -gt "$GITHUB_RUN_ID" ]]; then
+                  echo "Preserving newer pending run $run_id; it may contain newer main-branch fixes."
+                else
+                  gh api --method POST "repos/${GITHUB_REPOSITORY}/actions/runs/$run_id/cancel" || echo "Warning: unable to cancel previous run $run_id"
+                fi
                 ;;
               in_progress)
                 echo "Preserving active run $run_id; live scans must not be interrupted."
