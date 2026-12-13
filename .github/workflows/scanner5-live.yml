@@ -69,7 +69,7 @@ jobs:
       - name: New engine logic smoke tests
         run: |
           python - <<'PY'
-          import scanner5_engine as engine
+          import scanner5_engine_1 as engine
           assert engine._pivot_pattern([4, 2, 3, 2, 5], "BUY")
           assert engine._pivot_pattern([2, 4, 3, 4, 1], "SELL")
           assert not engine._pivot_pattern([1, 2, 3, 4], "BUY")
