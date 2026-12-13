@@ -1480,7 +1480,7 @@ def build_message(signals,state,tickers,manual=False,basket=None,engine_id=1):
             remaining_ms=item.get("window_remaining_ms")
             if remaining_ms is not None:
                 remaining_minutes=max(0,int(remaining_ms))//60000
-                lines.append(f"⏳ زمان باقی‌مانده پنجره: {remaining_minutes//60} ساعت و {remaining_minutes%60} دقیقه")
+                lines.append(f"⏳ پنجره فعال | زمان باقی‌مانده: {remaining_minutes//60} ساعت و {remaining_minutes%60} دقیقه")
             symbol=item.get("symbol","N/A")
             direction=item.get("direction","")
             try:
@@ -1536,7 +1536,7 @@ def build_message(signals,state,tickers,manual=False,basket=None,engine_id=1):
             remaining_ms=item.get("window_remaining_ms")
             if remaining_ms is not None:
                 remaining_minutes=max(0,int(remaining_ms))//60000
-                lines.append(f"⏳ زمان باقی‌مانده پنجره: {remaining_minutes//60} ساعت و {remaining_minutes%60} دقیقه")
+                lines.append(f"⏳ پنجره فعال | زمان باقی‌مانده: {remaining_minutes//60} ساعت و {remaining_minutes%60} دقیقه")
             symbol=item.get("symbol","N/A")
             direction=item.get("direction","")
             direction_icon="🟢" if direction=="BUY" else "🔴" if direction=="SELL" else "⚪"
