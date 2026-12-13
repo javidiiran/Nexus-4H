@@ -730,7 +730,7 @@ def _btc_gate(state=None, timeframe="1h", lifecycle_key=None, require_1h_alignme
                 return inactive("waiting for BTC 1h Impulse MACD alignment",
                                 cross_direction=direction,hourly_impulse_direction=hourly_direction or "NEUTRAL")
 
-    # The same mandatory initial SMC condition applies to BOTH motors.
+    # SMC is display-only: it must never block either motor's scan window.
     if now_ms < cross_confirmed_ms:
         state[lifecycle_key] = lifecycle
         return inactive(f"waiting for closed BTC {timeframe} cross candle", direction=direction)
@@ -738,14 +738,13 @@ def _btc_gate(state=None, timeframe="1h", lifecycle_key=None, require_1h_alignme
         btc_15m = sc.fetch_candles("PF_XBTUSD", "15m")
         btc_box = _btc_smc_confirmation(btc_15m, direction)
     except Exception as exc:
-        state[lifecycle_key] = lifecycle
-        return inactive("waiting for BTC 15m same-colour box and live-price breakout",
-                        direction=direction, error=str(exc))
-    if btc_box is None:
-        state[lifecycle_key] = lifecycle
-        return inactive("waiting for latest same-colour BTC 15m SMC box and live price beyond its directional edge",
-                        direction=direction)
-    lifecycle["btc_smc"] = btc_box
+        btc_box = None
+        lifecycle["btc_smc_error"] = str(exc)
+    lifecycle["btc_smc_status"] = (
+        "SMC برقرار است" if btc_box is not None else "SMC برقرار نیست"
+    )
+    if btc_box is not None:
+        lifecycle["btc_smc"] = btc_box
 
     lifecycle["status"] = "start_pending"
     _assign_window_number(state, lifecycle, now_ms)
