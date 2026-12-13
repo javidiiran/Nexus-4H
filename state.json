@@ -1016,7 +1016,7 @@
         "last_signals_count": 0,
         "engine_id": 1,
         "daily_signal_history_date_tehran": "2026-12-13",
-        "last_cycle_at_ms": 1797151821911,
+        "last_cycle_at_ms": 1797152128695,
         "last_gate_report": {
           "active": false,
           "reason": "BTC cross already processed",
@@ -1696,30 +1696,14 @@
             ]
           }
         },
-        "shared_basket_updated_at_ms": 1797151821289,
+        "shared_basket_updated_at_ms": 1797152128084,
         "basket_entries_by_direction": {
           "BUY": {
             "PF_AAVEUSD": {
               "entered_at_ms": 1797144526061,
               "direction": "BUY"
             },
-            "PF_GRASSUSD": {
-              "entered_at_ms": 1797144526061,
-              "direction": "BUY"
-            },
-            "PF_ETHFIUSD": {
-              "entered_at_ms": 1797144526061,
-              "direction": "BUY"
-            },
-            "PF_DYDXUSD": {
-              "entered_at_ms": 1797144526061,
-              "direction": "BUY"
-            },
-            "PF_CHFUSD": {
-              "entered_at_ms": 1797144526061,
-              "direction": "BUY"
-            },
-            "PF_METAXUSD": {
+            "PF_RIVERUSD": {
               "entered_at_ms": 1797144526061,
               "direction": "BUY"
             },
@@ -1731,23 +1715,7 @@
               "entered_at_ms": 1797144526061,
               "direction": "BUY"
             },
-            "PF_LTCUSD": {
-              "entered_at_ms": 1797144526061,
-              "direction": "BUY"
-            },
-            "PF_UNIUSD": {
-              "entered_at_ms": 1797144526061,
-              "direction": "BUY"
-            },
-            "PF_MOGUSD": {
-              "entered_at_ms": 1797144526061,
-              "direction": "BUY"
-            },
-            "PF_SPCXXUSD": {
-              "entered_at_ms": 1797144526061,
-              "direction": "BUY"
-            },
-            "PF_TRXUSD": {
+            "PF_GRTUSD": {
               "entered_at_ms": 1797144526061,
               "direction": "BUY"
             },
@@ -1755,11 +1723,31 @@
               "entered_at_ms": 1797144526061,
               "direction": "BUY"
             },
-            "PF_RIVERUSD": {
+            "PF_KAIAUSD": {
               "entered_at_ms": 1797144526061,
               "direction": "BUY"
             },
-            "PF_GRTUSD": {
+            "PF_UNIUSD": {
+              "entered_at_ms": 1797144526061,
+              "direction": "BUY"
+            },
+            "PF_GRASSUSD": {
+              "entered_at_ms": 1797144526061,
+              "direction": "BUY"
+            },
+            "PF_LTCUSD": {
+              "entered_at_ms": 1797144526061,
+              "direction": "BUY"
+            },
+            "PF_DYDXUSD": {
+              "entered_at_ms": 1797144526061,
+              "direction": "BUY"
+            },
+            "PF_TRXUSD": {
+              "entered_at_ms": 1797144526061,
+              "direction": "BUY"
+            },
+            "PF_SPCXXUSD": {
               "entered_at_ms": 1797144526061,
               "direction": "BUY"
             },
@@ -1767,25 +1755,25 @@
               "entered_at_ms": 1797144526061,
               "direction": "BUY"
             },
-            "PF_KAIAUSD": {
+            "PF_CHFUSD": {
+              "entered_at_ms": 1797144526061,
+              "direction": "BUY"
+            },
+            "PF_MOGUSD": {
+              "entered_at_ms": 1797144526061,
+              "direction": "BUY"
+            },
+            "PF_ETHFIUSD": {
+              "entered_at_ms": 1797144526061,
+              "direction": "BUY"
+            },
+            "PF_METAXUSD": {
               "entered_at_ms": 1797144526061,
               "direction": "BUY"
             }
           },
           "SELL": {
-            "PF_GRASSUSD": {
-              "entered_at_ms": 1797144526061,
-              "direction": "SELL"
-            },
-            "PF_EWYUSD": {
-              "entered_at_ms": 1797144526061,
-              "direction": "SELL"
-            },
-            "PF_APEUSD": {
-              "entered_at_ms": 1797144526061,
-              "direction": "SELL"
-            },
-            "PF_BRENTOILUSD": {
+            "PF_MOVRUSD": {
               "entered_at_ms": 1797144526061,
               "direction": "SELL"
             },
@@ -1793,31 +1781,11 @@
               "entered_at_ms": 1797144526061,
               "direction": "SELL"
             },
-            "PF_QNTUSD": {
+            "PF_BRENTOILUSD": {
               "entered_at_ms": 1797144526061,
               "direction": "SELL"
             },
-            "PF_MOVRUSD": {
-              "entered_at_ms": 1797144526061,
-              "direction": "SELL"
-            },
-            "PF_MONUSD": {
-              "entered_at_ms": 1797144526061,
-              "direction": "SELL"
-            },
-            "PF_STRKUSD": {
-              "entered_at_ms": 1797144526061,
-              "direction": "SELL"
-            },
-            "PF_SOXSUSD": {
-              "entered_at_ms": 1797144526061,
-              "direction": "SELL"
-            },
-            "PF_WLFIUSD": {
-              "entered_at_ms": 1797144526061,
-              "direction": "SELL"
-            },
-            "PF_ONDOUSD": {
+            "PF_AAPLXUSD": {
               "entered_at_ms": 1797144526061,
               "direction": "SELL"
             },
@@ -1825,11 +1793,19 @@
               "entered_at_ms": 1797144526061,
               "direction": "SELL"
             },
-            "PF_PENDLEUSD": {
+            "PF_CROUSD": {
               "entered_at_ms": 1797144526061,
               "direction": "SELL"
             },
-            "PF_SOONUSD": {
+            "PF_QNTUSD": {
+              "entered_at_ms": 1797144526061,
+              "direction": "SELL"
+            },
+            "PF_EWYUSD": {
+              "entered_at_ms": 1797144526061,
+              "direction": "SELL"
+            },
+            "PF_GRASSUSD": {
               "entered_at_ms": 1797144526061,
               "direction": "SELL"
             },
@@ -1837,7 +1813,31 @@
               "entered_at_ms": 1797144526061,
               "direction": "SELL"
             },
-            "PF_CROUSD": {
+            "PF_APEUSD": {
+              "entered_at_ms": 1797144526061,
+              "direction": "SELL"
+            },
+            "PF_SOXSUSD": {
+              "entered_at_ms": 1797144526061,
+              "direction": "SELL"
+            },
+            "PF_MONUSD": {
+              "entered_at_ms": 1797144526061,
+              "direction": "SELL"
+            },
+            "PF_SOONUSD": {
+              "entered_at_ms": 1797144526061,
+              "direction": "SELL"
+            },
+            "PF_PENDLEUSD": {
+              "entered_at_ms": 1797144526061,
+              "direction": "SELL"
+            },
+            "PF_STRKUSD": {
+              "entered_at_ms": 1797144526061,
+              "direction": "SELL"
+            },
+            "PF_ONDOUSD": {
               "entered_at_ms": 1797144526061,
               "direction": "SELL"
             },
@@ -1845,7 +1845,7 @@
               "entered_at_ms": 1797144526061,
               "direction": "SELL"
             },
-            "PF_AAPLXUSD": {
+            "PF_WLFIUSD": {
               "entered_at_ms": 1797144526061,
               "direction": "SELL"
             }
@@ -1871,7 +1871,7 @@
             "active": false,
             "reason": "waiting for aligned closed BTC 15m SMC box and price breakout",
             "direction": "BUY",
-            "confirmation_remaining_ms": 578709
+            "confirmation_remaining_ms": 271914
           },
           "basket_size": 0,
           "funnel": {
@@ -1905,12 +1905,12 @@
         "last_signals_count": 0,
         "engine_id": 2,
         "daily_signal_history_date_tehran": "2026-12-13",
-        "last_cycle_at_ms": 1797151821911,
+        "last_cycle_at_ms": 1797152128695,
         "last_gate_report": {
           "active": false,
           "reason": "waiting for aligned closed BTC 15m SMC box and price breakout",
           "direction": "BUY",
-          "confirmation_remaining_ms": 578709
+          "confirmation_remaining_ms": 271914
         },
         "six_hour_universe_cache": {
           "bucket_start_ms": 1797076800000,
@@ -5029,30 +5029,14 @@
             ]
           }
         },
-        "shared_basket_updated_at_ms": 1797151821291,
+        "shared_basket_updated_at_ms": 1797152128086,
         "basket_entries_by_direction": {
           "BUY": {
             "PF_AAVEUSD": {
               "entered_at_ms": 1797144836602,
               "direction": "BUY"
             },
-            "PF_GRASSUSD": {
-              "entered_at_ms": 1797144836602,
-              "direction": "BUY"
-            },
-            "PF_ETHFIUSD": {
-              "entered_at_ms": 1797144836602,
-              "direction": "BUY"
-            },
-            "PF_DYDXUSD": {
-              "entered_at_ms": 1797144836602,
-              "direction": "BUY"
-            },
-            "PF_CHFUSD": {
-              "entered_at_ms": 1797144836602,
-              "direction": "BUY"
-            },
-            "PF_METAXUSD": {
+            "PF_RIVERUSD": {
               "entered_at_ms": 1797144836602,
               "direction": "BUY"
             },
@@ -5064,23 +5048,7 @@
               "entered_at_ms": 1797144836602,
               "direction": "BUY"
             },
-            "PF_LTCUSD": {
-              "entered_at_ms": 1797144836602,
-              "direction": "BUY"
-            },
-            "PF_UNIUSD": {
-              "entered_at_ms": 1797144836602,
-              "direction": "BUY"
-            },
-            "PF_MOGUSD": {
-              "entered_at_ms": 1797144836602,
-              "direction": "BUY"
-            },
-            "PF_SPCXXUSD": {
-              "entered_at_ms": 1797144836602,
-              "direction": "BUY"
-            },
-            "PF_TRXUSD": {
+            "PF_GRTUSD": {
               "entered_at_ms": 1797144836602,
               "direction": "BUY"
             },
@@ -5088,11 +5056,31 @@
               "entered_at_ms": 1797144836602,
               "direction": "BUY"
             },
-            "PF_RIVERUSD": {
+            "PF_KAIAUSD": {
               "entered_at_ms": 1797144836602,
               "direction": "BUY"
             },
-            "PF_GRTUSD": {
+            "PF_UNIUSD": {
+              "entered_at_ms": 1797144836602,
+              "direction": "BUY"
+            },
+            "PF_GRASSUSD": {
+              "entered_at_ms": 1797144836602,
+              "direction": "BUY"
+            },
+            "PF_LTCUSD": {
+              "entered_at_ms": 1797144836602,
+              "direction": "BUY"
+            },
+            "PF_DYDXUSD": {
+              "entered_at_ms": 1797144836602,
+              "direction": "BUY"
+            },
+            "PF_TRXUSD": {
+              "entered_at_ms": 1797144836602,
+              "direction": "BUY"
+            },
+            "PF_SPCXXUSD": {
               "entered_at_ms": 1797144836602,
               "direction": "BUY"
             },
@@ -5100,25 +5088,25 @@
               "entered_at_ms": 1797144836602,
               "direction": "BUY"
             },
-            "PF_KAIAUSD": {
+            "PF_CHFUSD": {
+              "entered_at_ms": 1797144836602,
+              "direction": "BUY"
+            },
+            "PF_MOGUSD": {
+              "entered_at_ms": 1797144836602,
+              "direction": "BUY"
+            },
+            "PF_ETHFIUSD": {
+              "entered_at_ms": 1797144836602,
+              "direction": "BUY"
+            },
+            "PF_METAXUSD": {
               "entered_at_ms": 1797144836602,
               "direction": "BUY"
             }
           },
           "SELL": {
-            "PF_GRASSUSD": {
-              "entered_at_ms": 1797144836602,
-              "direction": "SELL"
-            },
-            "PF_EWYUSD": {
-              "entered_at_ms": 1797144836602,
-              "direction": "SELL"
-            },
-            "PF_APEUSD": {
-              "entered_at_ms": 1797144836602,
-              "direction": "SELL"
-            },
-            "PF_BRENTOILUSD": {
+            "PF_MOVRUSD": {
               "entered_at_ms": 1797144836602,
               "direction": "SELL"
             },
@@ -5126,31 +5114,11 @@
               "entered_at_ms": 1797144836602,
               "direction": "SELL"
             },
-            "PF_QNTUSD": {
+            "PF_BRENTOILUSD": {
               "entered_at_ms": 1797144836602,
               "direction": "SELL"
             },
-            "PF_MOVRUSD": {
-              "entered_at_ms": 1797144836602,
-              "direction": "SELL"
-            },
-            "PF_MONUSD": {
-              "entered_at_ms": 1797144836602,
-              "direction": "SELL"
-            },
-            "PF_STRKUSD": {
-              "entered_at_ms": 1797144836602,
-              "direction": "SELL"
-            },
-            "PF_SOXSUSD": {
-              "entered_at_ms": 1797144836602,
-              "direction": "SELL"
-            },
-            "PF_WLFIUSD": {
-              "entered_at_ms": 1797144836602,
-              "direction": "SELL"
-            },
-            "PF_ONDOUSD": {
+            "PF_AAPLXUSD": {
               "entered_at_ms": 1797144836602,
               "direction": "SELL"
             },
@@ -5158,11 +5126,19 @@
               "entered_at_ms": 1797144836602,
               "direction": "SELL"
             },
-            "PF_PENDLEUSD": {
+            "PF_CROUSD": {
               "entered_at_ms": 1797144836602,
               "direction": "SELL"
             },
-            "PF_SOONUSD": {
+            "PF_QNTUSD": {
+              "entered_at_ms": 1797144836602,
+              "direction": "SELL"
+            },
+            "PF_EWYUSD": {
+              "entered_at_ms": 1797144836602,
+              "direction": "SELL"
+            },
+            "PF_GRASSUSD": {
               "entered_at_ms": 1797144836602,
               "direction": "SELL"
             },
@@ -5170,7 +5146,31 @@
               "entered_at_ms": 1797144836602,
               "direction": "SELL"
             },
-            "PF_CROUSD": {
+            "PF_APEUSD": {
+              "entered_at_ms": 1797144836602,
+              "direction": "SELL"
+            },
+            "PF_SOXSUSD": {
+              "entered_at_ms": 1797144836602,
+              "direction": "SELL"
+            },
+            "PF_MONUSD": {
+              "entered_at_ms": 1797144836602,
+              "direction": "SELL"
+            },
+            "PF_SOONUSD": {
+              "entered_at_ms": 1797144836602,
+              "direction": "SELL"
+            },
+            "PF_PENDLEUSD": {
+              "entered_at_ms": 1797144836602,
+              "direction": "SELL"
+            },
+            "PF_STRKUSD": {
+              "entered_at_ms": 1797144836602,
+              "direction": "SELL"
+            },
+            "PF_ONDOUSD": {
               "entered_at_ms": 1797144836602,
               "direction": "SELL"
             },
@@ -5178,7 +5178,7 @@
               "entered_at_ms": 1797144836602,
               "direction": "SELL"
             },
-            "PF_AAPLXUSD": {
+            "PF_WLFIUSD": {
               "entered_at_ms": 1797144836602,
               "direction": "SELL"
             }
@@ -7035,7 +7035,7 @@
     },
     "last_baskets": {
       "direction": "BOTH",
-      "snapshot_at_ms": 1797151821286,
+      "snapshot_at_ms": 1797152128082,
       "refresh_bucket_start_ms": 1797148800000,
       "directions": {
         "BUY": {
