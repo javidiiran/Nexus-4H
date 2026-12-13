@@ -623,7 +623,7 @@ class Scanner5EngineTests(unittest.TestCase):
         )
         self.assertTrue(gate["active"])
         self.assertEqual(len(signals), 1)
-        self.assertEqual(signals[0]["engine_version"], engine2.ENGINE_VERSION)
+        self.assertEqual(signals[0]["engine_version"], engine2.ENGINE_VERSION + "-btc30m")
         self.assertEqual(funnel["report_version"], "scanner5-four-stage-v1-engine-2")
 
     def test_btc_cross_confirmation_expires_after_five_hours_without_start(self):
@@ -652,7 +652,7 @@ class Scanner5EngineTests(unittest.TestCase):
             gate, report = engine._btc_gate(state)
             self.assertIsNone(gate)
             self.assertEqual(state["btc_scan_lifecycle"]["status"], "expired")
-            self.assertIn("deadline", report["reason"])
+            self.assertIn("10 closed candles", report["reason"])
             send.assert_not_called()
 
     def test_six_hour_candle_aggregation_uses_only_complete_utc_bars(self):
