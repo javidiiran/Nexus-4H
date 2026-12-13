@@ -474,16 +474,25 @@ def ensure_shared_directional_baskets(engine_module, state, tickers, now_ms=None
     previous = previous if isinstance(previous, dict) else {}
 
     basket_size = int(getattr(engine_module, "BASKET_SIZE", 10))
+    # The exchange instrument list is the authoritative live universe. Recheck
+    # every published member on EVERY cycle, not only at the hourly refresh.
+    active_symbols = {str(symbol).upper() for symbol in engine_module.sc.get_instruments()}
     def side_has_members(side):
         if not isinstance(side, dict):
             return False
-        # Both source lists must be fully populated in both directions.
-        return (
-            len(side.get("movers", [])) >= basket_size
-            and len(side.get("adx_er", [])) >= basket_size
-        )
+        for rows_name in ("movers", "adx_er"):
+            rows = side.get(rows_name, [])
+            symbols = [
+                str(row.get("symbol", "")).upper()
+                for row in rows if isinstance(row, dict) and row.get("symbol")
+            ]
+            if len(symbols) < basket_size or len(set(symbols)) != len(symbols):
+                return False
+            if any(symbol not in active_symbols for symbol in symbols):
+                return False
+        return True
 
-    excluded_global = set(state.get("excluded_symbols", []))
+    excluded_global = {str(x).upper() for x in state.get("excluded_symbols", [])}
     scoped = state.get("basket_exclusions", {})
     scoped = scoped if isinstance(scoped, dict) else {}
 
@@ -493,11 +502,16 @@ def ensure_shared_directional_baskets(engine_module, state, tickers, now_ms=None
             return False
         for source_name, rows_name in (("6H_MOVERS", "movers"), ("6H_ADX_ER", "adx_er")):
             source_map = scoped.get(source_name, {})
-            source_excluded = set(source_map.get(direction, [])) if isinstance(source_map, dict) else set()
+            source_excluded = {
+                str(x).upper() for x in (
+                    source_map.get(direction, []) if isinstance(source_map, dict) else []
+                )
+            }
             blocked = excluded_global | source_excluded
+            rows = side.get(rows_name, [])
             if any(
-                isinstance(row, dict) and str(row.get("symbol", "")).upper() in blocked
-                for row in (side.get(rows_name, []) if isinstance(side, dict) else [])
+                str(row.get("symbol", "")).upper() in blocked
+                for row in rows if isinstance(row, dict)
             ):
                 return False
         return True
