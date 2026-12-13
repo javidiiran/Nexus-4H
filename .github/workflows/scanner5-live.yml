@@ -19,8 +19,6 @@ on:
       - "tests/**"
       - ".github/workflows/scanner5-live.yml"
       - "requirements.txt"
-  schedule:
-    - cron: "0 */6 * * *"
 concurrency:
   # Never interrupt the live scan for a new push; keep only one pending replacement.
   group: scanner5-orchestrator
@@ -139,19 +137,6 @@ jobs:
           print("Scanner 5 new engine smoke tests passed")
           PY
 
-  recover-validation:
-    needs: validate
-    if: always() && needs.validate.result == 'failure' && inputs.validation_retry != true
-    runs-on: ubuntu-latest
-    timeout-minutes: 3
-    steps:
-      - name: Retry validation once after a short cooldown
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          sleep 60
-          gh workflow run scanner5-live.yml --ref main --repo "$GITHUB_REPOSITORY" -f validation_retry=true
-
   scan:
     needs: validate
     runs-on: ubuntu-latest
@@ -176,34 +161,3 @@ jobs:
           PYTHONUNBUFFERED: "1"
         run: python -u scanner5_continuous.py
 
-  continue:
-    needs: scan
-    if: always() && (needs.scan.result == 'success' || needs.scan.result == 'failure')
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    steps:
-      - name: Delete older completed workflow runs after each finished scan session
-        if: always() && (needs.scan.result == 'success' || needs.scan.result == 'failure')
-        env:
-          GH_TOKEN: ${{ github.token }}
-        shell: bash
-        run: |
-          set -euo pipefail
-          workflow_path="scanner5-live.yml"
-          current_run_id="$GITHUB_RUN_ID"
-          current_created_at="$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$current_run_id" --jq '.created_at')"
-          echo "Keeping current successful run: $current_run_id ($current_created_at)"
-          gh api --paginate "repos/$GITHUB_REPOSITORY/actions/workflows/$workflow_path/runs?per_page=100" \
-            --jq ".workflow_runs[] | select(.id != $current_run_id and .status == \"completed\" and .created_at < \"$current_created_at\") | .id" |
-          while IFS= read -r old_run_id; do
-            [ -n "$old_run_id" ] || continue
-            echo "Deleting older completed workflow run: $old_run_id"
-            gh api --method DELETE "repos/$GITHUB_REPOSITORY/actions/runs/$old_run_id"
-          done
-      - name: Queue the next continuous session even if the scan job times out
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          echo "Previous scan job result: ${{ needs.scan.result }}"
-          sleep 30
-          gh workflow run scanner5-live.yml --ref main --repo "$GITHUB_REPOSITORY"

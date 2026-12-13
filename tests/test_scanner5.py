@@ -2257,27 +2257,37 @@ class Scanner5MotorAlignmentAndDailyMaintenanceTests(unittest.TestCase):
 
 
 class Scanner5WorkflowRetentionTests(unittest.TestCase):
-    def test_workflow_prunes_older_completed_runs_after_each_finished_session(self):
-        workflow_path = Path(__file__).resolve().parents[1] / ".github" / "workflows" / "scanner5-live.yml"
-        workflow = workflow_path.read_text(encoding="utf-8")
-        cleanup_start = workflow.index("Delete older completed workflow runs after each finished scan session")
-        queue_start = workflow.index("Queue the next continuous session", cleanup_start)
-        cleanup_block = workflow[cleanup_start:queue_start]
-
-        self.assertIn("if: always() && (needs.scan.result == 'success' || needs.scan.result == 'failure')", cleanup_block)
-        self.assertIn("actions/workflows/$workflow_path/runs?per_page=100", cleanup_block)
-        self.assertIn(".status ==", cleanup_block)
-        self.assertIn("completed", cleanup_block)
-        self.assertIn("--method DELETE", cleanup_block)
-        self.assertIn("current_run_id", cleanup_block)
-        self.assertNotIn("reports/", cleanup_block)
-        self.assertLess(cleanup_start, queue_start)
-
-    def test_new_workflow_run_does_not_interrupt_active_scan(self):
-        workflow_path = Path(__file__).resolve().parents[1] / ".github" / "workflows" / "scanner5-live.yml"
-        workflow = workflow_path.read_text(encoding="utf-8")
-        self.assertIn("group: scanner5-orchestrator", workflow)
+    def test_live_workflow_only_runs_the_scanner_and_does_not_self_dispatch(self):
+        root = Path(__file__).resolve().parents[1]
+        workflow = (root / ".github" / "workflows" / "scanner5-live.yml").read_text(encoding="utf-8")
+        self.assertIn("group: scanner5-live", workflow)
         self.assertIn("cancel-in-progress: false", workflow)
+        self.assertIn("timeout-minutes: 360", workflow)
+        self.assertNotIn("recover-validation:", workflow)
+        self.assertNotIn("  continue:", workflow)
+        self.assertNotIn("gh workflow run", workflow)
+        self.assertNotIn("Delete older completed workflow runs", workflow)
+
+    def test_independent_manager_owns_continuity_and_cleanup(self):
+        root = Path(__file__).resolve().parents[1]
+        manager_path = root / ".github" / "workflows" / "scanner5-manager.yml"
+        self.assertTrue(manager_path.exists())
+        manager = manager_path.read_text(encoding="utf-8")
+        self.assertIn('cron: "*/5 * * * *"', manager)
+        self.assertIn("workflow_dispatch:", manager)
+        self.assertIn("actions: write", manager)
+        self.assertIn("scanner5-live.yml/runs", manager)
+        self.assertIn('status == "in_progress"', manager)
+        self.assertIn('status == "queued"', manager)
+        self.assertIn("gh workflow run", manager)
+        self.assertIn("--method DELETE", manager)
+        self.assertIn("scanner5-manager.yml/runs", manager)
+        self.assertIn("cancel-in-progress: false", manager)
+        self.assertIn("Never cancel an in-progress scan", manager)
+        self.assertIn("Keep the newest queued scan only", manager)
+        self.assertIn("retaining the two newest", manager)
+        self.assertNotIn("scanner5_engine", manager)
+
 
 
 if __name__ == "__main__":
