@@ -639,6 +639,10 @@ def run_engine_cycle(state, tickers=None, shared_basket=None):
     """Run BTC gate, union of two six-hour baskets, and the four-stage funnel."""
     tickers = tickers if isinstance(tickers, dict) else sc.get_tickers()
     state = state if isinstance(state, dict) else {}
+    # Basket lifecycle is independent from BTC confirmation and signal scanning.
+    if isinstance(shared_basket, dict):
+        state["shared_directional_baskets"] = shared_basket.get("directional_baskets", {})
+        state["shared_basket_updated_at_ms"] = int(time.time() * 1000)
     engine_id = MOTOR_ID
     gate_timeframe = "30m"
     engine_version = ENGINE_VERSION + "-btc30m"
