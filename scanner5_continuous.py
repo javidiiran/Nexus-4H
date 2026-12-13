@@ -108,7 +108,7 @@ class TelegramControl:
             [{"text":"🪟 گزارش پنجره‌ها + نمودار BTC و آخرین باکس SMC","callback_data":"s5_windows"}],
             [{"text":"📈 SHOW 6H MOVERS — BUY + SELL","callback_data":"s5_movers"}],
             [{"text":"📊 SHOW 6H ADX+ER — BUY + SELL","callback_data":"s5_adxer"}],
-            [{"text":"🗑 CLEAR TODAY'S SIGNALS","callback_data":"s5_clear"}]
+            [{"text":"🗑 CLEAR ALL SIGNALS","callback_data":"s5_clear"}]
         ]}
         self.api("sendMessage",{"chat_id":self.chat,
             "text":f"Scanner 5 control panel — scan status: {'ENABLED' if self.enabled else 'DISABLED'}",
@@ -221,12 +221,14 @@ class TelegramControl:
                 engine_state["daily_signal_history"] = clear_list(
                     engine_state.get("daily_signal_history", [])
                 )
+                count_box["count"] += sum(1 for item in engine_state.get("pending_signal_report", []) if isinstance(item, dict))
                 engine_state.pop("pending_signal_report", None)
                 engine_state["signal_history_cleared_at_ms"] = now_ms
                 # Keep emitted_cross_keys: this button clears history, not signal deduplication.
                 engines[engine_id] = engine_state
             state["engines"] = engines
             state["daily_signal_history"] = clear_list(state.get("daily_signal_history", []))
+            count_box["count"] += sum(1 for item in state.get("pending_signal_report", []) if isinstance(item, dict))
             state.pop("pending_signal_report", None)
             state["signal_history_cleared_at_ms"] = now_ms
             return state
