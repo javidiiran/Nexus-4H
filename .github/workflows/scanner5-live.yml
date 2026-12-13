@@ -21,6 +21,10 @@ on:
       - "requirements.txt"
   schedule:
     - cron: "0 */6 * * *"
+concurrency:
+  group: scanner5-live-workflow
+  cancel-in-progress: true
+
 permissions:
   contents: write
   actions: write
@@ -49,7 +53,8 @@ jobs:
                 fi
                 ;;
               in_progress)
-                echo "Preserving active run $run_id; live scans must not be interrupted."
+                echo "Cancelling previous active run $run_id so only the newest Scanner 5 session remains."
+                gh api --method POST "repos/${GITHUB_REPOSITORY}/actions/runs/$run_id/cancel" || echo "Warning: unable to cancel previous active run $run_id"
                 ;;
               completed)
                 echo "Preserving completed run $run_id for diagnostics and history."
@@ -204,7 +209,8 @@ jobs:
                 fi
                 ;;
               in_progress)
-                echo "Preserving active run $run_id; live scans must not be interrupted."
+                echo "Cancelling previous active run $run_id so only the newest Scanner 5 session remains."
+                gh api --method POST "repos/${GITHUB_REPOSITORY}/actions/runs/$run_id/cancel" || echo "Warning: unable to cancel previous active run $run_id"
                 ;;
               completed)
                 echo "Preserving completed run $run_id for diagnostics and history."
