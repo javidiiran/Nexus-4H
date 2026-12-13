@@ -2274,6 +2274,8 @@ class Scanner5WorkflowRetentionTests(unittest.TestCase):
         self.assertTrue(manager_path.exists())
         manager = manager_path.read_text(encoding="utf-8")
         self.assertIn('cron: "*/5 * * * *"', manager)
+        self.assertIn("workflow_run:", manager)
+        self.assertIn("types: [completed]", manager)
         self.assertIn("workflow_dispatch:", manager)
         self.assertIn("actions: write", manager)
         self.assertIn("scanner5-live.yml/runs", manager)

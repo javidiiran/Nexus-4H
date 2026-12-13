@@ -4,6 +4,10 @@ on:
   workflow_dispatch:
   schedule:
     - cron: "*/5 * * * *"
+  workflow_run:
+    workflows:
+      - "Scanner 5 Live Continuous Runner"
+    types: [completed]
   push:
     branches: [main]
     paths:
