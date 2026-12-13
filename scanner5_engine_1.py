@@ -1052,6 +1052,15 @@ def remove_from_basket(state, symbol, basket_source=None, direction=None):
             snapshot["direction"] = "BOTH"
             snapshot["snapshot_at_ms"] = int(time.time() * 1000)
             state["last_baskets"] = snapshot
+        else:
+            # Backward compatibility for legacy one-direction snapshots used by
+            # older persisted states and report controls.
+            lifecycle = state.get("btc_scan_lifecycle", {})
+            refresh_basket_snapshot(
+                state, direction,
+                (lifecycle.get("cross_time_ms") if isinstance(lifecycle, dict) else None)
+                or state.get("last_basket_cross_time_ms"),
+            )
         return state
 
     # Backward-compatible legacy behavior for callers not specifying a basket side.
