@@ -527,8 +527,16 @@ def ensure_shared_directional_baskets(engine_module, state, tickers, now_ms=None
     if refresh_required:
         if cache_hour != hour_bucket:
             cache = None
+        elif not both_ready and isinstance(cache, dict):
+            # A member became invalid/removed or a list became incomplete since
+            # the previous cycle. Reconcile against the live exchange universe
+            # now, then keep filling replacements before either engine can scan.
+            cache = engine_module._refresh_six_hour_universe(
+                {"six_hour_universe_cache": cache},
+                set(state.get("excluded_symbols", [])),
+            )
         # Do not start scanning on a partial first-startup/hourly cache.
-        # Each call processes one bounded batch; keep collecting until complete.
+        # Keep collecting/retrying until every one of the four lists is complete.
         while not isinstance(cache, dict) or not cache.get("complete"):
             builder_state = {"six_hour_universe_cache": cache}
             cache = engine_module._refresh_six_hour_universe(
