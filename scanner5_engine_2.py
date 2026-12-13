@@ -1016,7 +1016,7 @@ def run_engine_cycle(state, tickers=None, shared_basket=None):
         passed = pattern and not error
         check_details = {
             "passed": bool(passed),
-            "checked_at_ms": int(time.time() * 1000),
+            "checked_at_ms": int(basket_now_ms),
             "latest_nonzero_slopes": slopes,
             "recent_signal_line_values": recent_values,
             "required_slopes": [-1, 1] if direction == "BUY" else [1, -1],
