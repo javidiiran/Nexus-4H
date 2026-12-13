@@ -226,8 +226,14 @@ def save_state(candidate):
                 or not int(exclusion_times.get(str(item.get("symbol","")).upper(),0) or 0)
             ]
 
-        # A clear-today action must remove only that Tehran calendar day,
-        # including signals produced by an in-flight scan before the clear.
+        # A global signal-history clear must win over stale in-flight scan saves.
+        signal_history_cleared_at_ms=max(
+            int(candidate.get("signal_history_cleared_at_ms",0) or 0),
+            int(latest.get("signal_history_cleared_at_ms",0) or 0),
+        )
+        merged["signal_history_cleared_at_ms"]=signal_history_cleared_at_ms
+
+        # Preserve legacy date-scoped clear markers for backward compatibility.
         clear_map={}
         for source in (candidate,latest):
             source_map=source.get("daily_history_clear_at_ms_by_date",{})
@@ -260,10 +266,18 @@ def save_state(candidate):
 
         history=merged.get("daily_signal_history",[])
         if isinstance(history,list):
-            merged["daily_signal_history"]=[item for item in history if before_or_after_day_clear(item)]
+            merged["daily_signal_history"]=[
+                item for item in history
+                if before_or_after_day_clear(item)
+                and int(item.get("signal_time_ms",0) or 0)>signal_history_cleared_at_ms
+            ]
         pending=merged.get("pending_signal_report",[])
         if isinstance(pending,list):
-            kept_pending=[item for item in pending if before_or_after_day_clear(item)]
+            kept_pending=[
+                item for item in pending
+                if before_or_after_day_clear(item)
+                and int(item.get("signal_time_ms",0) or 0)>signal_history_cleared_at_ms
+            ]
             if kept_pending:
                 merged["pending_signal_report"]=kept_pending
             else:
@@ -281,10 +295,7 @@ def save_state(candidate):
             le=le if isinstance(le,dict) else {}
             em=dict(le)
             em.update(ce)
-            clear_at=max(
-                int(candidate.get("signal_history_cleared_at_ms",0) or 0),
-                int(latest.get("signal_history_cleared_at_ms",0) or 0),
-            )
+            clear_at=signal_history_cleared_at_ms
             histories={}
             for item in list(le.get("daily_signal_history",[]))+list(ce.get("daily_signal_history",[])):
                 if not isinstance(item,dict):
@@ -321,7 +332,9 @@ def save_state(candidate):
                     ident=(item.get("signal_time_ms"),item.get("symbol"),item.get("direction"))
                     pending[ident]=item
             em["pending_signal_report"]=[
-                item for item in pending.values() if before_or_after_day_clear(item)
+                item for item in pending.values()
+                if before_or_after_day_clear(item)
+                and int(item.get("signal_time_ms",0) or 0)>clear_at
             ]
             if not em["pending_signal_report"]:
                 em.pop("pending_signal_report",None)
