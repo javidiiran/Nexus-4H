@@ -245,7 +245,8 @@ class Scanner5CompleteDirectionalBasketTests(unittest.TestCase):
         }
         state = {"six_hour_universe_cache": cache}
         with (patch.object(scanner, "get_instruments", return_value=instruments),
-              patch.object(engine1, "_refresh_six_hour_universe", return_value=cache)):
+              patch.object(engine1, "_refresh_six_hour_universe", return_value=cache),
+              patch.object(scanner, "get_tickers", return_value={})):
             _, ranked = scanner.ensure_shared_directional_baskets(
                 engine1, state, {}, now_ms=hour + 1_000
             )
@@ -285,9 +286,9 @@ class Scanner5CompleteDirectionalBasketTests(unittest.TestCase):
             "pending": [], "failed": [],
         }
         state = {"six_hour_universe_cache": cache}
-        with patch.object(scanner, "get_instruments", return_value=instruments), \\
-             patch.object(engine1, "_refresh_six_hour_universe", return_value=cache), \\
-             patch.object(scanner, "get_tickers", return_value=fresh_tickers) as refresh:
+        with (patch.object(scanner, "get_instruments", return_value=instruments),
+              patch.object(engine1, "_refresh_six_hour_universe", return_value=cache),
+              patch.object(scanner, "get_tickers", return_value=fresh_tickers) as refresh):
             _, ranked = scanner.ensure_shared_directional_baskets(
                 engine1, state, {}, now_ms=hour + 1_000
             )
