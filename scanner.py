@@ -37,7 +37,7 @@ def api(url,params=None):
     raise RuntimeError(f"Kraken request failed: {url}: {last}")
 def get_instruments():
     rows=api(INSTRUMENTS).get("instruments",[])
-    accepted={"futures_inverse","futures_vanilla","flexible_futures"}
+    accepted={"futures_inverse","futures_vanilla","flexible_futures","perpetual_inverse","perpetual_vanilla"}
     # Resolve futures underlyings against Kraken's spot crypto asset catalogue.
     # Fail closed: if the catalogue is unavailable, never fall back to all markets.
     assets=api("https://api.kraken.com/0/public/Assets").get("result",{})
