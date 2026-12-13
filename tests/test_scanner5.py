@@ -1394,13 +1394,13 @@ class MotorLabelAndReportHeadingTests(unittest.TestCase):
         source2 = Path(engine2.__file__).read_text(encoding="utf-8")
         def normalize(source, engine_id):
             start = source.find("def _btc_smc_confirmation(")
-            end = source.find("\\ndef _btc_gate(", start)
+            end = source.find("\ndef _btc_gate(", start)
             if start >= 0 and end >= 0:
-                source = source[:start] + "def _btc_smc_confirmation(BTC_GATE_HELPER):\\n    pass\\n" + source[end+1:]
+                source = source[:start] + "def _btc_smc_confirmation(BTC_GATE_HELPER):\n    pass\n" + source[end+1:]
             start = source.find("def _btc_gate(")
-            end = source.find("\\ndef run_engine_cycle(", start)
+            end = source.find("\ndef run_engine_cycle(", start)
             if start >= 0 and end >= 0:
-                source = source[:start] + "def _btc_gate(BTC_GATE_IMPLEMENTATION):\\n    pass\\n" + source[end+1:]
+                source = source[:start] + "def _btc_gate(BTC_GATE_IMPLEMENTATION):\n    pass\n" + source[end+1:]
             source = source.replace(f"MOTOR_ID = {engine_id}", "MOTOR_ID = ENGINE_ID")
             source = source.replace(f"engine_id = {engine_id}", "engine_id = ENGINE_ID")
             source = source.replace(
@@ -1428,7 +1428,7 @@ class MotorLabelAndReportHeadingTests(unittest.TestCase):
             alignment_start = source.find(alignment_marker)
             if alignment_start >= 0:
                 alignment_end = source.find('    cross_time_ms = int(cross["time"])', alignment_start)
-                source = source[:alignment_start] + "    # BTC_HIGHER_TIMEFRAME_ALIGNMENT\\n" + source[alignment_end:]
+                source = source[:alignment_start] + "    # BTC_HIGHER_TIMEFRAME_ALIGNMENT\n" + source[alignment_end:]
             source = source.replace(
                 f"scanner5-four-stage-v1-engine-{engine_id}",
                 "scanner5-four-stage-v1-engine-ENGINE"
