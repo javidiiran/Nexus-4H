@@ -804,6 +804,25 @@ class Scanner5EngineTests(unittest.TestCase):
         self.assertEqual(funnel2["eligible_filter_input"], 0)
         self.assertTrue(funnel2["chain_valid"])
 
+    def test_five_minute_pivot_is_checked_only_once_per_basket_entry(self):
+        self.patch_market()
+        with patch.object(engine, "_pivot_pattern", return_value=False), \
+             patch.object(scanner, "fetch_candles", wraps=scanner.fetch_candles) as fetch:
+            state, _, _, first_funnel, _ = engine.run_engine_cycle(
+                {}, {"PF_TEST": {"last": "110", "change24h": 10.0}}
+            )
+            state, _, _, second_funnel, _ = engine.run_engine_cycle(
+                state, {"PF_TEST": {"last": "110", "change24h": 10.0}}
+            )
+        five_minute_calls = [
+            call for call in fetch.call_args_list
+            if len(call.args) >= 2 and call.args[1] == "5m"
+        ]
+        self.assertEqual(len(five_minute_calls), 1)
+        self.assertEqual(first_funnel["funnel"]["impulse_signal_slope_5m"]["entered"], 1)
+        self.assertEqual(second_funnel["funnel"]["impulse_signal_slope_5m"]["entered"], 1)
+        self.assertFalse(state["basket_entries"]["PF_TEST"]["impulse_signal_slope_5m"]["passed"])
+
     def test_final_deadline_is_checked_after_one_minute_data_fetch(self):
         self.patch_market()
         start_ms = int(time.time() * 1000)
@@ -1258,7 +1277,7 @@ class Scanner5ReportTests(unittest.TestCase):
 
     def test_manual_report_renders_real_four_stage_funnel(self):
         funnel = {
-            name: {"entered":1, "passed":1 if i < 3 else 0, "rejected":0 if i < 3 else 1}
+            name: {"entered":1, "passed":1 if i < 2 else 0, "rejected":0 if i < 2 else 1}
             for i, name in enumerate(engine.STAGES)
         }
         state = {
