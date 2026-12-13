@@ -917,8 +917,8 @@ class Scanner5ReportTests(unittest.TestCase):
             },
             "btc_scan_lifecycle_30m":{"direction":"SELL","cross_time_ms":now_ms-1800000},
         }
-        with patch.object(scanner, "context_text", return_value="market status"), \
-             patch.object(scanner, "report_indicator_lines", return_value=[]), \
+        with (patch.object(scanner, "context_text", return_value="market status"),
+              patch.object(scanner, "report_indicator_lines", return_value=[])):
              patch.object(scanner, "ticker_price", return_value=20), \
              patch.object(scanner, "market_metrics_text", return_value="metrics"):
             report = scanner.build_message([], state, {"PF_ENGINE2":{"last":"20"}}, manual=True, engine_id=2)
