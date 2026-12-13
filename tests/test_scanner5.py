@@ -251,7 +251,7 @@ class Scanner5EngineTests(unittest.TestCase):
         self.assertEqual(result["confirmation_type"], "live_price_breakout")
         self.assertEqual(result["live_price"], 99.5)
 
-    def test_btc_gate_waits_for_smc_then_starts_and_ends_own_five_hour_window(self):
+    def test_btc_gate_starts_without_smc_and_ends_own_five_hour_window(self):
         now_ms = int(time.time() * 1000)
         cross = {
             "direction": "BUY",
@@ -265,39 +265,25 @@ class Scanner5EngineTests(unittest.TestCase):
              patch.object(engine, "_btc_smc_confirmation", return_value=None), \
              patch.object(scanner, "send_text", return_value=True) as send:
             gate, report = engine._btc_gate(state)
-            self.assertIsNone(gate)
-            self.assertFalse(report["active"])
-            self.assertEqual(state["btc_scan_lifecycle"]["status"], "pending")
-            send.assert_not_called()
-
-        aligned_breakout = {
-            "bias": 1, "box_low": 99.0, "box_high": 100.0,
-            "breakout_candle_time": now_ms,
-        }
-        with patch.object(engine.time, "time", return_value=now_ms / 1000), \
-             patch.object(scanner, "fetch_candles", return_value=self.candles), \
-             patch.object(scanner, "last_closed_cross", return_value=cross), \
-             patch.object(engine, "_btc_smc_confirmation", return_value=aligned_breakout), \
-             patch.object(scanner, "send_text", return_value=True) as send:
-            gate, report = engine._btc_gate(state)
-            self.assertTrue(gate)
-            self.assertTrue(report["active"])
-            self.assertEqual(gate["scan_started_ms"], now_ms)
-            self.assertEqual(
-                gate["scan_ends_ms"],
-                cross["time"] + 60 * 60 * 1000 + engine.BTC_WINDOW_MS,
-            )
-            self.assertIn("BITCOIN", send.call_args.args[0])
-            self.assertIn("BUY", send.call_args.args[0])
+        self.assertTrue(gate)
+        self.assertTrue(report["active"])
+        self.assertEqual(state["btc_scan_lifecycle"]["status"], "active")
+        self.assertEqual(state["btc_scan_lifecycle"]["btc_smc_status"], "SMC برقرار نیست")
+        self.assertEqual(gate["scan_started_ms"], now_ms)
+        self.assertEqual(
+            gate["scan_ends_ms"],
+            cross["time"] + 60 * 60 * 1000 + engine.BTC_WINDOW_MS,
+        )
+        self.assertIn("BITCOIN", send.call_args.args[0])
+        self.assertIn("BUY", send.call_args.args[0])
 
         with patch.object(engine.time, "time", return_value=(now_ms + engine.BTC_WINDOW_MS) / 1000), \
              patch.object(scanner, "send_text", return_value=True) as send:
             gate, report = engine._btc_gate(state)
-            self.assertIsNone(gate)
-            self.assertFalse(report["active"])
-            self.assertEqual(state["btc_scan_lifecycle"]["status"], "ended")
-            self.assertIn("BITCOIN", send.call_args.args[0])
-            self.assertIn("𝗘𝗡𝗗𝗘𝗗", send.call_args.args[0])
+        self.assertIsNone(gate)
+        self.assertFalse(report["active"])
+        self.assertEqual(state["btc_scan_lifecycle"]["status"], "ended")
+        self.assertIn("𝗘𝗡𝗗𝗘𝗗", send.call_args.args[0])
 
     def test_newest_reversal_cross_uses_closed_impulse_transitions_after_opening_cross(self):
         candles = sample_candles()
@@ -351,7 +337,7 @@ class Scanner5EngineTests(unittest.TestCase):
             self.assertIn("BTC ENDED", send.call_args_list[0].args[0])
             self.assertIn("BTC STARTED", send.call_args_list[1].args[0])
 
-    def test_both_motors_require_full_smc_breakout_continuously_while_window_is_active(self):
+    def test_smc_never_blocks_either_active_scan_window(self):
         now_ms = int(time.time() * 1000)
         aligned_breakout = {
             "bias": 1, "box_low": 99.0, "box_high": 100.0,
@@ -376,15 +362,16 @@ class Scanner5EngineTests(unittest.TestCase):
                 gate, report = module._btc_gate(
                     state, timeframe=timeframe, lifecycle_key=lifecycle_key
                 )
-                self.assertIsNone(gate)
-                self.assertFalse(report["active"])
-                self.assertEqual(state[lifecycle_key]["status"], "active")
+                self.assertTrue(gate)
+                self.assertTrue(report["active"])
+                self.assertEqual(state[lifecycle_key]["btc_smc_status"], "SMC برقرار نیست")
                 gate, report = module._btc_gate(
                     state, timeframe=timeframe, lifecycle_key=lifecycle_key
                 )
                 self.assertTrue(gate)
                 self.assertTrue(report["active"])
                 self.assertEqual(gate["btc_smc"]["confirmation_type"], "live_price_breakout")
+                self.assertEqual(state[lifecycle_key]["btc_smc_status"], "SMC برقرار است")
                 self.assertEqual(smc.call_count, 2)
 
     def test_engine_two_gate_uses_30m_candles_and_its_own_lifecycle(self):
@@ -1481,23 +1468,23 @@ class MotorLabelAndReportHeadingTests(unittest.TestCase):
     def test_all_report_types_have_explicit_motor_and_signal_scope(self):
         self.assertEqual(
             scanner.report_heading("automatic", 1, 1),
-            "گزارش اتومات شماره 1 | موتور 1"
+            "SMC برقرار نیست\nگزارش اتومات شماره 1 | موتور 1"
         )
         self.assertEqual(
             scanner.report_heading("automatic", 2, 2),
-            "گزارش اتومات شماره 2 | موتور 2"
+            "SMC برقرار نیست\nگزارش اتومات شماره 2 | موتور 2"
         )
         self.assertEqual(
             scanner.report_heading("manual", 2),
-            "گزارش دستی | موتور 2 | سیگنال‌های روزانه موتور 2"
+            "SMC برقرار نیست\nگزارش دستی | موتور 2 | سیگنال‌های روزانه موتور 2"
         )
         self.assertEqual(
             scanner.report_heading("daily_aggregate", 1, 3),
-            "گزارش تجمیعی روزانه شماره 3 | موتور 1 | سیگنال‌های روزانه موتور 1"
+            "SMC برقرار نیست\nگزارش تجمیعی روزانه شماره 3 | موتور 1 | سیگنال‌های روزانه موتور 1"
         )
         self.assertEqual(
             scanner.report_heading("pending", 2),
-            "گزارش اتومات معوق | موتور 2"
+            "SMC برقرار نیست\nگزارش اتومات معوق | موتور 2"
         )
 
     def test_btc_started_notifications_identify_the_owning_motor(self):
@@ -1783,6 +1770,7 @@ class Scanner5MotorAlignmentAndDailyMaintenanceTests(unittest.TestCase):
 
         with patch.object(scanner, "fetch_candles", return_value=candles) as fetch, \
              patch.object(scanner, "last_closed_cross", return_value=cross), \
+             patch.object(scanner, "calculate_technical_rating", return_value="SELL"), \
              patch.object(scanner, "impulse", return_value=([1.0], [0.0])), \
              patch.object(engine2, "_btc_smc_confirmation") as smc, \
              patch.object(scanner, "send_text", return_value=True):
@@ -1794,12 +1782,14 @@ class Scanner5MotorAlignmentAndDailyMaintenanceTests(unittest.TestCase):
             )
         self.assertIsNone(gate)
         self.assertFalse(report["active"])
-        self.assertEqual(fetch.call_args_list[1].args, ("PF_XBTUSD", "1h"))
+        self.assertEqual(fetch.call_args_list[1].args, ("PF_XBTUSD", "4h"))
+        self.assertEqual(fetch.call_args_list[2].args, ("PF_XBTUSD", "1h"))
         smc.assert_not_called()
         self.assertNotIn("btc_scan_lifecycle", state)
 
         with patch.object(scanner, "fetch_candles", return_value=candles), \
              patch.object(scanner, "last_closed_cross", return_value=cross), \
+             patch.object(scanner, "calculate_technical_rating", return_value="SELL"), \
              patch.object(scanner, "impulse", return_value=([0.0], [1.0])), \
              patch.object(engine2, "_btc_smc_confirmation", return_value={"bias": -1}), \
              patch.object(scanner, "send_text", return_value=True):
