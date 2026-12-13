@@ -463,7 +463,9 @@ def ensure_shared_directional_baskets(engine_module, state, tickers, now_ms=None
     def side_has_members(side):
         if not isinstance(side, dict):
             return False
-        return bool(side.get("movers") or side.get("adx_er"))
+        # Both basket sources must exist for each direction; a partial side
+        # is not considered ready for either engine to consume.
+        return bool(side.get("movers")) and bool(side.get("adx_er"))
 
     excluded_global = set(state.get("excluded_symbols", []))
     scoped = state.get("basket_exclusions", {})
@@ -582,9 +584,9 @@ def ensure_shared_directional_baskets(engine_module, state, tickers, now_ms=None
     # Final invariant checked immediately before handing the baskets to engines.
     for direction in ("BUY", "SELL"):
         side = ranked.get(direction, {})
-        if not (side.get("movers") or side.get("adx_er")):
+        if not side.get("movers") or not side.get("adx_er"):
             raise RuntimeError(
-                f"{direction} basket is empty; market scan withheld"
+                f"{direction} basket is incomplete (movers/ADX+ER); market scan withheld"
             )
     return cache, ranked
 
