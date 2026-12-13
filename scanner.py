@@ -688,18 +688,13 @@ def ensure_shared_directional_baskets(engine_module, state, tickers, now_ms=None
                         f"{direction}:{source}={len(rows[direction][source])}/{basket_size}"
                     )
         if incomplete:
-            # Retry failed/unavailable members in the next cycle, not an endless
-            # tight loop in this one. Existing metrics remain cached.
+            # Retry failed candidates on the next 15-second scan cycle, but do
+            # not withhold the valid members or stop either market engine.
             failed = list(cache.get("failed", []))
             pending = list(cache.get("pending", []))
             cache["pending"] = list(dict.fromkeys(pending + failed))
             cache["failed"] = []
             cache["complete"] = False
-            state["six_hour_universe_cache"] = cache
-            raise RuntimeError(
-                "Complete six directional basket lists unavailable; market scan withheld: "
-                + ", ".join(incomplete)
-            )
         state["directional_baskets"] = rows
         state["directional_baskets_bucket_start_ms"] = hour_bucket
         state["directional_baskets_snapshot_at_ms"] = int(time.time() * 1000)
@@ -727,50 +722,73 @@ def ensure_shared_directional_baskets(engine_module, state, tickers, now_ms=None
                 ],
             }
 
-    # Publish both directional baskets together. This snapshot is independent
-    # of either BTC gate and is the source for the dedicated Telegram basket button.
-    published_rows = state.get("directional_baskets", {})
+    # Drop malformed members individually and preserve the valid union for
+    # both engines. A short source list is reported and retried next cycle; it
+    # must never prevent the other baskets or the active BTC windows from scanning.
+    source_labels = {
+        "movers": "6H_MOVERS",
+        "adx_er": "6H_ADX_ER",
+        "daily_movers": "24H_MOVERS",
+    }
+    incomplete_final = []
+    for direction in ("BUY", "SELL"):
+        side = ranked.get(direction, {})
+        for source_name in ("movers", "adx_er", "daily_movers"):
+            valid_members = []
+            seen = set()
+            for item in side.get(source_name, []):
+                if not isinstance(item, (tuple, list)) or len(item) < 3:
+                    continue
+                symbol, metric, values = item[0], item[1], item[2]
+                symbol = str(symbol).upper()
+                if symbol in seen or not isinstance(values, dict):
+                    continue
+                candidate = engine_module._basket_rows(
+                    [(symbol, metric, values)], source_labels[source_name], direction
+                )
+                if candidate and valid_published_row(candidate[0], source_name, direction):
+                    valid_members.append((symbol, metric, values))
+                    seen.add(symbol)
+                if len(valid_members) == basket_size:
+                    break
+            side[source_name] = valid_members
+            if len(valid_members) < basket_size:
+                incomplete_final.append(
+                    f"{direction}:{source_name}={len(valid_members)}/{basket_size}"
+                )
+        ranked[direction] = side
+
+    rows = {
+        direction: {
+            source_name: engine_module._basket_rows(
+                ranked[direction][source_name], source_labels[source_name], direction
+            )
+            for source_name in source_labels
+        }
+        for direction in ("BUY", "SELL")
+    }
+    state["directional_baskets"] = rows
+    state["directional_baskets_bucket_start_ms"] = hour_bucket
+    state["directional_baskets_snapshot_at_ms"] = int(time.time() * 1000)
+    state["directional_baskets_incomplete"] = incomplete_final
+    if incomplete_final:
+        cache["complete"] = False
+        state["six_hour_universe_cache"] = cache
+
+    # Publish the same shared snapshot that both motors will receive.
     state["last_baskets"] = {
         "direction": "BOTH",
         "snapshot_at_ms": int(time.time() * 1000),
         "refresh_bucket_start_ms": hour_bucket,
         "directions": {
             direction: {
-                "movers": copy.deepcopy(published_rows.get(direction, {}).get("movers", [])),
-                "adx_er": copy.deepcopy(published_rows.get(direction, {}).get("adx_er", [])),
-                "daily_movers": copy.deepcopy(published_rows.get(direction, {}).get("daily_movers", [])),
+                source_name: copy.deepcopy(rows[direction][source_name])
+                for source_name in source_labels
             }
             for direction in ("BUY", "SELL")
         },
     }
 
-    # Final hard gate immediately before handing the snapshot to either engine.
-    # Invalid individual candidates are never passed into a market cycle.
-    for direction in ("BUY", "SELL"):
-        side = ranked.get(direction, {})
-        for source_name in ("movers", "adx_er", "daily_movers"):
-            members = side.get(source_name, [])
-            valid_symbols = []
-            for item in members:
-                if not isinstance(item, (tuple, list)) or len(item) < 3:
-                    continue
-                symbol, metric, values = item[0], item[1], item[2]
-                if not isinstance(values, dict):
-                    continue
-                candidate = engine_module._basket_rows(
-                    [(str(symbol).upper(), metric, values)],
-                    {"movers": "6H_MOVERS", "adx_er": "6H_ADX_ER",
-                     "daily_movers": "24H_MOVERS"}[source_name],
-                    direction,
-                )
-                if candidate and valid_published_row(candidate[0], source_name, direction):
-                    valid_symbols.append(str(symbol).upper())
-            if (len(valid_symbols) != basket_size
-                    or len(set(valid_symbols)) != len(valid_symbols)):
-                raise RuntimeError(
-                    f"Complete {direction}:{source_name} basket unavailable "
-                    f"({len(valid_symbols)}/{basket_size}); both market scans withheld"
-                )
     return cache, ranked
 
 def run_engine_cycles_concurrently(engine_runners, engine_states, tickers, shared_basket):
