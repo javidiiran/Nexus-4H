@@ -22,7 +22,7 @@ BTC_WINDOW_MS = BTC_WINDOW_CANDLES * BTC_WINDOW_INTERVAL_MS
 STAGES = ("macd_signal_slope_15m", "impulse_signal_slope_5m", "impulse_pivot_1m")
 STAGE_LABELS = {
     "macd_signal_slope_15m": "۱) هم‌جهتی شیب خط سیگنال MACD پانزده‌دقیقه‌ای",
-    "impulse_signal_slope_5m": "۲) هم‌جهتی شیب خط سیگنال Impulse MACD پنج‌دقیقه‌ای",
+    "impulse_signal_slope_5m": "۲) پیوت خط سیگنال Impulse MACD پنج‌دقیقه‌ای (بررسی یک‌باره)",
     "impulse_pivot_1m": "۳) چرخش خط سیگنال Impulse MACD یک‌دقیقه‌ای در مهلت ۳۰ دقیقه",
 }
 
@@ -970,9 +970,9 @@ def run_engine_cycle(state, tickers=None, shared_basket=None):
     )
     current = next_symbols
 
-    # Stage 2: the asset's own latest closed 5m Impulse cross and signal-line slope must align.
+    # Stage 2: one closed-candle 5m check using the same signal-line pivot
+    # reversal rule as the 1m stage. No waiting loop or time deadline applies.
     next_symbols = []
-    expected = 1 if direction == "BUY" else -1
     for symbol in current:
         item = results[symbol]
         counts["impulse_signal_slope_5m"]["entered"] += 1
@@ -980,25 +980,25 @@ def run_engine_cycle(state, tickers=None, shared_basket=None):
         try:
             candles = sc.fetch_candles(symbol, "5m")
             line = _impulse_signal_line(candles)
-            slope = (
-                1 if line[-1] > line[-2] else
-                -1 if line[-1] < line[-2] else 0
-            ) if len(line) >= 2 and line[-1] is not None and line[-2] is not None else 0
-            asset_cross = sc.last_closed_cross(candles)
-            cross_direction = asset_cross.get("direction") if asset_cross else None
+            pattern = _pivot_pattern(line, direction)
+            slopes = _last_two_nonzero_slopes(line)
+            recent_values = line[-8:] if len(line) >= 8 else line[:]
         except Exception as exc:
-            slope = 0
-            cross_direction = None
-            asset_cross = None
+            pattern = False
+            slopes = []
+            recent_values = []
             error = str(exc)
         if error:
             stage_data_errors += 1
-        passed = slope == expected and cross_direction == direction
+        passed = pattern and not error
         _stage_record(
             item, "impulse_signal_slope_5m", passed,
-            slope=slope, asset_cross_direction=cross_direction,
-            asset_cross_time_ms=asset_cross.get("time") if asset_cross else None,
+            latest_nonzero_slopes=slopes,
+            recent_signal_line_values=recent_values,
+            required_slopes=[-1, 1] if direction == "BUY" else [1, -1],
+            check_mode="single_snapshot_no_deadline",
             error=error,
+            reason="data_error" if error else "confirmed" if pattern else "pivot_not_confirmed",
         )
         if passed:
             counts["impulse_signal_slope_5m"]["passed"] += 1
