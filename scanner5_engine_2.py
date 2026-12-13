@@ -655,7 +655,9 @@ def run_engine_cycle(state, tickers=None, shared_basket=None):
             if isinstance(side, dict):
                 for source in ("movers", "adx_er"):
                     for item in side.get(source, []) or []:
-                        if isinstance(item, (list, tuple)) and item:
+                        if isinstance(item, dict) and item.get("symbol"):
+                            symbols.add(str(item["symbol"]).upper())
+                        elif isinstance(item, (list, tuple)) and item:
                             symbols.add(str(item[0]).upper())
             previous = entries_by_direction.get(basket_direction, {})
             if not isinstance(previous, dict):
