@@ -29,6 +29,25 @@ def sample_candles(count=300):
     ]
 
 
+class Scanner5BTCWindowChartTests(unittest.TestCase):
+    def test_window_report_reuses_full_signal_chart_renderer(self):
+        candles = sample_candles(210)
+        box = SimpleNamespace(
+            created_index=205, bias=1, bar_high=110.0, bar_low=105.0
+        )
+        with patch.object(scanner, "fetch_candles", return_value=candles), \
+             patch.object(display, "_smc_build_order_blocks",
+                          side_effect=[[("internal", box)], []]), \
+             patch.object(display, "make_chart") as render:
+            result = display.make_btc_window_chart("btc-window.png")
+        render.assert_called_once_with("PF_XBTUSD", "btc-window.png")
+        self.assertEqual(result["kind"], "internal")
+        self.assertEqual(result["bias"], 1)
+        self.assertEqual(result["low"], 105.0)
+        self.assertEqual(result["high"], 110.0)
+        self.assertEqual(result["created_time"], candles[205].time)
+
+
 class Scanner5SharedBasketStartupTests(unittest.TestCase):
     def test_first_cycle_bootstraps_both_directions_before_six_hour_cache_completes(self):
         tickers = {
