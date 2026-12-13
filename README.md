@@ -1,15 +1,16 @@
 # Scanner 5
 
-Independent Kraken Futures scanner. The signal engine is rebuilt from zero around a BTC activation gate, a dynamic top-10 daily-mover basket, and four strictly sequential confirmation filters.
+Kraken Futures scanner with **two independent motors** and **one shared set of directional baskets**.
 
-- BTC gate: 1h LazyBear Impulse MACD cross younger than five hours AND latest closed BTC 15m SMC box aligned.
-- Basket: up to ten Futures contracts ranked by positive daily movers for BUY or negative daily movers for SELL.
-- Filters: asset 1h MACD direction → 15m SQZMOM four-bar pivot → 5m Impulse MACD Signal slope → 1m Impulse MACD Signal pivot.
-- The 1m pivot must confirm within 30 minutes from that symbol's own basket-entry time; a confirmed signal is emitted immediately.
-- Automatic reports show BTC/XAUT context and confirmed signals; basket lists are available only through the dedicated Telegram “SHOW BASKETS” control-panel button.
-- The basket view shows separately ranked six-hour mover and ADX+ER lists, with a persistent per-symbol remove button. Manual reports use the latest BTC Impulse cross direction as the basket-direction reference.
-- BTC and XAUT remain report-context symbols. No spot scanning and no order execution.
-- One active GitHub Actions run is enforced by concurrency cancellation; state and archive writes are atomic and merged safely.
-- LazyBear Impulse MACD uses the correct ZLEMA calculation. Regression tests cover the signal funnel, basket rules, expiry, duplicate prevention, state and archive handling.
+- **Motor 1 gate:** BTC 1h LazyBear Impulse MACD cross aligned with BTC 4h Impulse MACD direction, then confirmed by BTC 15m SMC.
+- **Motor 2 gate:** BTC 30m LazyBear Impulse MACD cross aligned with BTC 1h Impulse MACD direction, then independently confirmed by BTC 15m SMC.
+- Each motor owns its own five-hour BTC scan window, filter state, basket-entry clocks, signal history and deduplication.
+- Both motors share the same four hourly refreshed directional lists: 10 six-hour movers and 10 directional ADX+ER symbols for BUY, and the same two lists for SELL. Each motor scans only the direction of its own active BTC gate.
+- The allowed candidate set is the deduplicated union of the two lists for that direction.
+- Asset filters run sequentially: own 1h regular MACD → 15m SQZMOM pivot → 5m Impulse MACD Signal slope → 1m Impulse MACD Signal pivot within 30 minutes of that symbol's basket entry.
+- Automatic reports identify the motor and share one Tehran-local daily sequence. Manual reports and daily signal history remain motor-specific.
+- The window report includes both BTC gates and the latest BTC 15m SMC box. The basket controls show BUY and SELL lists with scoped removal controls.
+- Daily aggregate report: 23:50 Asia/Tehran. CLEAR TODAY'S SIGNALS preserves older history, dedupe keys and archived reports.
+- One continuous GitHub Actions workflow validates before scanning, preserves active runs and queues the next session. No orders are placed.
 
-See [SCANNER5_SPEC.md](SCANNER5_SPEC.md) for the full production contract.
+See [SCANNER5_SPEC.md](SCANNER5_SPEC.md) for the full implementation contract.
