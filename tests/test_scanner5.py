@@ -1582,6 +1582,10 @@ class Scanner5WorkflowContinuityTests(unittest.TestCase):
         self.assertIn("ref: main", scan_job)
         self.assertIn("if: always()", scan_job)
         self.assertIn("gh workflow run scanner5-live.yml --ref main", scan_job)
+        self.assertIn("validation_retry", content)
+        self.assertIn("needs.validate.result == 'failure'", content)
+        self.assertIn("inputs.validation_retry != true", content)
+        self.assertIn("gh workflow run scanner5-live.yml --ref main -f validation_retry=true", content)
 
 
 
