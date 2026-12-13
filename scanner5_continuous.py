@@ -199,71 +199,48 @@ class TelegramControl:
             self.api("sendMessage", {"chat_id":self.chat,
                 "text":"گزارش پنجره‌ها ساخته شد، اما دریافت/ارسال نمودار BTC یا محاسبه SMC ناموفق بود: " + str(exc)[:700]})
     def clear_history(self):
-        """Clear only today's Tehran signal history; preserve older history and dedupe state."""
+        """Clear every recorded signal for both motors, including pending reports."""
         from scanner import update_state_document
         now_ms = int(time.time() * 1000)
-        today = datetime.now(TEHRAN).date().isoformat()
         count_box = {"count": 0}
 
-        def is_today(item):
-            try:
-                stamp = int(item.get("signal_time_ms", 0) or 0)
-                return datetime.fromtimestamp(
-                    stamp / 1000, tz=timezone.utc
-                ).astimezone(TEHRAN).date().isoformat() == today
-            except Exception:
-                return False
-
-        def keep_older(items):
-            return [item for item in items if isinstance(item, dict) and not is_today(item)]
+        def count_items(items):
+            return sum(1 for item in items if isinstance(item, dict)) if isinstance(items, list) else 0
 
         def mutate(state):
             total = 0
             engines = state.get("engines", {})
-            if isinstance(engines, dict):
-                for engine_id in ("1", "2"):
-                    engine_state = engines.get(engine_id, {})
-                    if not isinstance(engine_state, dict):
-                        engine_state = {}
-                    history = engine_state.get("daily_signal_history", [])
-                    history = history if isinstance(history, list) else []
-                    total += sum(1 for item in history if is_today(item))
-                    engine_state["daily_signal_history"] = keep_older(history)
-                    pending = engine_state.get("pending_signal_report", [])
-                    if isinstance(pending, list):
-                        pending = keep_older(pending)
-                        if pending:
-                            engine_state["pending_signal_report"] = pending
-                        else:
-                            engine_state.pop("pending_signal_report", None)
-                    # emitted_cross_keys are permanent dedupe records and must survive.
-                    engines[engine_id] = engine_state
-                state["engines"] = engines
+            if not isinstance(engines, dict):
+                engines = {}
+            for engine_id in ("1", "2"):
+                engine_state = engines.get(engine_id, {})
+                if not isinstance(engine_state, dict):
+                    engine_state = {}
+                total += count_items(engine_state.get("daily_signal_history", []))
+                total += count_items(engine_state.get("pending_signal_report", []))
+                engine_state["daily_signal_history"] = []
+                engine_state.pop("pending_signal_report", None)
+                # Keep emitted_cross_keys so clearing the visible history does not
+                # cause old market crosses to be emitted again as duplicate signals.
+                engines[engine_id] = engine_state
+            state["engines"] = engines
 
-            legacy = state.get("daily_signal_history", [])
-            legacy = legacy if isinstance(legacy, list) else []
-            total += sum(1 for item in legacy if is_today(item))
-            state["daily_signal_history"] = keep_older(legacy)
-            pending = state.get("pending_signal_report", [])
-            if isinstance(pending, list):
-                pending = keep_older(pending)
-                if pending:
-                    state["pending_signal_report"] = pending
-                else:
-                    state.pop("pending_signal_report", None)
+            total += count_items(state.get("daily_signal_history", []))
+            total += count_items(state.get("pending_signal_report", []))
+            state["daily_signal_history"] = []
+            state.pop("pending_signal_report", None)
 
-            clear_map = state.get("daily_history_clear_at_ms_by_date", {})
-            if not isinstance(clear_map, dict):
-                clear_map = {}
-            clear_map[today] = max(int(clear_map.get(today, 0) or 0), now_ms)
-            state["daily_history_clear_at_ms_by_date"] = clear_map
+            # Global timestamp makes this clear survive stale in-flight scan saves.
+            state["signal_history_cleared_at_ms"] = max(
+                int(state.get("signal_history_cleared_at_ms", 0) or 0), now_ms
+            )
             count_box["count"] = total
             return state
 
         update_state_document(mutate)
         self.state_dirty.set()
-        self.api("sendMessage",{"chat_id":self.chat,
-            "text":f"سیگنال‌های امروز تهران از تاریخچهٔ هر دو موتور پاک شد: {count_box['count']} مورد. تاریخچهٔ روزهای قبل، کلیدهای جلوگیری از سیگنال تکراری، وضعیت موتورها و آرشیو گزارش‌ها حفظ شدند."})
+        self.api("sendMessage", {"chat_id": self.chat,
+            "text": f"تمام سیگنال‌های ثبت‌شدهٔ هر دو موتور پاک شد: {count_box['count']} مورد. تاریخچه و گزارش‌های در انتظار هر دو موتور خالی شدند؛ سبدها، پنجره‌ها، وضعیت موتورها و کلیدهای جلوگیری از سیگنال تکراری حفظ شدند."})
 
     def handle(self,update):
         callback=update.get("callback_query") or {}
