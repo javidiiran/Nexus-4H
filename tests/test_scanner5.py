@@ -413,7 +413,10 @@ class Scanner5EngineTests(unittest.TestCase):
         self.assertIn(("PF_XBTUSD", "15m"), calls)
         self.assertIn("btc_scan_lifecycle_30m", state)
         self.assertNotIn("btc_scan_lifecycle", state)
-        self.assertEqual(gate["scan_ends_ms"], gate["scan_started_ms"] + engine.BTC_WINDOW_MS)
+        self.assertEqual(
+            gate["scan_ends_ms"],
+            cross["time"] + 30 * 60 * 1000 + engine.BTC_WINDOW_MS,
+        )
 
     def test_engine_two_emitted_signal_keeps_distinct_engine_version(self):
         self.patch_market()
