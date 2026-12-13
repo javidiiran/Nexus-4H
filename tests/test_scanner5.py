@@ -279,6 +279,23 @@ class Scanner5EngineTests(unittest.TestCase):
         self.assertFalse(engine._pivot_pattern([4, 3, 2, 1], "SELL"))
         self.assertFalse(engine._pivot_pattern([1, 2, 3], "BUY"))
 
+    def test_seven_candle_sqzmom_alternative_in_both_motors(self):
+        for motor in (engine1, engine2):
+            # Mode 2: a rising segment appears before the final falling segment.
+            sell = [0, 2, 1, 0, -1, -2, -3]
+            self.assertFalse(motor._pivot_pattern(sell, "SELL"))
+            self.assertTrue(motor._recent_seven_pivot_pattern(sell, "SELL"))
+
+            # Reverse sequence: a falling segment appears before the final rising segment.
+            buy = [0, -2, -1, 0, 1, 2, 3]
+            self.assertFalse(motor._pivot_pattern(buy, "BUY"))
+            self.assertTrue(motor._recent_seven_pivot_pattern(buy, "BUY"))
+
+            # The last connected segment must point in the signal direction.
+            self.assertFalse(motor._recent_seven_pivot_pattern([0, 2, 1, 0, 1, 2, 3], "SELL"))
+            self.assertFalse(motor._recent_seven_pivot_pattern([0, -2, -1, 0, -1, -2, -3], "BUY"))
+            self.assertFalse(motor._recent_seven_pivot_pattern([0, 1, 2, 3, 4, 5], "BUY"))
+
     def test_btc_smc_requires_latest_aligned_box_and_live_price_outside_directional_edge(self):
         import scanner5_display as display
         candles = [
