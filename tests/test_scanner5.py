@@ -259,13 +259,13 @@ class Scanner5EngineTests(unittest.TestCase):
             "index": len(self.candles)-1,
         }
         state = {}
-        with patch.object(engine.time, "time", return_value=now_ms / 1000), \
+        with patch.object(engine1.time, "time", return_value=now_ms / 1000), \
              patch.object(scanner, "fetch_candles", return_value=self.candles), \
              patch.object(scanner, "last_closed_cross", return_value=cross), \
              patch.object(scanner, "calculate_technical_rating", return_value="BUY"), \
-             patch.object(engine, "_btc_smc_confirmation", return_value=None), \
+             patch.object(engine1, "_btc_smc_confirmation", return_value=None), \
              patch.object(scanner, "send_text", return_value=True) as send:
-            gate, report = engine._btc_gate(state)
+            gate, report = engine1._btc_gate(state)
         self.assertTrue(gate)
         self.assertTrue(report["active"])
         self.assertEqual(state["btc_scan_lifecycle"]["status"], "active")
@@ -273,14 +273,14 @@ class Scanner5EngineTests(unittest.TestCase):
         self.assertEqual(gate["scan_started_ms"], now_ms)
         self.assertEqual(
             gate["scan_ends_ms"],
-            cross["time"] + 60 * 60 * 1000 + engine.BTC_WINDOW_MS,
+            now_ms + engine1.BTC_WINDOW_MS,
         )
         self.assertIn("BITCOIN", send.call_args.args[0])
         self.assertIn("BUY", send.call_args.args[0])
 
-        with patch.object(engine.time, "time", return_value=(now_ms + engine.BTC_WINDOW_MS) / 1000), \
+        with patch.object(engine1.time, "time", return_value=(now_ms + engine1.BTC_WINDOW_MS) / 1000), \
              patch.object(scanner, "send_text", return_value=True) as send:
-            gate, report = engine._btc_gate(state)
+            gate, report = engine1._btc_gate(state)
         self.assertIsNone(gate)
         self.assertFalse(report["active"])
         self.assertEqual(state["btc_scan_lifecycle"]["status"], "ended")
