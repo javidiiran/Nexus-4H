@@ -65,8 +65,9 @@ class TelegramControl:
              {"text":"■ STOP BOTH MOTORS","callback_data":"s5_stop"}],
             [{"text":"📋 MANUAL REPORT — MOTOR 1","callback_data":"s5_manual:1"},
              {"text":"📋 MANUAL REPORT — MOTOR 2","callback_data":"s5_manual:2"}],
-            [{"text":"📈 SHOW 6H MOVERS","callback_data":"s5_movers"}],
-            [{"text":"📊 SHOW 6H ADX+ER","callback_data":"s5_adxer"}],
+            [{"text":"📚 SHOW BOTH DIRECTIONAL BASKETS","callback_data":"s5_baskets"}],
+            [{"text":"📈 SHOW 6H MOVERS — BUY + SELL","callback_data":"s5_movers"}],
+            [{"text":"📊 SHOW 6H ADX+ER — BUY + SELL","callback_data":"s5_adxer"}],
             [{"text":"🗑 CLEAR ALL SIGNAL HISTORY","callback_data":"s5_clear"}]
         ]}
         self.api("sendMessage",{"chat_id":self.chat,
@@ -157,62 +158,64 @@ class TelegramControl:
             document=read_state_document()
             state=document.get(KEY,{}) if isinstance(document,dict) else {}
             snapshot=state.get("last_baskets",{}) if isinstance(state,dict) else {}
-            if not isinstance(snapshot,dict) or not snapshot:
-                self.api("sendMessage",{"chat_id":self.chat,"text":"هنوز snapshot معتبری از دو سبد برای نمایش ثبت نشده است."})
+            directions=snapshot.get("directions",{}) if isinstance(snapshot,dict) else {}
+            if not isinstance(directions,dict) or not directions:
+                self.api("sendMessage",{"chat_id":self.chat,
+                    "text":"هنوز snapshot دوطرفه معتبر ثبت نشده است؛ چرخه اول باید هر دو سبد BUY و SELL را کامل آماده کند."})
             else:
-                lifecycle=state.get("btc_scan_lifecycle",{}) if isinstance(state.get("btc_scan_lifecycle"),dict) else {}
-                direction=lifecycle.get("direction") or snapshot.get("direction","نامشخص")
-                snapshot_direction=snapshot.get("direction","نامشخص")
-                cross_ms=int(lifecycle.get("cross_time_ms") or snapshot.get("cross_time_ms",0) or 0)
-                cross_text="نامشخص"
-                if cross_ms:
-                    cross_text=datetime.fromtimestamp(cross_ms/1000,tz=timezone.utc).astimezone(TEHRAN).strftime("%Y-%m-%d %H:%M:%S")
-                all_groups=(
-                    ("movers","سبد رشد/افت شش‌ساعته","مرتب‌سازی: بیشترین رشد برای BUY یا بیشترین افت برای SELL"),
+                refresh_ms=int(snapshot.get("refresh_bucket_start_ms",0) or 0)
+                refresh_text=(datetime.fromtimestamp(refresh_ms/1000,tz=timezone.utc)
+                              .astimezone(TEHRAN).strftime("%Y-%m-%d %H:%M:%S")
+                              if refresh_ms else "نامشخص")
+                groups=(
+                    ("movers","سبد رشد/افت شش‌ساعته","مرتب‌سازی: BUY از بیشترین رشد، SELL از بیشترین افت"),
                     ("adx_er","سبد ADX+ER شش‌ساعته","مرتب‌سازی: امتیاز ADX × |ER| از بیشترین به کمترین"),
                 )
-                groups=(
-                    tuple(group for group in all_groups
-                          if (action=="s5_movers" and group[0]=="movers")
-                          or (action=="s5_adxer" and group[0]=="adx_er"))
-                    if action!="s5_baskets" else all_groups
+                selected_groups=tuple(
+                    group for group in groups
+                    if action=="s5_baskets"
+                    or (action=="s5_movers" and group[0]=="movers")
+                    or (action=="s5_adxer" and group[0]=="adx_er")
                 )
-                for key,title,sort_note in groups:
-                    rows=snapshot.get(key,[])
-                    rows=rows if isinstance(rows,list) else []
-                    lines=[
-                        f"{title} | جهت آخرین تقاطع BTC: {direction}",
-                        f"جهت snapshot فهرست: {snapshot_direction}",
-                        f"زمان تقاطع مبنا: {cross_text} تهران",
-                        sort_note,
-                        f"تعداد: {len(rows)}",
-                    ]
-                    if snapshot_direction != direction:
-                        lines.append("هشدار: این فهرست متعلق به جهت قبلی است؛ تا تکمیل داده‌های شش‌ساعته، رتبه‌بندی جدید جایگزین نشده است.")
-                    keyboard=[]
-                    for row in rows:
-                        symbol=str(row.get("symbol","N/A")).upper()
-                        change=row.get("six_hour_change")
-                        adx=row.get("adx")
-                        er=row.get("er")
-                        score=row.get("adx_er_score")
-                        pdi=row.get("plus_di")
-                        mdi=row.get("minus_di")
-                        change_text=f"{float(change):+.2f}%" if change is not None else "N/A"
-                        adx_text=f"{float(adx):.1f}" if adx is not None else "N/A"
-                        er_text=f"{float(er):+.3f}" if er is not None else "N/A"
-                        score_text=f"{float(score):.2f}" if score is not None else "N/A"
-                        di_text=f"{float(pdi):.1f}/{float(mdi):.1f}" if pdi is not None and mdi is not None else "N/A"
-                        rank=int(row.get("rank",len(lines)-4) or 0)
-                        lines.append(f"{rank}. {symbol} | تغییر ۶ساعته {change_text} | ADX {adx_text} | ER {er_text} | امتیاز {score_text} | +DI/-DI {di_text}")
-                        source_id="6H_MOVERS" if key=="movers" else "6H_ADX_ER"
-                        keyboard.append([{"text":f"✖ حذف {symbol} از همین سبد","callback_data":f"s5_remove:{source_id}:{snapshot_direction}:{symbol}"}])
-                    if not rows:
-                        lines.append("در این سبد ارزی واجد شرایط وجود ندارد.")
-                    payload={"chat_id":self.chat,"text":"\n".join(lines)}
-                    if keyboard:
-                        payload["reply_markup"]=json.dumps({"inline_keyboard":keyboard},ensure_ascii=False)
-                    self.api("sendMessage",payload)
+                for direction in ("BUY","SELL"):
+                    side=directions.get(direction,{})
+                    if not isinstance(side,dict): side={}
+                    for key,title,sort_note in selected_groups:
+                        rows=side.get(key,[])
+                        rows=rows if isinstance(rows,list) else []
+                        lines=[
+                            f"━━ {title} | جهت {direction} ━━",
+                            f"زمان آخرین نوسازی UTC: {refresh_text}",
+                            "این فهرست مستقل از تقاطع BTC آماده است؛ موتور فقط هنگام تقاطع هم‌جهت از آن استفاده می‌کند.",
+                            sort_note,
+                            f"تعداد: {len(rows)}",
+                        ]
+                        keyboard=[]
+                        for position,row in enumerate(rows,1):
+                            if not isinstance(row,dict): continue
+                            symbol=str(row.get("symbol","N/A")).upper()
+                            change=row.get("six_hour_change")
+                            adx=row.get("adx")
+                            er=row.get("er")
+                            score=row.get("adx_er_score")
+                            pdi=row.get("plus_di")
+                            mdi=row.get("minus_di")
+                            change_text=f"{float(change):+.2f}%" if change is not None else "N/A"
+                            adx_text=f"{float(adx):.1f}" if adx is not None else "N/A"
+                            er_text=f"{float(er):+.3f}" if er is not None else "N/A"
+                            score_text=f"{float(score):.2f}" if score is not None else "N/A"
+                            di_text=f"{float(pdi):.1f}/{float(mdi):.1f}" if pdi is not None and mdi is not None else "N/A"
+                            rank=int(row.get("rank",position) or position)
+                            lines.append(f"{rank}. {symbol} | تغییر ۶ساعته {change_text} | ADX {adx_text} | ER {er_text} | امتیاز {score_text} | +DI/-DI {di_text}")
+                            source_id="6H_MOVERS" if key=="movers" else "6H_ADX_ER"
+                            keyboard.append([{"text":f"✖ حذف {symbol} از سبد {direction}",
+                                              "callback_data":f"s5_remove:{source_id}:{direction}:{symbol}"}])
+                        if not rows:
+                            lines.append("در این سبد ارزی واجد شرایط وجود ندارد.")
+                        payload={"chat_id":self.chat,"text":"\\n".join(lines)}
+                        if keyboard:
+                            payload["reply_markup"]=json.dumps({"inline_keyboard":keyboard},ensure_ascii=False)
+                        self.api("sendMessage",payload)
         elif action=="s5_clear":
             self.clear_history()
         if callback.get("id"):
