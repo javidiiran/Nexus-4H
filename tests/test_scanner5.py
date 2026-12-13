@@ -929,6 +929,36 @@ class Scanner5ReportTests(unittest.TestCase):
         self.assertIn("خطاهای داده: 2", report)
         self.assertIn("کنترل پیوستگی زنجیره", report)
 
+    def test_manual_report_shows_shared_basket_counts_when_btc_gate_is_inactive(self):
+        shared = {
+            direction: {
+                "movers": [(f"PF_{direction}_M{i}", 1.0, {}) for i in range(10)],
+                "adx_er": [(f"PF_{direction}_A{i}", 1.0, {}) for i in range(10)],
+            }
+            for direction in ("BUY", "SELL")
+        }
+        state = {
+            "daily_signal_history": [],
+            "shared_directional_baskets": shared,
+            "last_filter_report": {
+                "report_version": "scanner5-four-stage-v1-engine-1",
+                "gate": {"active": False, "reason": "BTC cross already processed"},
+                "basket_size": 0, "mover_basket_size": 0, "adx_er_basket_size": 0,
+                "eligible_filter_input": 0, "confirmed_signals": 0,
+                "funnel": {name: {"entered": 0, "passed": 0, "rejected": 0}
+                           for name in engine.STAGES},
+                "final_pass": 0, "chain_valid": True,
+            },
+        }
+        with patch.object(scanner, "context_text", return_value="market status"), \\
+             patch.object(scanner, "report_indicator_lines", return_value=[]):
+            report = scanner.build_message([], state, {}, manual=True)
+        self.assertIn("BUY | سبد رشد/افت ۶ساعته: 10 | سبد ADX+ER: 10 | اجتماع بدون تکرار: 20", report)
+        self.assertIn("SELL | سبد رشد/افت ۶ساعته: 10 | سبد ADX+ER: 10 | اجتماع بدون تکرار: 20", report)
+        self.assertIn("ورودی واقعی فیلتر اول در این چرخه: 0", report)
+        self.assertIn("سبدهای BUY و SELL بالا همچنان آماده‌اند", report)
+        self.assertNotIn("سبد رشد/افت ۶ساعته: 0", report)
+
     def test_manual_report_renders_real_four_stage_funnel(self):
         funnel = {
             name: {"entered":1, "passed":1 if i < 3 else 0, "rejected":0 if i < 3 else 1}
