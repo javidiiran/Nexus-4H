@@ -245,6 +245,15 @@ def save_state(candidate):
         if not isinstance(latest,dict):
             latest={}
         merged=dict(candidate)
+        # Preserve a newer Telegram-started no-window session if it arrived
+        # while this market cycle was already running.
+        latest_no_window=latest.get("no_window_scan")
+        candidate_no_window=candidate.get("no_window_scan")
+        if isinstance(latest_no_window,dict):
+            latest_start=int(latest_no_window.get("start_ms",0) or 0)
+            candidate_start=int(candidate_no_window.get("start_ms",0) or 0) if isinstance(candidate_no_window,dict) else 0
+            if latest_start>candidate_start:
+                merged["no_window_scan"]=copy.deepcopy(latest_no_window)
 
         # A concurrent Telegram removal must survive a scan that started earlier.
         excluded=set(candidate.get("excluded_symbols",[])) | set(latest.get("excluded_symbols",[]))
@@ -1608,6 +1617,84 @@ def shared_basket_counts(state):
     return counts
 
 
+def _window_report_lines(state, engine_id, engine_report, now_ms=None):
+    """Describe the current motor window/no-window clock at the top of every report."""
+    now_ms = int(time.time() * 1000) if now_ms is None else int(now_ms)
+    gate = engine_report.get("gate", {}) if isinstance(engine_report, dict) else {}
+    gate = gate if isinstance(gate, dict) else {}
+    lifecycle_key = "btc_scan_lifecycle" if int(engine_id) == 1 else "btc_scan_lifecycle_30m"
+    lifecycle = state.get(lifecycle_key, {}) if isinstance(state, dict) else {}
+    lifecycle = lifecycle if isinstance(lifecycle, dict) else {}
+    no_window = state.get("no_window_scan", {}) if isinstance(state, dict) else {}
+    no_window = no_window if isinstance(no_window, dict) else {}
+
+    def local_time(value):
+        try:
+            return datetime.fromtimestamp(int(value) / 1000, tz=timezone.utc).astimezone(REPORT_TZ).strftime("%Y-%m-%d %H:%M:%S")
+        except Exception:
+            return "نامشخص"
+
+    def remaining(value):
+        try:
+            ms = max(0, int(value) - now_ms)
+            minutes = ms // 60000
+            seconds = (ms % 60000) // 1000
+            return f"{minutes // 60} ساعت و {minutes % 60} دقیقه و {seconds} ثانیه"
+        except Exception:
+            return "نامشخص"
+
+    if no_window.get("start_ms"):
+        start_ms = int(no_window.get("start_ms") or 0)
+        end_ms = int(no_window.get("end_ms") or 0)
+        status = str(no_window.get("status", "نامشخص"))
+        active = status == "active" and end_ms > now_ms
+        reason = gate.get("reason")
+        lines = [
+            "",
+            "━━ وضعیت پنجره / اسکن بی‌پنجره ━━",
+            f"حالت: {'اسکن بی‌پنجره فعال' if active else 'اسکن بی‌پنجره پایان‌یافته/لغوشده'}",
+            f"زمان شروع اسکن بی‌پنجره: {local_time(start_ms)} تهران",
+            f"زمان پایان برنامه‌ریزی‌شده: {local_time(end_ms)} تهران",
+            f"زمان باقی‌مانده: {remaining(end_ms) if active else '۰؛ اسکن بی‌پنجره فعال نیست'}",
+        ]
+        if gate.get("direction"):
+            lines.append(f"جهت اسکن این موتور بر اساس آخرین تقاطع BTC: {gate.get('direction')}")
+        if reason and not gate.get("active"):
+            lines.append(f"وضعیت چرخه: متوقف موقت — {reason}")
+        return lines
+
+    start_ms = int(lifecycle.get("start_ms") or gate.get("scan_started_ms") or 0)
+    end_ms = int(lifecycle.get("end_ms") or gate.get("scan_ends_ms") or 0)
+    status = str(lifecycle.get("status", ""))
+    if start_ms and end_ms:
+        active = status == "active" and end_ms > now_ms
+        if active and not gate.get("active"):
+            display_status = "متوقف موقت؛ پنجره باز است و چرخه تا رفع مانع اجرا نمی‌شود"
+        elif active:
+            display_status = "باز و در حال اسکن"
+        elif status in ("end_pending", "ended") or now_ms >= end_ms:
+            display_status = "بسته"
+        else:
+            display_status = status or "نامشخص"
+        return [
+            "",
+            "━━ وضعیت پنجره BTC ━━",
+            f"وضعیت پنجره: {display_status}",
+            f"زمان شروع پنجره: {local_time(start_ms)} تهران",
+            f"زمان پایان پنجره: {local_time(end_ms)} تهران",
+            f"زمان باقی‌مانده پنجره: {remaining(end_ms) if active else '۰؛ پنجره فعال نیست'}",
+            *([f"علت توقف چرخه: {gate.get('reason')}"] if active and not gate.get("active") and gate.get("reason") else []),
+        ]
+    return [
+        "",
+        "━━ وضعیت پنجره BTC ━━",
+        "وضعیت پنجره: بسته / هنوز شروع نشده",
+        "زمان شروع پنجره: ثبت نشده",
+        "زمان باقی‌مانده پنجره: ۰",
+        *([f"علت: {gate.get('reason')}"] if gate.get("reason") else []),
+    ]
+
+
 def build_message(signals,state,tickers,manual=False,basket=None,engine_id=1):
     reports_by_engine=state.get("last_filter_reports",{})
     engine_report=reports_by_engine.get(str(engine_id),{}) if isinstance(reports_by_engine,dict) else {}
@@ -1615,8 +1702,9 @@ def build_message(signals,state,tickers,manual=False,basket=None,engine_id=1):
         engine_report=state.get("last_filter_report",{})
     gate_active=bool(((engine_report or {}).get("gate") or {}).get("active"))
     title_prefix="🟡 دروازه BTC فعال | " if gate_active else ""
-    lines=[f"{title_prefix}🔷 Scanner 5 | MOTOR {int(engine_id)} | Kraken Futures | {datetime.now(REPORT_TZ):%Y-%m-%d %H:%M:%S} Tehran",
-           "","━━ BTC STATUS ━━"]
+    lines=[f"{title_prefix}🔷 Scanner 5 | MOTOR {int(engine_id)} | Kraken Futures | {datetime.now(REPORT_TZ):%Y-%m-%d %H:%M:%S} Tehran"]
+    lines.extend(_window_report_lines(state, engine_id, engine_report))
+    lines.extend(["","━━ BTC STATUS ━━"])
     lines.append(motor_initial_macd_direction_line(engine_id))
     for sym in ("PF_XBTUSD","PF_XAUTUSD"):
         try:txt=context_text(sym,tickers.get(sym,{}))
@@ -2031,7 +2119,7 @@ def run(manual_report=False,status_report=False,manual_engine=1,daily_report=Fal
             # Shared basket display fields are read-only context for manual reports.
             report_state = dict(engine_state)
             for shared_key in ("last_baskets", "last_basket", "last_basket_direction",
-                               "last_basket_cross_time_ms", "basket_entries"):
+                               "last_basket_cross_time_ms", "basket_entries", "no_window_scan"):
                 if shared_key in state:
                     report_state[shared_key] = state[shared_key]
             cycle_id=datetime.now(REPORT_TZ).strftime("%Y%m%dT%H%M%S_%f")+f"-{os.getpid()}-engine-{selected_engine}"
@@ -2103,9 +2191,38 @@ def run(manual_report=False,status_report=False,manual_engine=1,daily_report=Fal
         save_state(state)
         return 1
     state.pop("basket_readiness_error", None)
+    # A no-window session is exclusive with both normal BTC windows.
+    no_window_scan = state.get("no_window_scan", {})
+    if isinstance(no_window_scan, dict) and no_window_scan.get("status") == "active":
+        now_ms = int(time.time() * 1000)
+        active_windows = []
+        for engine_id, lifecycle_key in ((1, "btc_scan_lifecycle"), (2, "btc_scan_lifecycle_30m")):
+            engine_state = engines.get(str(engine_id), {})
+            lifecycle = engine_state.get(lifecycle_key, {}) if isinstance(engine_state, dict) else {}
+            if not isinstance(lifecycle, dict):
+                lifecycle = {}
+            lifecycle_status = lifecycle.get("status")
+            end_ms = int(lifecycle.get("end_ms", 0) or 0)
+            if lifecycle_status in ("active", "start_pending", "end_pending") and (
+                lifecycle_status != "active" or end_ms > now_ms
+            ):
+                active_windows.append(f"موتور {engine_id}:{lifecycle_status}")
+        if active_windows:
+            no_window_scan = dict(no_window_scan)
+            no_window_scan.update({"status": "cancelled", "active": False,
+                                   "cancelled_at_ms": now_ms,
+                                   "cancel_reason": "normal BTC window became active"})
+            state["no_window_scan"] = no_window_scan
+            send_text("⛔ اسکن بی‌پنجره متوقف شد؛ پنجره عادی باز/در حال شروع است: " + "، ".join(active_windows))
+        elif now_ms >= int(no_window_scan.get("end_ms", 0) or 0):
+            no_window_scan = dict(no_window_scan)
+            no_window_scan.update({"status": "expired", "active": False, "expired_at_ms": now_ms})
+            state["no_window_scan"] = no_window_scan
+            send_text("⌛ مهلت ۶۰ دقیقه‌ای اسکن بی‌پنجره پایان یافت.")
     shared_basket = {
         "six_hour_universe_cache": shared_cache,
         "directional_baskets": directional_baskets,
+        "no_window_scan": dict(no_window_scan) if isinstance(no_window_scan, dict) else {},
         "basket_snapshot_at_ms": int(
             state.get("directional_baskets_snapshot_at_ms")
             or state.get("directional_baskets_bucket_start_ms")
