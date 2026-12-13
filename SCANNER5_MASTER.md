@@ -50,5 +50,5 @@ Use commit `92d1cfa24b1b0e9b11671e71d55e527531c43422` as the pinned source basel
 ## Signal-line pivot filter rule (2026-12-13)
 
 - In both motors, the 5m Impulse MACD signal-line stage uses the same completed pivot/reversal condition as the 1m stage: BUY requires the last two non-flat slopes to be falling then rising; SELL requires rising then falling.
-- The 5m stage is a single snapshot check per symbol when that stage is reached. It has no waiting/retry timer or 30-minute deadline and does not require a separate 5m MACD cross.
+- The 5m stage is checked exactly once per symbol per basket entry. Its pass/fail result is persisted in the engine state and reused on later cycles, so a failed symbol is not repeatedly rechecked and a passed symbol proceeds to the 1m stage without another 5m fetch. It has no waiting/retry timer or 30-minute deadline and does not require a separate 5m MACD cross.
 - The 1m Impulse MACD pivot remains the final confirmation stage and retains its 30-minute basket-entry deadline. Do not extend that deadline to the 5m stage.
