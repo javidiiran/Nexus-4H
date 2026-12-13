@@ -634,13 +634,24 @@ def ensure_shared_directional_baskets(engine_module, state, tickers, now_ms=None
         },
     }
 
-    # Final invariant checked immediately before handing the baskets to engines.
+    # Final hard gate immediately before handing the snapshot to either engine.
+    # All four lists must contain exactly the required number of distinct,
+    # currently listed instruments; otherwise neither motor may scan.
     for direction in ("BUY", "SELL"):
         side = ranked.get(direction, {})
-        if not (side.get("movers") or side.get("adx_er")):
-            raise RuntimeError(
-                f"{direction} basket is empty; market scan withheld"
-            )
+        for source_name in ("movers", "adx_er"):
+            members = side.get(source_name, [])
+            symbols = [
+                str(item[0]).upper() for item in members
+                if isinstance(item, (tuple, list)) and item
+            ]
+            if (len(symbols) < basket_size
+                    or len(set(symbols)) != len(symbols)
+                    or any(symbol not in active_symbols for symbol in symbols)):
+                raise RuntimeError(
+                    f"Complete {direction}:{source_name} basket unavailable "
+                    f"({len(symbols)}/{basket_size}); both market scans withheld"
+                )
     return cache, ranked
 
 def run_engine_cycles_concurrently(engine_runners, engine_states, tickers, shared_basket):
