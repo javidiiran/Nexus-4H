@@ -310,13 +310,13 @@ class Scanner5EngineTests(unittest.TestCase):
                 "end_ms": now_ms + 2 * 60 * 60 * 1000,
                 "btc_smc": {"bias": 1},
             }}
-            with patch.object(module.time, "time", return_value=now_ms / 1000), \\
-                 patch.object(scanner, "fetch_candles", return_value=candles), \\
-                 patch.object(scanner, "last_closed_cross", side_effect=[opposite, opposite]), \\
-                 patch.object(scanner, "calculate_technical_rating", return_value="SELL"), \\
-                 patch.object(scanner, "impulse", return_value=([0.0], [1.0])), \\
+            with patch.object(module.time, "time", return_value=now_ms / 1000), \
+                 patch.object(scanner, "fetch_candles", return_value=candles), \
+                 patch.object(scanner, "last_closed_cross", side_effect=[opposite, opposite]), \
+                 patch.object(scanner, "calculate_technical_rating", return_value="SELL"), \
+                 patch.object(scanner, "impulse", return_value=([0.0], [1.0])), \
                  patch.object(module, "_btc_smc_confirmation",
-                              return_value={"bias": -1, "confirmation_type": "live_price_breakout"}), \\
+                              return_value={"bias": -1, "confirmation_type": "live_price_breakout"}), \
                  patch.object(scanner, "send_text", return_value=True) as send:
                 gate, report = module._btc_gate(
                     state, timeframe=timeframe, lifecycle_key=lifecycle_key,
@@ -348,9 +348,9 @@ class Scanner5EngineTests(unittest.TestCase):
                 "end_ms": now_ms + 3_600_000,
                 "btc_smc": {"bias": 1},
             }}
-            with patch.object(module.time, "time", return_value=now_ms / 1000), \\
-                 patch.object(scanner, "fetch_candles", return_value=sample_candles()), \\
-                 patch.object(scanner, "last_closed_cross", return_value=None), \\
+            with patch.object(module.time, "time", return_value=now_ms / 1000), \
+                 patch.object(scanner, "fetch_candles", return_value=sample_candles()), \
+                 patch.object(scanner, "last_closed_cross", return_value=None), \
                  patch.object(module, "_btc_smc_confirmation", side_effect=[None, aligned_breakout]) as smc:
                 gate, report = module._btc_gate(
                     state, timeframe=timeframe, lifecycle_key=lifecycle_key
