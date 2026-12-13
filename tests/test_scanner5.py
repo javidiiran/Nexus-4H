@@ -1393,9 +1393,14 @@ class MotorLabelAndReportHeadingTests(unittest.TestCase):
         source1 = Path(engine1.__file__).read_text(encoding="utf-8")
         source2 = Path(engine2.__file__).read_text(encoding="utf-8")
         def normalize(source, engine_id):
-            import re
-            source = re.sub(r"def _btc_smc_confirmation\\(.*?(?=\\ndef _btc_gate)", "def _btc_smc_confirmation(BTC_GATE_HELPER):\\n    pass\\n\\n", source, flags=re.S)
-            source = re.sub(r"def _btc_gate\\(.*?(?=\\ndef run_engine_cycle)", "def _btc_gate(BTC_GATE_IMPLEMENTATION):\\n    pass\\n\\n", source, flags=re.S)
+            start = source.find("def _btc_smc_confirmation(")
+            end = source.find("\\ndef _btc_gate(", start)
+            if start >= 0 and end >= 0:
+                source = source[:start] + "def _btc_smc_confirmation(BTC_GATE_HELPER):\\n    pass\\n" + source[end+1:]
+            start = source.find("def _btc_gate(")
+            end = source.find("\\ndef run_engine_cycle(", start)
+            if start >= 0 and end >= 0:
+                source = source[:start] + "def _btc_gate(BTC_GATE_IMPLEMENTATION):\\n    pass\\n" + source[end+1:]
             source = source.replace(f"MOTOR_ID = {engine_id}", "MOTOR_ID = ENGINE_ID")
             source = source.replace(f"engine_id = {engine_id}", "engine_id = ENGINE_ID")
             source = source.replace(
@@ -1511,7 +1516,7 @@ class Scanner5MotorAlignmentAndDailyMaintenanceTests(unittest.TestCase):
             result = engine1._btc_smc_confirmation(no_breakout, "BUY", 900_000)
         self.assertIsNone(result)
 
-        def test_motor2_requires_btc_1h_impulse_direction_to_match_30m_cross(self):
+    def test_motor2_requires_btc_1h_impulse_direction_to_match_30m_cross(self):
         now_ms = int(time.time() * 1000)
         cross = {"direction": "SELL", "time": now_ms - 60 * 60 * 1000,
                  "index": 10}
