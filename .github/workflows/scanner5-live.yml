@@ -1,6 +1,12 @@
 name: Scanner 5 Live Continuous Runner
 on:
   workflow_dispatch:
+    inputs:
+      validation_retry:
+        description: "Bounded automatic retry after a transient validation failure"
+        required: false
+        default: false
+        type: boolean
   push:
     branches: [main]
     paths:
@@ -152,6 +158,19 @@ jobs:
               engine._impulse_signal_line = saved["impulse_line"]
           print("Scanner 5 new engine smoke tests passed")
           PY
+
+  recover-validation:
+    needs: validate
+    if: always() && needs.validate.result == 'failure' && inputs.validation_retry != true
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Retry validation once after a short cooldown
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          sleep 60
+          gh workflow run scanner5-live.yml --ref main -f validation_retry=true
 
   scan:
     needs: validate
