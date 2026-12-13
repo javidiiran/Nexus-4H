@@ -345,11 +345,27 @@ def save_state(candidate):
         ]
         last_baskets=merged.get("last_baskets")
         if isinstance(last_baskets,dict):
-            for basket_name in ("movers","adx_er"):
-                last_baskets[basket_name]=[
-                    item for item in last_baskets.get(basket_name,[])
-                    if str(item.get("symbol","")).upper() not in set(merged["excluded_symbols"])
-                ]
+            excluded_set=set(merged["excluded_symbols"])
+            directions=last_baskets.get("directions")
+            if isinstance(directions,dict):
+                for direction in ("BUY","SELL"):
+                    side=directions.get(direction,{})
+                    if not isinstance(side,dict): side={}
+                    for basket_name in ("movers","adx_er"):
+                        side[basket_name]=[
+                            item for item in side.get(basket_name,[])
+                            if isinstance(item,dict)
+                            and str(item.get("symbol","")).upper() not in excluded_set
+                        ]
+                    directions[direction]=side
+                last_baskets["directions"]=directions
+            else:
+                for basket_name in ("movers","adx_er"):
+                    last_baskets[basket_name]=[
+                        item for item in last_baskets.get(basket_name,[])
+                        if isinstance(item,dict)
+                        and str(item.get("symbol","")).upper() not in excluded_set
+                    ]
             merged["last_baskets"]=last_baskets
         data[STATE_KEY]=merged
         _write_state_document_unlocked(data)
@@ -520,6 +536,22 @@ def ensure_shared_directional_baskets(engine_module, state, tickers, now_ms=None
                     if isinstance(row, dict) and row.get("symbol")
                 ],
             }
+
+    # Publish both directional baskets together. This snapshot is independent
+    # of either BTC gate and is the source for the dedicated Telegram basket button.
+    published_rows = state.get("directional_baskets", {})
+    state["last_baskets"] = {
+        "direction": "BOTH",
+        "snapshot_at_ms": int(time.time() * 1000),
+        "refresh_bucket_start_ms": hour_bucket,
+        "directions": {
+            direction: {
+                "movers": copy.deepcopy(published_rows.get(direction, {}).get("movers", [])),
+                "adx_er": copy.deepcopy(published_rows.get(direction, {}).get("adx_er", [])),
+            }
+            for direction in ("BUY", "SELL")
+        },
+    }
 
     # Final invariant checked immediately before handing the baskets to engines.
     for direction in ("BUY", "SELL"):
@@ -1228,7 +1260,8 @@ def build_message(signals,state,tickers,manual=False,basket=None,engine_id=1):
         basket_direction = lifecycle.get("direction") or snapshot.get("direction") or state.get("last_basket_direction")
         snapshot_direction = snapshot.get("direction")
         cross_time_ms = lifecycle.get("cross_time_ms") or snapshot.get("cross_time_ms") or state.get("last_basket_cross_time_ms")
-        lines.append("جهت آخرین تقاطع بیت‌کوین و مبنای سبدها: " + str(basket_direction or "نامشخص"))
+        lines.append("سبدهای مشترک BUY و SELL مستقل از تقاطع BTC آماده‌اند؛ هر موتور هنگام تقاطع، فقط سبد هم‌جهت را مصرف می‌کند.")
+        lines.append("جهت آخرین تقاطع بیت‌کوین موتور: " + str(basket_direction or "نامشخص"))
         if snapshot_direction and basket_direction and snapshot_direction != basket_direction:
             lines.append("توجه: فهرست ذخیره‌شده هنوز با جهت تقاطع جدید بازرتبه‌بندی نشده است؛ داده‌های سبد جدید کامل نیست.")
         if cross_time_ms:
@@ -1582,13 +1615,8 @@ def run(manual_report=False,status_report=False,manual_engine=1,daily_report=Fal
     available_baskets = [v.get("basket", []) for v in per_engine.values() if v.get("basket")]
     if available_baskets:
         state["last_basket"] = available_baskets[0]
-    for engine_key in ("1", "2"):
-        engine_state = engines.get(engine_key, {})
-        if isinstance(engine_state, dict) and isinstance(engine_state.get("last_baskets"), dict):
-            state["last_baskets"] = engine_state["last_baskets"]
-            state["last_basket_direction"] = engine_state.get("last_basket_direction")
-            state["last_basket_cross_time_ms"] = engine_state.get("last_basket_cross_time_ms")
-            break
+    # Keep the shared two-direction basket snapshot; motor-local last_baskets
+    # remain isolated inside each engine state for its own signal history.
     state["engines"] = engines
     latest_state=load_state()
     excluded=set(state.get("excluded_symbols",[])) | set(latest_state.get("excluded_symbols",[]))
