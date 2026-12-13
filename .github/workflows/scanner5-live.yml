@@ -73,7 +73,7 @@ jobs:
       - name: Syntax validation
         run: python -m py_compile scanner.py scanner5_display.py scanner5_continuous.py scanner5_engine.py scanner5_engine_1.py scanner5_engine_2.py
       - name: Import validation
-        run: python -c "import scanner; import scanner5_display; import scanner5_continuous; import scanner5_engine, scanner5_engine_1, scanner5_engine_2; assert scanner5_engine_1.FINAL_WINDOW_MS == scanner5_engine_2.FINAL_WINDOW_MS == 1800000 and len(scanner5_engine_1.STAGES) == len(scanner5_engine_2.STAGES) == 4"
+        run: python -c "import scanner; import scanner5_display; import scanner5_continuous; import scanner5_engine, scanner5_engine_1, scanner5_engine_2; assert scanner5_engine_1.FINAL_WINDOW_MS == scanner5_engine_2.FINAL_WINDOW_MS == 1800000 and len(scanner5_engine_1.STAGES) == len(scanner5_engine_2.STAGES) == 3"
       - name: Regression test suite
         run: python -m unittest discover -s tests -v
       - name: New engine logic smoke tests
@@ -88,7 +88,7 @@ jobs:
           import scanner5_engine_2 as engine2
           assert engine2.BTC_WINDOW_MS == 10 * 30 * 60 * 1000
           assert engine.BTC_CROSS_MAX_AGE_CANDLES == engine2.BTC_CROSS_MAX_AGE_CANDLES == 10
-          assert engine.STAGES == ("macd_1h", "sqzmom_15m", "impulse_signal_slope_5m", "impulse_pivot_1m")
+          assert engine.STAGES == ("sqzmom_15m", "impulse_signal_slope_5m", "impulse_pivot_1m")
           sample = {"basket_entries":{"PF_TEST":{"entered_at_ms":1,"direction":"BUY"}},
                     "last_basket":[{"symbol":"PF_TEST"}]}
           engine.remove_from_basket(sample, "PF_TEST")
