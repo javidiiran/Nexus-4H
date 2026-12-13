@@ -22,9 +22,9 @@ on:
   schedule:
     - cron: "0 */6 * * *"
 concurrency:
-  # One active Scanner 5 workflow; each new run supersedes the previous run.
+  # Never interrupt the live scan for a new push; keep only one pending replacement.
   group: scanner5-orchestrator
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 permissions:
   contents: write
