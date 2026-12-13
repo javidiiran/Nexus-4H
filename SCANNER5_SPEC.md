@@ -21,6 +21,10 @@
 
 ## Motor activation gates
 
+**Cross-source invariant:** the Motor 1 BTC 1h crossover and Motor 2 BTC 30m crossover are both detected only by LazyBear Impulse MACD line/signal crossings. If the current closed Impulse MACD value is exactly zero (neutral/dead zone), that candle cannot confirm a cross. Regular MACD is never a fallback or confirmation source for either BTC crossover.
+
+## Motor activation gates
+
 ### Motor 1
 1. Find the latest fully closed BTC 1h LazyBear Impulse MACD cross.
 2. Require the latest fully closed BTC 4h Impulse MACD direction to agree with the 1h cross.
