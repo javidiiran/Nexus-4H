@@ -54,6 +54,25 @@ class Scanner5CryptoUniverseTests(unittest.TestCase):
             )
 
 
+    def test_instrument_universe_accepts_current_perpetual_contract_types(self):
+        instruments = {
+            "instruments": [
+                {"symbol": "PF_XBTUSD", "type": "perpetual_inverse",
+                 "underlying": "rr_xbtusd", "tradeable": True},
+                {"symbol": "PF_ETHUSD", "type": "perpetual_vanilla",
+                 "underlying": "rr_ethusd", "tradeable": True},
+                {"symbol": "PF_OILUSD", "type": "perpetual_vanilla",
+                 "underlying": "rr_oilusd", "tradeable": True},
+            ]
+        }
+        assets = {
+            "XXBT": {"aclass": "currency", "altname": "XBT"},
+            "ETH": {"aclass": "currency", "altname": "ETH"},
+        }
+        with patch.object(scanner, "api", side_effect=[instruments, {"result": assets}]):
+            self.assertEqual(scanner.get_instruments(), ["PF_ETHUSD", "PF_XBTUSD"])
+
+
 class Scanner5BTCWindowChartTests(unittest.TestCase):
     def test_window_report_reuses_full_signal_chart_renderer(self):
         candles = sample_candles(210)
