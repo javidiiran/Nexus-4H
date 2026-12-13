@@ -35,9 +35,37 @@ def api(url,params=None):
         except Exception as e:last=e;time.sleep(.7*(attempt+1))
     raise RuntimeError(f"Kraken request failed: {url}: {last}")
 def get_instruments():
-    rows=api(INSTRUMENTS).get("instruments",[]);accepted={"futures_inverse","futures_vanilla","flexible_futures"}
-    out=[str(x.get("symbol","")).upper() for x in rows if str(x.get("symbol","")) and str(x.get("type","")).lower() in accepted and x.get("tradeable") is not False and x.get("suspended") is not True]
-    if not out:raise RuntimeError("Kraken returned no tradable Futures instruments")
+    rows=api(INSTRUMENTS).get("instruments",[])
+    accepted={"futures_inverse","futures_vanilla","flexible_futures"}
+    # Resolve futures underlyings against Kraken's spot crypto asset catalogue.
+    # Fail closed: if the catalogue is unavailable, never fall back to all markets.
+    assets=api("https://api.kraken.com/0/public/Assets").get("result",{})
+    fiat={"USD","EUR","GBP","CHF","CAD","AUD","JPY","NZD","SGD","NOK","SEK","DKK","PLN","CZK","HUF","TRY","BRL","MXN","ZAR","HKD","CNY","CNH","INR","KRW","THB","AED","SAR","ILS","RON","BGN","HRK","ISK","RUB","UAH"}
+    crypto_codes=set()
+    for asset_id,meta in assets.items():
+        if not isinstance(meta,dict) or str(meta.get("aclass","")).lower()!="currency":
+            continue
+        for code in (asset_id,meta.get("altname")):
+            code=str(code or "").upper()
+            if code and code not in fiat:
+                crypto_codes.add(code)
+    quotes=("USDT","USD","USDC","EUR","GBP","BTC","ETH")
+    crypto_underlyings={
+        "rr_"+asset.lower()+quote.lower()
+        for asset in crypto_codes
+        for quote in quotes
+    }
+    out=[
+        str(item.get("symbol","")).upper()
+        for item in rows
+        if str(item.get("symbol",""))
+        and str(item.get("type","")).lower() in accepted
+        and item.get("tradeable") is not False
+        and item.get("suspended") is not True
+        and str(item.get("underlying","")).lower() in crypto_underlyings
+    ]
+    if not out:
+        raise RuntimeError("Kraken returned no tradable crypto Futures instruments")
     return sorted(set(out))
 def get_tickers(symbol=None):
     params={"symbol":str(symbol).upper()} if symbol else None
