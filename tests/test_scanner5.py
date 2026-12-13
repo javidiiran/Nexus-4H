@@ -165,17 +165,19 @@ class Scanner5DirectionalBasketDisplayTests(unittest.TestCase):
                 "BUY": {
                     "movers": [{"rank": i + 1, "symbol": f"PF_BUY_{i}", "direction": "BUY"} for i in range(10)],
                     "adx_er": [{"rank": i + 1, "symbol": f"PF_BUY_ADX_{i}", "direction": "BUY"} for i in range(10)],
+                    "daily_movers": [{"rank": i + 1, "symbol": f"PF_BUY_DAILY_{i}", "direction": "BUY"} for i in range(10)],
                 },
                 "SELL": {
                     "movers": [{"rank": i + 1, "symbol": f"PF_SELL_{i}", "direction": "SELL"} for i in range(10)],
                     "adx_er": [{"rank": i + 1, "symbol": f"PF_SELL_ADX_{i}", "direction": "SELL"} for i in range(10)],
+                    "daily_movers": [{"rank": i + 1, "symbol": f"PF_SELL_DAILY_{i}", "direction": "SELL"} for i in range(10)],
                 },
             },
         }
         active_symbols = [
             row["symbol"]
             for side in state["directional_baskets"].values()
-            for source in ("movers", "adx_er")
+            for source in ("movers", "adx_er", "daily_movers")
             for row in side[source]
         ]
         with patch.object(scanner, "get_instruments", return_value=active_symbols):
@@ -188,28 +190,32 @@ class Scanner5DirectionalBasketDisplayTests(unittest.TestCase):
         self.assertEqual(snapshot["directions"]["SELL"]["movers"][0]["symbol"], "PF_SELL_0")
         self.assertEqual(snapshot["directions"]["BUY"]["adx_er"][0]["symbol"], "PF_BUY_ADX_0")
         self.assertEqual(snapshot["directions"]["SELL"]["adx_er"][0]["symbol"], "PF_SELL_ADX_0")
+        self.assertEqual(snapshot["directions"]["BUY"]["daily_movers"][0]["symbol"], "PF_BUY_DAILY_0")
+        self.assertEqual(snapshot["directions"]["SELL"]["daily_movers"][0]["symbol"], "PF_SELL_DAILY_0")
         self.assertEqual(snapshot["directions"]["BUY"]["movers"][0]["rank"], 1)
         self.assertEqual(snapshot["directions"]["SELL"]["movers"][0]["rank"], 1)
 
 
 
 class Scanner5CompleteDirectionalBasketTests(unittest.TestCase):
-    def test_each_direction_requires_all_four_complete_top_ten_lists(self):
+    def test_each_direction_requires_all_six_complete_top_ten_lists(self):
         hour = 1_800_000_000_000
         state = {
             "six_hour_universe_cache": {"complete": True, "refresh_bucket_start_ms": hour, "metrics": {}},
             "directional_baskets_bucket_start_ms": hour,
             "directional_baskets": {
                 "BUY": {"movers": [{"symbol": f"PF_BUY_{i}", "direction": "BUY"} for i in range(10)],
-                        "adx_er": [{"symbol": f"PF_BUY_ADX_{i}", "direction": "BUY"} for i in range(10)]},
+                        "adx_er": [{"symbol": f"PF_BUY_ADX_{i}", "direction": "BUY"} for i in range(10)],
+                        "daily_movers": [{"symbol": f"PF_BUY_DAILY_{i}", "direction": "BUY"} for i in range(10)]},
                 "SELL": {"movers": [{"symbol": f"PF_SELL_{i}", "direction": "SELL"} for i in range(10)],
-                         "adx_er": [{"symbol": f"PF_SELL_ADX_{i}", "direction": "SELL"} for i in range(10)]},
+                         "adx_er": [{"symbol": f"PF_SELL_ADX_{i}", "direction": "SELL"} for i in range(10)],
+                         "daily_movers": [{"symbol": f"PF_SELL_DAILY_{i}", "direction": "SELL"} for i in range(10)]},
             },
         }
         active_symbols = [
             row["symbol"]
             for side in state["directional_baskets"].values()
-            for source in ("movers", "adx_er")
+            for source in ("movers", "adx_er", "daily_movers")
             for row in side[source]
         ]
         with patch.object(scanner, "get_instruments", return_value=active_symbols):
@@ -220,6 +226,8 @@ class Scanner5CompleteDirectionalBasketTests(unittest.TestCase):
         self.assertEqual(len(ranked["BUY"]["adx_er"]), 10)
         self.assertEqual(len(ranked["SELL"]["movers"]), 10)
         self.assertEqual(len(ranked["SELL"]["adx_er"]), 10)
+        self.assertEqual(len(ranked["BUY"]["daily_movers"]), 10)
+        self.assertEqual(len(ranked["SELL"]["daily_movers"]), 10)
         self.assertEqual(state["last_baskets"]["direction"], "BOTH")
 
 
