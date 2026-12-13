@@ -756,9 +756,18 @@ def ensure_shared_directional_baskets(engine_module, state, tickers, now_ms=None
         for source in source_names
         if len(rows[direction][source]) < basket_size
     ]
+    state["six_hour_universe_cache"] = cache
+    if state["directional_baskets_incomplete"]:
+        # Do not evaluate BTC windows or start either engine until all six
+        # directional source lists have been filled from valid candidates.
+        # Failed individual symbols have already been omitted during ranking;
+        # the next eligible ranked symbols occupy their slots.
+        raise RuntimeError(
+            "Directional baskets still incomplete: "
+            + ", ".join(state["directional_baskets_incomplete"])
+        )
 
-    # Publish both directions together, even when one source has fewer than ten
-    # valid members. The motors scan the available union and isolate coin errors.
+    # Publish both complete directions together before either engine starts.
     state["last_baskets"] = {
         "direction": "BOTH",
         "snapshot_at_ms": int(time.time() * 1000),
