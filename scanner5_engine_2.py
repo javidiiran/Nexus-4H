@@ -484,7 +484,13 @@ def _btc_gate(state=None, timeframe="1h", lifecycle_key=None, require_1h_alignme
 
     def start_message(direction):
         circle = "🟢" if direction == "BUY" else "🔴"
-        return f"BTC STARTED | MOTOR {MOTOR_ID}\n{circle} BITCOIN — {direction}"
+        bold_direction = "𝗕𝗨𝗬" if direction == "BUY" else "𝗦𝗘𝗟𝗟"
+        motor_number = "𝟭" if MOTOR_ID == 1 else "𝟮"
+        return (
+            f"{circle}{circle} 𝗕𝗜𝗧𝗖𝗢𝗜𝗡 — {bold_direction} {circle}{circle}\n"
+            f"🟦🟦 𝗦𝗧𝗔𝗥𝗧 𝗢𝗙 𝗪𝗜𝗡𝗗𝗢𝗪 | 𝗠𝗢𝗧𝗢𝗥 {motor_number} 🟦🟦\n"
+            f"BTC STARTED | MOTOR {MOTOR_ID}"
+        )
 
     def end_message(direction):
         circle = "🟢" if direction == "BUY" else "🔴"
