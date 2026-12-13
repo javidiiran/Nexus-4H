@@ -55,6 +55,32 @@ class Scanner5CryptoUniverseTests(unittest.TestCase):
             )
 
 
+    def test_instrument_universe_matches_crypto_base_from_symbol_when_underlying_alias_differs(self):
+        instruments = {
+            "instruments": [
+                {"symbol": "PF_XBTUSD", "type": "flexible_futures",
+                 "underlying": "new_xbt_usd_alias", "tradeable": True},
+                {"symbol": "FF_SOLUSD_270326", "type": "flexible_futures",
+                 "underlying": "", "tradeable": True},
+                {"symbol": "PF_AAPLXUSD", "type": "flexible_futures",
+                 "underlying": "rr_aaplXusd", "tradeable": True},
+                {"symbol": "PF_EURUSD", "type": "flexible_futures",
+                 "underlying": "rr_eurusd", "tradeable": True},
+            ]
+        }
+        assets = {
+            "XXBT": {"aclass": "currency", "altname": "XBT"},
+            "SOL": {"aclass": "currency", "altname": "SOL"},
+            "AAPLX": {"aclass": "tokenized_asset", "altname": "AAPLx"},
+            "ZEUR": {"aclass": "currency", "altname": "EUR"},
+        }
+        with patch.object(scanner, "api", side_effect=[instruments, {"result": assets}]):
+            self.assertEqual(
+                scanner.get_instruments(),
+                ["FF_SOLUSD_270326", "PF_XBTUSD"],
+            )
+
+
     def test_instrument_universe_accepts_current_perpetual_contract_types(self):
         instruments = {
             "instruments": [
