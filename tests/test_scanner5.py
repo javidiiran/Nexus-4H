@@ -10,6 +10,7 @@ from unittest.mock import patch
 import scanner
 import scanner5_engine as engine
 import scanner5_engine_1 as engine1
+engine = engine1  # Test the active Motor 1 implementation; Motor 2 tests select engine2 explicitly.
 import scanner5_engine_2 as engine2
 import scanner5_continuous as continuous
 import scanner5_display as display
@@ -374,7 +375,7 @@ class Scanner5EngineTests(unittest.TestCase):
     def setUp(self):
         self.candles = sample_candles()
 
-    def patch_market(self):
+    def patch_market(self, module=engine):
         stack = [
             patch.object(scanner, "fetch_candles", return_value=self.candles),
             patch.object(scanner, "last_closed_cross", return_value={
@@ -382,7 +383,7 @@ class Scanner5EngineTests(unittest.TestCase):
                 "time": int(time.time() * 1000) - 2 * 60 * 60 * 1000,
                 "index": len(self.candles) - 1,
             }),
-            patch.object(engine, "_btc_smc_confirmation", return_value={"bias": 1, "box_low": 99.0, "box_high": 100.0}),
+            patch.object(module, "_btc_smc_confirmation", return_value={"bias": 1, "box_low": 99.0, "box_high": 100.0}),
             patch.object(scanner, "send_text", return_value=True),
             patch.object(scanner, "get_instruments", return_value=[
                 "PF_XBTUSD", "PF_XAUTUSD", "PF_TEST",
@@ -390,15 +391,17 @@ class Scanner5EngineTests(unittest.TestCase):
             patch.object(scanner, "get_tickers", return_value={
                 "PF_TEST": {"last":"110", "lastTime":"2026-12-12T16:00:00.000Z"}
             }),
-            patch.object(engine, "_refresh_six_hour_universe", return_value={
+            patch.object(module, "_refresh_six_hour_universe", return_value={
                 "complete": True, "bucket_start_ms": 1, "failed": [],
                 "metrics": {"PF_TEST": {
                     "six_hour_change": 10.0, "adx": 32.0, "plus_di": 28.0,
                     "minus_di": 12.0, "er": 0.5, "score": 16.0, "direction": "BUY"
                 }}
             }),
-            patch.object(engine, "_regular_macd_direction", return_value="BUY"),
-            patch.object(engine, "_impulse_signal_line",
+            patch.object(module, "_regular_macd_direction", return_value="BUY"),
+            patch.object(module, "_macd_signal_line_12_26_9",
+                         return_value=[None] * 296 + [4.0, 2.0, 3.0, 5.0]),
+            patch.object(module, "_impulse_signal_line",
                          return_value=[None] * 296 + [4.0, 2.0, 3.0, 5.0]),
         ]
         for item in stack:
@@ -586,12 +589,12 @@ class Scanner5EngineTests(unittest.TestCase):
             calls.append((symbol, timeframe))
             return self.candles
         aligned = {"bias": 1, "box_low": 99.0, "box_high": 100.0}
-        with patch.object(engine.time, "time", return_value=now_ms / 1000), \
+        with patch.object(engine2.time, "time", return_value=now_ms / 1000), \
              patch.object(scanner, "fetch_candles", side_effect=fetch), \
              patch.object(scanner, "last_closed_cross", return_value=cross), \
              patch.object(engine, "_btc_smc_confirmation", return_value=aligned), \
              patch.object(scanner, "send_text", return_value=True):
-            gate, report = engine._btc_gate(state, timeframe="30m",
+            gate, report = engine2._btc_gate(state, timeframe="30m",
                                             lifecycle_key="btc_scan_lifecycle_30m")
         self.assertTrue(report["active"])
         self.assertTrue(gate)
@@ -601,18 +604,18 @@ class Scanner5EngineTests(unittest.TestCase):
         self.assertNotIn("btc_scan_lifecycle", state)
         self.assertEqual(
             gate["scan_ends_ms"],
-            cross["time"] + 30 * 60 * 1000 + engine.BTC_WINDOW_MS,
+            cross["time"] + 30 * 60 * 1000 + engine2.BTC_WINDOW_MS,
         )
 
     def test_engine_two_emitted_signal_keeps_distinct_engine_version(self):
-        self.patch_market()
+        self.patch_market(engine2)
         tickers = {"PF_TEST": {"last": "110", "change24h": 10.0}}
-        state, signals, basket, funnel, gate = engine.run_engine_cycle(
-            {}, tickers, engine_id=2
+        state, signals, basket, funnel, gate = engine2.run_engine_cycle(
+            {}, tickers, 
         )
         self.assertTrue(gate["active"])
         self.assertEqual(len(signals), 1)
-        self.assertEqual(signals[0]["engine_version"], engine.ENGINE_VERSION + "-btc30m")
+        self.assertEqual(signals[0]["engine_version"], engine2.ENGINE_VERSION)
         self.assertEqual(funnel["report_version"], "scanner5-four-stage-v1-engine-2")
 
     def test_btc_cross_confirmation_expires_after_five_hours_without_start(self):
