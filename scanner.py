@@ -533,18 +533,54 @@ def ensure_shared_directional_baskets(engine_module, state, tickers, now_ms=None
     # The exchange instrument list is the authoritative live universe. Recheck
     # every published member on EVERY cycle, not only at the hourly refresh.
     active_symbols = {str(symbol).upper() for symbol in engine_module.sc.get_instruments()}
+    def finite_number(value):
+        try:
+            number = float(value)
+            return number if math.isfinite(number) else None
+        except (TypeError, ValueError, OverflowError):
+            return None
+
+    def valid_basket_row(row, source_name, direction):
+        if not isinstance(row, dict):
+            return False
+        symbol = str(row.get("symbol", "")).upper()
+        if not symbol or symbol not in active_symbols or row.get("direction") != direction:
+            return False
+        if source_name == "movers":
+            change = finite_number(row.get("six_hour_change"))
+        elif source_name == "adx_er":
+            values = [
+                finite_number(row.get(key))
+                for key in ("adx", "plus_di", "minus_di", "er", "adx_er_score")
+            ]
+            if any(value is None for value in values):
+                return False
+            adx, plus_di, minus_di, er, score = values
+            return (
+                adx >= 0 and score >= 0
+                and ((direction == "BUY" and er > 0 and plus_di > minus_di)
+                     or (direction == "SELL" and er < 0 and minus_di > plus_di))
+            )
+        else:
+            change = finite_number(row.get("daily_change"))
+        return change is not None and (
+            (direction == "BUY" and change > 0)
+            or (direction == "SELL" and change < 0)
+        )
+
     def side_has_members(side):
         if not isinstance(side, dict):
             return False
         for rows_name in ("movers", "adx_er", "daily_movers"):
-            rows = side.get(rows_name, [])
-            symbols = [
-                str(row.get("symbol", "")).upper()
-                for row in rows if isinstance(row, dict) and row.get("symbol")
-            ]
-            if len(symbols) < basket_size or len(set(symbols)) != len(symbols):
+            rows = side.get(rows_name)
+            if not isinstance(rows, list):
                 return False
-            if any(symbol not in active_symbols for symbol in symbols):
+            symbols = []
+            for row in rows:
+                if not valid_basket_row(row, rows_name, row.get("direction") if isinstance(row, dict) else ""):
+                    return False
+                symbols.append(str(row["symbol"]).upper())
+            if len(symbols) != len(set(symbols)):
                 return False
         return True
 
@@ -633,32 +669,16 @@ def ensure_shared_directional_baskets(engine_module, state, tickers, now_ms=None
             }
             for direction in ("BUY", "SELL")
         }
-        # A published snapshot always has all four complete top-ten lists.
-        # If hourly ranking cannot refill a side, keep its last complete copy.
-        # On first startup, do not start either motor with a partial basket.
+        # Keep each source independent: an incomplete member is excluded from
+        # that source, but must never withhold either engine's entire market scan.
         incomplete = []
         for direction in ("BUY", "SELL"):
-            for source in ("movers", "adx_er"):
+            for source in ("movers", "adx_er", "daily_movers"):
                 if len(rows[direction][source]) < basket_size:
-                    old_side = previous.get(direction, {})
-                    old_rows = old_side.get(source, []) if isinstance(old_side, dict) else []
-                    if len(old_rows) >= basket_size:
-                        rows[direction][source] = copy.deepcopy(old_rows)
-                    else:
-                        incomplete.append(f"{direction}:{source}={len(rows[direction][source])}/{basket_size}")
-        if incomplete:
-            # Retry failed/unavailable members in the next cycle, not an endless
-            # tight loop in this one. Existing metrics remain cached.
-            failed = list(cache.get("failed", []))
-            pending = list(cache.get("pending", []))
-            cache["pending"] = list(dict.fromkeys(pending + failed))
-            cache["failed"] = []
-            cache["complete"] = False
-            state["six_hour_universe_cache"] = cache
-            raise RuntimeError(
-                "Complete four-list basket unavailable; market scan withheld: "
-                + ", ".join(incomplete)
-            )
+                    incomplete.append(
+                        f"{direction}:{source}={len(rows[direction][source])}/{basket_size}"
+                    )
+        state["directional_baskets_incomplete"] = incomplete
         state["directional_baskets"] = rows
         state["directional_baskets_bucket_start_ms"] = hour_bucket
         state["directional_baskets_snapshot_at_ms"] = int(time.time() * 1000)
@@ -686,41 +706,72 @@ def ensure_shared_directional_baskets(engine_module, state, tickers, now_ms=None
                 ],
             }
 
-    # Publish both directional baskets together. This snapshot is independent
-    # of either BTC gate and is the source for the dedicated Telegram basket button.
-    published_rows = state.get("directional_baskets", {})
+    # Validate all three source lists identically before either engine receives
+    # them. Bad/incomplete symbols are dropped individually; partial baskets are
+    # still usable and do not stop the remaining symbols or the other motor.
+    source_names = ("movers", "adx_er", "daily_movers")
+    for direction in ("BUY", "SELL"):
+        side = ranked.get(direction, {})
+        for source_name in source_names:
+            valid = []
+            seen = set()
+            for item in side.get(source_name, []):
+                if not isinstance(item, (tuple, list)) or len(item) < 3:
+                    continue
+                symbol, metric, values = item[0], item[1], item[2]
+                symbol = str(symbol).upper()
+                if symbol in seen or symbol not in active_symbols or not isinstance(values, dict):
+                    continue
+                row = engine_module._basket_rows(
+                    [(symbol, metric, values)], 
+                    {"movers": "6H_MOVERS", "adx_er": "6H_ADX_ER",
+                     "daily_movers": "24H_MOVERS"}[source_name],
+                    direction,
+                )[0]
+                if not valid_basket_row(row, source_name, direction):
+                    continue
+                seen.add(symbol)
+                valid.append((symbol, metric, values))
+            side[source_name] = valid[:basket_size]
+        ranked[direction] = side
+
+    rows = {
+        direction: {
+            "movers": engine_module._basket_rows(
+                ranked[direction]["movers"], "6H_MOVERS", direction
+            ),
+            "adx_er": engine_module._basket_rows(
+                ranked[direction]["adx_er"], "6H_ADX_ER", direction
+            ),
+            "daily_movers": engine_module._basket_rows(
+                ranked[direction]["daily_movers"], "24H_MOVERS", direction
+            ),
+        }
+        for direction in ("BUY", "SELL")
+    }
+    state["directional_baskets"] = rows
+    state["directional_baskets_incomplete"] = [
+        f"{direction}:{source}={len(rows[direction][source])}/{basket_size}"
+        for direction in ("BUY", "SELL")
+        for source in source_names
+        if len(rows[direction][source]) < basket_size
+    ]
+
+    # Publish both directions together, even when one source has fewer than ten
+    # valid members. The motors scan the available union and isolate coin errors.
     state["last_baskets"] = {
         "direction": "BOTH",
         "snapshot_at_ms": int(time.time() * 1000),
         "refresh_bucket_start_ms": hour_bucket,
         "directions": {
             direction: {
-                "movers": copy.deepcopy(published_rows.get(direction, {}).get("movers", [])),
-                "adx_er": copy.deepcopy(published_rows.get(direction, {}).get("adx_er", [])),
-                "daily_movers": copy.deepcopy(published_rows.get(direction, {}).get("daily_movers", [])),
+                "movers": copy.deepcopy(rows[direction]["movers"]),
+                "adx_er": copy.deepcopy(rows[direction]["adx_er"]),
+                "daily_movers": copy.deepcopy(rows[direction]["daily_movers"]),
             }
             for direction in ("BUY", "SELL")
         },
     }
-
-    # Final hard gate immediately before handing the snapshot to either engine.
-    # All four lists must contain exactly the required number of distinct,
-    # currently listed instruments; otherwise neither motor may scan.
-    for direction in ("BUY", "SELL"):
-        side = ranked.get(direction, {})
-        for source_name in ("movers", "adx_er"):
-            members = side.get(source_name, [])
-            symbols = [
-                str(item[0]).upper() for item in members
-                if isinstance(item, (tuple, list)) and item
-            ]
-            if (len(symbols) < basket_size
-                    or len(set(symbols)) != len(symbols)
-                    or any(symbol not in active_symbols for symbol in symbols)):
-                raise RuntimeError(
-                    f"Complete {direction}:{source_name} basket unavailable "
-                    f"({len(symbols)}/{basket_size}); both market scans withheld"
-                )
     return cache, ranked
 
 def run_engine_cycles_concurrently(engine_runners, engine_states, tickers, shared_basket):
