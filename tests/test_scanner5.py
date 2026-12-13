@@ -1881,7 +1881,7 @@ class MotorLabelAndReportHeadingTests(unittest.TestCase):
                 'def _btc_gate(state=None, timeframe="BTC_TIMEFRAME", lifecycle_key=None, ALIGNMENT_OPTION):'
             )
             if engine_id == 2:
-                source = source.replace(", require_1h_alignment=True)", ")")
+                source = source.replace(", require_1h_alignment=True, no_window_scan=", ", no_window_scan=")
             alignment_marker = "# Motor 1 only:" if engine_id == 1 else "# Motor 2 only:"
             alignment_start = source.find(alignment_marker)
             if alignment_start >= 0:
