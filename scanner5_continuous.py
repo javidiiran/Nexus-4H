@@ -188,9 +188,9 @@ class TelegramControl:
                 else:
                     lines.extend(["━━ آخرین باکس فعال و تأییدشده SMC در BTC 15m ━━",
                                   "در داده‌های بسته‌شده، باکس فعال تأییدشده‌ای پیدا نشد."])
-                caption = "\\n".join(lines)
+                caption = "\n".join(lines)
                 if len(caption) > 1000:
-                    caption = caption[:990] + "…"
+                caption = "\n".join(lines)
                 with open(chart_path, "rb") as photo:
                     self.api("sendPhoto", {"chat_id":self.chat, "caption":caption}, files={"photo":photo})
         except Exception as exc:
