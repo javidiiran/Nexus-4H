@@ -350,6 +350,26 @@ def _latest_slope_direction(values):
     return 1 if delta > 0 else -1 if delta < 0 else 0
 
 
+def _last_two_nonzero_slopes(values):
+    """Return the last two non-flat slopes from the closed signal-line values."""
+    clean = [_num(value) for value in values]
+    clean = [value for value in clean if value is not None]
+    slopes = []
+    for left, right in zip(clean, clean[1:]):
+        delta = right - left
+        if delta > 0:
+            slopes.append(1)
+        elif delta < 0:
+            slopes.append(-1)
+    return slopes[-2:]
+
+
+def _pivot_pattern(values, direction):
+    """Confirm a completed valley-to-rise (BUY) or peak-to-fall (SELL)."""
+    required = [-1, 1] if direction == "BUY" else [1, -1]
+    return direction in ("BUY", "SELL") and _last_two_nonzero_slopes(values) == required
+
+
 def _impulse_signal_line(candles):
     _, signal = sc.impulse(candles)
     return signal
