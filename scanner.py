@@ -1643,7 +1643,7 @@ def _window_report_lines(state, engine_id, engine_report, now_ms=None):
         except Exception:
             return "نامشخص"
 
-    if no_window.get("start_ms"):
+    if no_window.get("status") == "active" and int(no_window.get("end_ms", 0) or 0) > now_ms:
         start_ms = int(no_window.get("start_ms") or 0)
         end_ms = int(no_window.get("end_ms") or 0)
         status = str(no_window.get("status", "نامشخص"))
