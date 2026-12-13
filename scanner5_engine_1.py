@@ -369,8 +369,8 @@ def _stage_record(result, name, passed, **details):
 
 
 def _btc_smc_confirmation(candles_15m, direction, cross_confirmed_ms=None):
-    """Accept an aligned box already closed at the cross, or require a later box breakout."""
-    if len(candles_15m) < 2:
+    """Require the latest same-colour BTC 15m SMC box and live price beyond its directional edge."""
+    if len(candles_15m) < 2 or direction not in ("BUY", "SELL"):
         return None
     from scanner5_display import (
         _smc_build_order_blocks, _smc_price_bounds,
@@ -391,35 +391,26 @@ def _btc_smc_confirmation(candles_15m, direction, cross_confirmed_ms=None):
     expected_bias = 1 if direction == "BUY" else -1
     if int(ob.bias) != expected_bias:
         return None
-    previous, latest = candles_15m[-2], candles_15m[-1]
-    created_time = int(candles_15m[ob.created_index].time)
-    box_confirmed_ms = created_time + 15 * 60 * 1000
     box_low, box_high = _smc_price_bounds(ob)
-
-    # A same-colour box is not sufficient by itself: price must have
-    # crossed its boundary in the signal direction on a closed 15m candle.
-    # A box formed after the cross must close, and a closed 15m candle
-    # from its creation candle onward must break its boundary in signal direction.
-    breakout = None
-    for index in range(max(1, int(ob.created_index)), len(candles_15m)):
-        previous, current = candles_15m[index-1], candles_15m[index]
-        if direction == "BUY":
-            crossed = previous.close <= box_high and current.close > box_high
-        else:
-            crossed = previous.close >= box_low and current.close < box_low
-        if crossed:
-            breakout = current
-            break
-    if breakout is None:
+    try:
+        ticker = sc.get_tickers("PF_XBTUSD").get("PF_XBTUSD", {})
+        live_price = sc.last_trade_price(ticker)
+    except Exception:
         return None
+    if live_price is None:
+        return None
+    # Strictly outside the box: BUY above its upper edge; SELL below its lower edge.
+    broken = live_price > float(box_high) if direction == "BUY" else live_price < float(box_low)
+    if not broken:
+        return None
+    created_time = int(candles_15m[ob.created_index].time)
     return {
         "bias": int(ob.bias), "kind": kind,
         "created_time": created_time,
-        "box_confirmed_ms": box_confirmed_ms,
+        "box_confirmed_ms": created_time + 15 * 60 * 1000,
         "box_low": float(box_low), "box_high": float(box_high),
-        "breakout_candle_time": int(breakout.time),
-        "breakout_close": float(breakout.close),
-        "confirmation_type": "new_box_breakout",
+        "live_price": float(live_price),
+        "confirmation_type": "live_price_breakout",
     }
 
 
@@ -611,23 +602,8 @@ def _btc_gate(state=None, timeframe="1h", lifecycle_key=None, require_1h_alignme
             state[lifecycle_key] = lifecycle
             return inactive("waiting for BTC 4h Technical Rating alignment",
                             cross_direction=direction, technical_rating=rating)
-        if now_ms < cross_confirmed_ms:
-            state[lifecycle_key] = lifecycle
-            return inactive("waiting for closed BTC 1h cross candle", direction=direction)
-        try:
-            btc_15m = sc.fetch_candles("PF_XBTUSD","15m")
-            btc_box = _btc_smc_confirmation(btc_15m,direction)
-        except Exception as exc:
-            state[lifecycle_key] = lifecycle
-            return inactive("waiting for BTC 15m SMC breakout",direction=direction,error=str(exc))
-        if btc_box is None:
-            state[lifecycle_key] = lifecycle
-            return inactive("waiting for price breakout of the latest same-colour BTC 15m SMC box",
-                            direction=direction)
-        lifecycle["btc_smc"] = btc_box
     else:
-        # Motor 2 starts on its two BTC conditions only: closed 30m cross
-        # and alignment with the latest closed 1h Impulse MACD direction.
+        # Motor 2: closed 30m cross must align with the latest closed 1h Impulse direction.
         if require_1h_alignment:
             try:
                 btc_1h = sc.fetch_candles("PF_XBTUSD","1h")
@@ -644,10 +620,23 @@ def _btc_gate(state=None, timeframe="1h", lifecycle_key=None, require_1h_alignme
                 state[lifecycle_key] = lifecycle
                 return inactive("waiting for BTC 1h Impulse MACD alignment",
                                 cross_direction=direction,hourly_impulse_direction=hourly_direction or "NEUTRAL")
-        if now_ms < cross_confirmed_ms:
-            state[lifecycle_key] = lifecycle
-            return inactive("waiting for closed BTC 30m cross candle",direction=direction)
-        lifecycle["btc_smc"] = None
+
+    # The same mandatory initial SMC condition applies to BOTH motors.
+    if now_ms < cross_confirmed_ms:
+        state[lifecycle_key] = lifecycle
+        return inactive(f"waiting for closed BTC {timeframe} cross candle", direction=direction)
+    try:
+        btc_15m = sc.fetch_candles("PF_XBTUSD", "15m")
+        btc_box = _btc_smc_confirmation(btc_15m, direction)
+    except Exception as exc:
+        state[lifecycle_key] = lifecycle
+        return inactive("waiting for BTC 15m same-colour box and live-price breakout",
+                        direction=direction, error=str(exc))
+    if btc_box is None:
+        state[lifecycle_key] = lifecycle
+        return inactive("waiting for latest same-colour BTC 15m SMC box and live price beyond its directional edge",
+                        direction=direction)
+    lifecycle["btc_smc"] = btc_box
 
     lifecycle["status"] = "start_pending"
     state[lifecycle_key] = lifecycle
