@@ -365,6 +365,20 @@ class Scanner5CompleteDirectionalBasketTests(unittest.TestCase):
 
 
 
+class Scanner5ImpulseCrossTests(unittest.TestCase):
+    def test_neutral_impulse_bar_cannot_confirm_signal_cross(self):
+        candles = [scanner.Candle(1, 1, 1, 1, 1), scanner.Candle(2, 1, 1, 1, 1)]
+        with patch.object(scanner, "impulse", return_value=([-1.0, 0.0], [-0.5, -0.1])):
+            self.assertIsNone(scanner.last_closed_cross(candles))
+
+    def test_active_impulse_buy_and_sell_crosses_are_confirmed(self):
+        candles = [scanner.Candle(1, 1, 1, 1, 1), scanner.Candle(2, 1, 1, 1, 1)]
+        with patch.object(scanner, "impulse", return_value=([0.5, 2.0], [1.0, 1.5])):
+            self.assertEqual(scanner.last_closed_cross(candles)["direction"], "BUY")
+        with patch.object(scanner, "impulse", return_value=([-0.5, -2.0], [-1.0, -1.5])):
+            self.assertEqual(scanner.last_closed_cross(candles)["direction"], "SELL")
+
+
 class Scanner5ImpulsePivotHelperTests(unittest.TestCase):
     def test_one_minute_impulse_signal_line_pivot_direction_in_both_motors(self):
         for motor in (engine1, engine2):
