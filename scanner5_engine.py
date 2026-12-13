@@ -986,37 +986,39 @@ def remove_from_basket(state, symbol, basket_source=None, direction=None):
         if isinstance(cache, dict) and cache.get("complete"):
             excluded = set(state.get("excluded_symbols", []))
             metrics = cache.get("metrics", {})
-            movers, adx_er = _select_allowed_baskets(
-                direction, metrics, excluded, exclusions
-            )
-            replacement_rows = _basket_rows(
-                movers if basket_source == "6H_MOVERS" else adx_er,
-                basket_source, direction
-            )
             directional = state.get("directional_baskets", {})
             if not isinstance(directional, dict):
                 directional = {}
-            side = directional.get(direction, {})
-            if not isinstance(side, dict):
-                side = {}
-            side["movers" if basket_source == "6H_MOVERS" else "adx_er"] = replacement_rows
-            directional[direction] = side
+            # Rebuild both directions from the same complete cache so the
+            # shared snapshot remains usable regardless of the next BTC cross.
+            for side_direction in ("BUY", "SELL"):
+                side_movers, side_adx = _select_allowed_baskets(
+                    side_direction, metrics, excluded, exclusions
+                )
+                directional[side_direction] = {
+                    "movers": _basket_rows(side_movers, "6H_MOVERS", side_direction),
+                    "adx_er": _basket_rows(side_adx, "6H_ADX_ER", side_direction),
+                }
             state["directional_baskets"] = directional
 
             snapshot = state.get("last_baskets", {})
             if not isinstance(snapshot, dict):
                 snapshot = {}
-            directions = snapshot.get("directions", {})
-            if not isinstance(directions, dict):
-                directions = {}
-            snapshot_side = directions.get(direction, {})
-            if not isinstance(snapshot_side, dict):
-                snapshot_side = {}
-            snapshot_side["movers" if basket_source == "6H_MOVERS" else "adx_er"] = replacement_rows
-            directions[direction] = snapshot_side
-            snapshot["directions"] = directions
-            snapshot["direction"] = "BOTH"
-            snapshot["snapshot_at_ms"] = int(time.time() * 1000)
+            directions = {
+                side_direction: {
+                    "movers": list(directional[side_direction]["movers"]),
+                    "adx_er": list(directional[side_direction]["adx_er"]),
+                }
+                for side_direction in ("BUY", "SELL")
+            }
+            snapshot.update({
+                "directions": directions,
+                "direction": "BOTH",
+                "snapshot_at_ms": int(time.time() * 1000),
+                # Legacy aliases remain aligned with the direction of this removal.
+                "movers": list(directions[direction]["movers"]),
+                "adx_er": list(directions[direction]["adx_er"]),
+            })
             state["last_baskets"] = snapshot
         else:
             # Backward compatibility for legacy one-direction snapshots used by
