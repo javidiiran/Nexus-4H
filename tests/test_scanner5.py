@@ -291,6 +291,45 @@ class Scanner5EngineTests(unittest.TestCase):
             self.assertIn("BITCOIN", send.call_args.args[0])
             self.assertIn("𝗘𝗡𝗗𝗘𝗗", send.call_args.args[0])
 
+    def test_opposite_cross_ends_old_window_then_evaluates_new_window_in_both_motors(self):
+        now_ms = int(time.time() * 1000)
+        candles = sample_candles()
+        opposite = {
+            "direction": "SELL", "time": now_ms - 60 * 60 * 1000,
+            "index": len(candles) - 1,
+        }
+        for module, timeframe, lifecycle_key in (
+            (engine1, "1h", "btc_scan_lifecycle"),
+            (engine2, "30m", "btc_scan_lifecycle_30m"),
+        ):
+            state = {lifecycle_key: {
+                "status": "active", "direction": "BUY",
+                "cross_time_ms": now_ms - 2 * 60 * 60 * 1000,
+                "cross_confirmed_ms": now_ms - 90 * 60 * 1000,
+                "start_ms": now_ms - 30 * 60 * 1000,
+                "end_ms": now_ms + 2 * 60 * 60 * 1000,
+                "btc_smc": {"bias": 1},
+            }}
+            with patch.object(module.time, "time", return_value=now_ms / 1000), \\
+                 patch.object(scanner, "fetch_candles", return_value=candles), \\
+                 patch.object(scanner, "last_closed_cross", side_effect=[opposite, opposite]), \\
+                 patch.object(scanner, "calculate_technical_rating", return_value="SELL"), \\
+                 patch.object(scanner, "impulse", return_value=([0.0], [1.0])), \\
+                 patch.object(module, "_btc_smc_confirmation",
+                              return_value={"bias": -1, "confirmation_type": "live_price_breakout"}), \\
+                 patch.object(scanner, "send_text", return_value=True) as send:
+                gate, report = module._btc_gate(
+                    state, timeframe=timeframe, lifecycle_key=lifecycle_key,
+                    require_1h_alignment=(module is engine2),
+                )
+            self.assertTrue(gate)
+            self.assertTrue(report["active"])
+            self.assertEqual(gate["direction"], "SELL")
+            self.assertEqual(state[lifecycle_key]["status"], "active")
+            self.assertEqual(send.call_count, 2)
+            self.assertIn("BTC ENDED", send.call_args_list[0].args[0])
+            self.assertIn("BTC STARTED", send.call_args_list[1].args[0])
+
     def test_both_motors_require_full_smc_breakout_continuously_while_window_is_active(self):
         now_ms = int(time.time() * 1000)
         aligned_breakout = {
