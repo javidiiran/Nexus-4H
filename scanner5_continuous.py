@@ -198,7 +198,7 @@ class TelegramControl:
             LOG.exception("Window report/chart failed")
             self.api("sendMessage", {"chat_id":self.chat,
                 "text":"گزارش پنجره‌ها ساخته شد، اما دریافت/ارسال نمودار BTC یا محاسبه SMC ناموفق بود: " + str(exc)[:700]})
-\n    def clear_history(self):
+    def clear_history(self):
         from scanner import update_state_document
         now_ms=int(time.time()*1000)
         count_box={"count":0}
@@ -277,7 +277,9 @@ class TelegramControl:
             self.manual_requests.put(requested_engine)
             self.manual.set()
             self.api("sendMessage",{"chat_id":self.chat,"text":f"گزارش دستی موتور {requested_engine} در صف قرار گرفت."})
-        elif action=="s5_windows":\n            self.send_window_report()\n        elif action in ("s5_baskets","s5_movers","s5_adxer"):
+        elif action=="s5_windows":
+            self.send_window_report()
+        elif action in ("s5_baskets","s5_movers","s5_adxer"):
             from scanner import read_state_document
             document=read_state_document()
             state=document.get(KEY,{}) if isinstance(document,dict) else {}
