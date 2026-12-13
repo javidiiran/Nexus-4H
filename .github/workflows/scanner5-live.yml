@@ -22,9 +22,9 @@ on:
   schedule:
     - cron: "0 */6 * * *"
 concurrency:
-  # Unique per run: let the newest run reach cleanup and retire older sessions.
-  group: scanner5-orchestrator-${{ github.run_id }}
-  cancel-in-progress: false
+  # One active Scanner 5 workflow; each new run supersedes the previous run.
+  group: scanner5-orchestrator
+  cancel-in-progress: true
 
 permissions:
   contents: write
@@ -34,34 +34,6 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
-      - name: Clean inactive runs without interrupting live scans
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          set -uo pipefail
-          runs=$(gh api --paginate "repos/${GITHUB_REPOSITORY}/actions/workflows/scanner5-live.yml/runs?per_page=100" --jq '.workflow_runs[] | [.id, .status] | @tsv') || {
-            echo "Warning: unable to list previous runs; continuing without cleanup."
-            exit 0
-          }
-          while read -r run_id run_status; do
-            [[ -z "$run_id" || "$run_id" == "$GITHUB_RUN_ID" ]] && continue
-            case "$run_status" in
-              queued|waiting|pending|requested|in_progress)
-                if [[ "$run_id" -lt "$GITHUB_RUN_ID" ]]; then
-                  echo "Cancelling older Scanner 5 run $run_id (status: $run_status)."
-                  gh api --method POST "repos/${GITHUB_REPOSITORY}/actions/runs/$run_id/cancel" || echo "Warning: unable to cancel older run $run_id"
-                else
-                  echo "Preserving newer run $run_id."
-                fi
-                ;;
-              completed)
-                echo "Preserving completed run $run_id for diagnostics and history."
-                ;;
-              *)
-                echo "Preserving run $run_id with status $run_status"
-                ;;
-            esac
-          done <<< "$runs"
       - uses: actions/checkout@v7
         with:
           persist-credentials: true
@@ -187,34 +159,6 @@ jobs:
       group: scanner5-live
       cancel-in-progress: false
     steps:
-      - name: Clean inactive runs before live scan
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          set -uo pipefail
-          runs=$(gh api --paginate "repos/${GITHUB_REPOSITORY}/actions/workflows/scanner5-live.yml/runs?per_page=100" --jq '.workflow_runs[] | [.id, .status] | @tsv') || {
-            echo "Warning: unable to list previous runs; continuing without cleanup."
-            exit 0
-          }
-          while read -r run_id run_status; do
-            [[ -z "$run_id" || "$run_id" == "$GITHUB_RUN_ID" ]] && continue
-            case "$run_status" in
-              queued|waiting|pending|requested|in_progress)
-                if [[ "$run_id" -lt "$GITHUB_RUN_ID" ]]; then
-                  echo "Cancelling older Scanner 5 run $run_id (status: $run_status)."
-                  gh api --method POST "repos/${GITHUB_REPOSITORY}/actions/runs/$run_id/cancel" || echo "Warning: unable to cancel older run $run_id"
-                else
-                  echo "Preserving newer run $run_id."
-                fi
-                ;;
-              completed)
-                echo "Preserving completed run $run_id for diagnostics and history."
-                ;;
-              *)
-                echo "Preserving run $run_id with status $run_status"
-                ;;
-            esac
-          done <<< "$runs"
       - uses: actions/checkout@v7
         with:
           ref: main
