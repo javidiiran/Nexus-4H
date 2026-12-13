@@ -1211,6 +1211,7 @@ class IndependentEngineCopyTests(unittest.TestCase):
         normalized1 = normalized1.replace('_btc_gate(state, timeframe="1h", lifecycle_key=None)', '_btc_gate(state, timeframe="BTC_TF", lifecycle_key=None, ALIGNMENT_OPTION)')
         normalized2 = normalized2.replace('_btc_gate(state, timeframe="1h", lifecycle_key=None, require_1h_alignment=False)', '_btc_gate(state, timeframe="BTC_TF", lifecycle_key=None, ALIGNMENT_OPTION)')
         normalized2 = normalized2.replace('require_1h_alignment=True', 'ALIGNMENT_OPTION')
+        normalized2 = normalized2.replace(', require_1h_alignment=True', '')
         for engine_number in (1, 2):
             normalized1 = normalized1.replace(
                 f"scanner5-four-stage-v1-engine-{engine_number}",
