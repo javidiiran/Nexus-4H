@@ -752,28 +752,30 @@ class Scanner5ArchiveTests(unittest.TestCase):
     def test_daily_package_merges_concurrent_reports_and_chart_paths(self):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
-            day_dir = root / "reports" / "2026" / "12" / "12"
+            now_ms = int(time.time() * 1000)
+            today = time.strftime("%Y-%m-%d", time.gmtime(now_ms / 1000 + 3.5 * 3600))
+            year, month, day = today.split("-")
+            day_dir = root / "reports" / year / month / day
             cycle_dir = day_dir / "new-cycle"
             charts_dir = cycle_dir / "charts"
             charts_dir.mkdir(parents=True)
             (charts_dir / "PF_TEST.png").write_bytes(b"chart")
             package_path = day_dir / "daily-package.json"
             package_path.write_text(
-                '{"date_tehran":"2026-12-12","signal_count":1,'
+                '{"date_tehran":"' + today + '","signal_count":1,'
                 '"signals":[{"symbol":"PF_OLD","direction":"BUY","signal_time_ms":1}],'
                 '"reports":[{"cycle_id":"old-cycle","report_type":"manual",'
-                '"created_at_tehran":"2026-12-12T10:00:00+03:30","charts":[]}] }',
+                '"created_at_tehran":"' + today + 'T10:00:00+03:30","charts":[]}] }',
                 encoding="utf-8",
             )
             old_lock = scanner.STATE_LOCK_PATH
             scanner.STATE_LOCK_PATH = root / "state.json.lock"
             try:
-                now_ms = int(time.time() * 1000)
                 scanner.update_daily_package(
                     cycle_dir,
                     "new-cycle",
                     "automatic",
-                    {"created_at_tehran":"2026-12-12T12:00:00+03:30"},
+                    {"created_at_tehran":today + "T12:00:00+03:30"},
                     {"daily_signal_history":[
                         {"symbol":"PF_NEW","direction":"SELL","signal_time_ms":now_ms,"signal_price":12.5}
                     ]},
