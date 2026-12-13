@@ -49,11 +49,12 @@ class Scanner5CryptoUniverseTests(unittest.TestCase):
                   "TRX": {"aclass": "currency", "altname": "TRX"},
                   "GOOGLX": {"aclass": "tokenized_asset", "altname": "GOOGLX"},
                   "ZEUR": {"aclass": "currency", "altname": "EUR"}}
-        with patch.object(scanner, "api", side_effect=[instruments, {"result": assets}]):
+        with patch.object(scanner, "api", return_value=instruments) as futures_api:
             self.assertEqual(
                 scanner.get_instruments(),
                 ["FF_SOLUSD_270326", "PF_BTCUSD", "PF_TRXUSD", "PF_XBTUSD"],
             )
+            futures_api.assert_called_once_with(scanner.INSTRUMENTS)
 
 
     def test_instrument_universe_matches_crypto_base_from_symbol_when_underlying_alias_differs(self):
@@ -80,6 +81,7 @@ class Scanner5CryptoUniverseTests(unittest.TestCase):
                 scanner.get_instruments(),
                 ["FF_SOLUSD_270326", "PF_XBTUSD"],
             )
+            futures_api.assert_called_once_with(scanner.INSTRUMENTS)
 
 
     def test_instrument_universe_accepts_current_perpetual_contract_types(self):
@@ -99,6 +101,7 @@ class Scanner5CryptoUniverseTests(unittest.TestCase):
         }
         with patch.object(scanner, "api", side_effect=[instruments, {"result": assets}]):
             self.assertEqual(scanner.get_instruments(), ["PF_ETHUSD", "PF_XBTUSD"])
+            futures_api.assert_called_once_with(scanner.INSTRUMENTS)
 
 
 class Scanner5BTCWindowChartTests(unittest.TestCase):
