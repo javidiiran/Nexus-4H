@@ -1506,66 +1506,21 @@ def build_message(signals,state,tickers,manual=False,basket=None,engine_id=1):
         # scan's sequential filter funnel and per-stage rejections.
         lines.extend(["","━━ LAST CYCLE FILTER RESULTS ━━"])
         fr=engine_report or state.get("last_filter_report")
-        if basket_counts:
-            lines.append(
-                f"ورودی واقعی فیلتر اول در این چرخه: "
-                f"{fr.get('eligible_filter_input',0) if isinstance(fr,dict) else 0} | "
-                f"قبلاً سیگنال‌شده در همین ورود: "
-                f"{fr.get('already_signaled_in_basket',0) if isinstance(fr,dict) else 0} | "
-                f"خطاهای داده: {fr.get('data_errors',0) if isinstance(fr,dict) else 0} | "
-                f"سیگنال‌های همان چرخه: "
-                f"{fr.get('confirmed_signals',0) if isinstance(fr,dict) else 0}"
-            )
-            if isinstance(fr, dict) and not (fr.get("gate") or {}).get("active"):
-                lines.append("عدم ورود ارز به فیلترها در این چرخه ناشی از غیرفعال‌بودن دروازه BTC است؛ سبدهای BUY و SELL بالا همچنان آماده‌اند.")
-        else:
-            lines.append(
-                f"سبد رشد/افت ۶ساعته: {fr.get('mover_basket_size',0) if isinstance(fr,dict) else 0} | "
-                f"سبد ADX+ER شش‌ساعته: {fr.get('adx_er_basket_size',0) if isinstance(fr,dict) else 0} | "
-                f"اجتماع سبدهای مجاز: {fr.get('basket_size',0) if isinstance(fr,dict) else 0} | "
-                f"قبلاً سیگنال‌شده در همین ورود: {fr.get('already_signaled_in_basket',0) if isinstance(fr,dict) else 0} | "
-                f"ورودی فیلتر اول: {fr.get('eligible_filter_input',0) if isinstance(fr,dict) else 0} | "
-                f"خطاهای داده: {fr.get('data_errors',0) if isinstance(fr,dict) else 0} | "
-                f"سیگنال‌های همان چرخه: {fr.get('confirmed_signals',0) if isinstance(fr,dict) else 0}"
-            )
         if isinstance(fr,dict) and str(fr.get("report_version","")).startswith("scanner5-four-stage-v1"):
-            gate=fr.get("gate",{})
-            lines.append("دروازه BTC: "+("فعال" if gate.get("active") else str(gate.get("reason","نامشخص"))))
-            if fr.get("market_data_refreshing"):
-                lines.append(
-                    f"داده‌های شش‌ساعته در حال تکمیل است؛ باقی‌مانده: {fr.get('six_hour_pending',0)} ارز؛ "
-                    f"ناموفق پس از تلاش مجدد: {fr.get('six_hour_failed',0)}."
-                )
             funnel=fr.get("funnel")
             labels=(
-                ("macd_1h","۱) MACD یک‌ساعته خود ارز"),
-                ("sqzmom_15m","۲) دو شیب غیرصفر آخر SQZMOM پانزده‌دقیقه‌ای"),
-                ("impulse_signal_slope_5m","۳) تقاطع و شیب خط سیگنال Impulse MACD پنج‌دقیقه‌ای خود ارز"),
-                ("impulse_pivot_1m","۴) دو شیب غیرصفر آخر خط سیگنال Impulse MACD یک‌دقیقه‌ای"),
+                ("macd_1h","MACD یک‌ساعته"),
+                ("sqzmom_15m","SQZMOM پانزده‌دقیقه‌ای"),
+                ("impulse_signal_slope_5m","Impulse MACD پنج‌دقیقه‌ای"),
+                ("impulse_pivot_1m","Impulse MACD یک‌دقیقه‌ای"),
             )
             if isinstance(funnel,dict):
-                lines.append("فیلتر | ورودی | ردشده | خروجی")
-                previous_output=None
-                continuity_ok=True
                 for key,label in labels:
                     row=funnel.get(key,{})
                     entered=int(row.get("entered",0) or 0)
                     rejected=int(row.get("rejected",0) or 0)
                     passed=int(row.get("passed",0) or 0)
-                    lines.append(f"{label} | {entered} | {rejected} | {passed}")
-                    if entered != rejected + passed:
-                        continuity_ok=False
-                    if previous_output is not None and entered != previous_output:
-                        continuity_ok=False
-                    if previous_output is not None:
-                        lines.append(f"  ورودی این فیلتر = خروجی فیلتر قبل: {entered} = {previous_output}")
-                    previous_output=passed
-                final_pass=int(fr.get("final_pass",0) or 0)
-                confirmed=int(fr.get("confirmed_signals",0) or 0)
-                if previous_output != final_pass or final_pass != confirmed:
-                    continuity_ok=False
-                lines.append(f"خروجی فیلتر چهارم = سیگنال تأییدشده: {final_pass} = {confirmed}")
-                lines.append("کنترل پیوستگی زنجیره: "+("سالم" if continuity_ok and fr.get("chain_valid") else "ناسازگار"))
+                    lines.append(f"{label} | ⚫ {entered} | 🔴 {rejected} | 🟢 {passed}")
             else:
                 lines.append("جزئیات زنجیره فیلترها در state این چرخه موجود نیست.")
         else:
