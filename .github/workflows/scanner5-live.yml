@@ -22,7 +22,8 @@ on:
   schedule:
     - cron: "0 */6 * * *"
 concurrency:
-  group: scanner5-orchestrator
+  # Unique per run: let the newest run reach cleanup and retire older sessions.
+  group: scanner5-orchestrator-${{ github.run_id }}
   cancel-in-progress: false
 
 permissions:
@@ -45,15 +46,13 @@ jobs:
           while read -r run_id run_status; do
             [[ -z "$run_id" || "$run_id" == "$GITHUB_RUN_ID" ]] && continue
             case "$run_status" in
-              queued|waiting|pending|requested)
-                if [[ "$run_id" -gt "$GITHUB_RUN_ID" ]]; then
-                  echo "Preserving newer pending run $run_id; it may contain newer main-branch fixes."
+              queued|waiting|pending|requested|in_progress)
+                if [[ "$run_id" -lt "$GITHUB_RUN_ID" ]]; then
+                  echo "Cancelling older Scanner 5 run $run_id (status: $run_status)."
+                  gh api --method POST "repos/${GITHUB_REPOSITORY}/actions/runs/$run_id/cancel" || echo "Warning: unable to cancel older run $run_id"
                 else
-                  gh api --method POST "repos/${GITHUB_REPOSITORY}/actions/runs/$run_id/cancel" || echo "Warning: unable to cancel previous run $run_id"
+                  echo "Preserving newer run $run_id."
                 fi
-                ;;
-              in_progress)
-                echo "Preserving active Scanner 5 run $run_id; concurrency prevents overlapping sessions."
                 ;;
               completed)
                 echo "Preserving completed run $run_id for diagnostics and history."
@@ -200,15 +199,13 @@ jobs:
           while read -r run_id run_status; do
             [[ -z "$run_id" || "$run_id" == "$GITHUB_RUN_ID" ]] && continue
             case "$run_status" in
-              queued|waiting|pending|requested)
-                if [[ "$run_id" -gt "$GITHUB_RUN_ID" ]]; then
-                  echo "Preserving newer pending run $run_id; it may contain newer main-branch fixes."
+              queued|waiting|pending|requested|in_progress)
+                if [[ "$run_id" -lt "$GITHUB_RUN_ID" ]]; then
+                  echo "Cancelling older Scanner 5 run $run_id (status: $run_status)."
+                  gh api --method POST "repos/${GITHUB_REPOSITORY}/actions/runs/$run_id/cancel" || echo "Warning: unable to cancel older run $run_id"
                 else
-                  gh api --method POST "repos/${GITHUB_REPOSITORY}/actions/runs/$run_id/cancel" || echo "Warning: unable to cancel previous run $run_id"
+                  echo "Preserving newer run $run_id."
                 fi
-                ;;
-              in_progress)
-                echo "Preserving active Scanner 5 run $run_id; concurrency prevents overlapping sessions."
                 ;;
               completed)
                 echo "Preserving completed run $run_id for diagnostics and history."
