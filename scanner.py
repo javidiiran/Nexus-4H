@@ -392,7 +392,7 @@ def save_state(candidate):
                 for direction in ("BUY","SELL"):
                     side=directions.get(direction,{})
                     if not isinstance(side,dict): side={}
-                    for basket_name in ("movers","adx_er","daily_movers")
+                    for basket_name in ("movers","adx_er","daily_movers"):
                         side[basket_name]=[
                             item for item in side.get(basket_name,[])
                             if isinstance(item,dict)
@@ -401,7 +401,7 @@ def save_state(candidate):
                     directions[direction]=side
                 last_baskets["directions"]=directions
             else:
-                for basket_name in ("movers","adx_er","daily_movers")
+                for basket_name in ("movers","adx_er","daily_movers"):
                     last_baskets[basket_name]=[
                         item for item in last_baskets.get(basket_name,[])
                         if isinstance(item,dict)
