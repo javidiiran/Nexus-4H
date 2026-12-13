@@ -1015,19 +1015,43 @@ def remove_from_basket(state, symbol, basket_source=None, direction=None):
         exclusions[basket_source] = source_map
         state["basket_exclusions"] = exclusions
 
-        # Rebuild the saved snapshot immediately from the complete cached ranking.
-        # The selector skips the removed member and promotes the next candidate
-        # from this exact direction; other basket sides remain untouched.
-        lifecycle = state.get("btc_scan_lifecycle", {})
-        active_direction = (
-            lifecycle.get("direction") if isinstance(lifecycle, dict) else None
-        ) or state.get("last_baskets", {}).get("direction")
-        if active_direction in ("BUY", "SELL"):
-            refresh_basket_snapshot(
-                state, active_direction,
-                (lifecycle.get("cross_time_ms") if isinstance(lifecycle, dict) else None)
-                or state.get("last_basket_cross_time_ms"),
+        # Replace the removed member immediately in this exact shared side.
+        cache = state.get("six_hour_universe_cache")
+        if isinstance(cache, dict) and cache.get("complete"):
+            excluded = set(state.get("excluded_symbols", []))
+            metrics = cache.get("metrics", {})
+            movers, adx_er = _select_allowed_baskets(
+                direction, metrics, excluded, exclusions
             )
+            replacement_rows = _basket_rows(
+                movers if basket_source == "6H_MOVERS" else adx_er,
+                basket_source, direction
+            )
+            directional = state.get("directional_baskets", {})
+            if not isinstance(directional, dict):
+                directional = {}
+            side = directional.get(direction, {})
+            if not isinstance(side, dict):
+                side = {}
+            side["movers" if basket_source == "6H_MOVERS" else "adx_er"] = replacement_rows
+            directional[direction] = side
+            state["directional_baskets"] = directional
+
+            snapshot = state.get("last_baskets", {})
+            if not isinstance(snapshot, dict):
+                snapshot = {}
+            directions = snapshot.get("directions", {})
+            if not isinstance(directions, dict):
+                directions = {}
+            snapshot_side = directions.get(direction, {})
+            if not isinstance(snapshot_side, dict):
+                snapshot_side = {}
+            snapshot_side["movers" if basket_source == "6H_MOVERS" else "adx_er"] = replacement_rows
+            directions[direction] = snapshot_side
+            snapshot["directions"] = directions
+            snapshot["direction"] = "BOTH"
+            snapshot["snapshot_at_ms"] = int(time.time() * 1000)
+            state["last_baskets"] = snapshot
         return state
 
     # Backward-compatible legacy behavior for callers not specifying a basket side.
