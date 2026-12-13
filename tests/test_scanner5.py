@@ -363,7 +363,7 @@ class Scanner5EngineTests(unittest.TestCase):
                 }}
             }),
             patch.object(engine, "_regular_macd_direction", return_value="BUY"),
-            patch.object(engine, "sqzmom_histogram",
+            patch.object(engine, "_macd_signal_line_12_26_9",
                          return_value=[None] * 296 + [4.0, 2.0, 3.0, 5.0]),
             patch.object(engine, "_impulse_signal_line",
                          return_value=[None] * 296 + [4.0, 2.0, 3.0, 5.0]),
@@ -372,29 +372,14 @@ class Scanner5EngineTests(unittest.TestCase):
             item.start()
             self.addCleanup(item.stop)
 
-    def test_pivot_patterns_are_directional_and_non_monotonic(self):
-        self.assertTrue(engine._pivot_pattern([4, 2, 3, 5], "BUY"))
-        self.assertTrue(engine._pivot_pattern([2, 4, 3, 1], "SELL"))
-        self.assertFalse(engine._pivot_pattern([1, 2, 3, 4], "BUY"))
-        self.assertFalse(engine._pivot_pattern([4, 3, 2, 1], "SELL"))
-        self.assertFalse(engine._pivot_pattern([1, 2, 3], "BUY"))
-
-    def test_seven_candle_sqzmom_alternative_in_both_motors(self):
+    def test_15m_macd_signal_line_slope_matches_signal_direction_in_both_motors(self):
         for motor in (engine1, engine2):
-            # Mode 2: a rising segment appears before the final falling segment.
-            sell = [0, 2, 1, 0, -1, -2, -3]
-            self.assertFalse(motor._pivot_pattern(sell, "SELL"))
-            self.assertTrue(motor._recent_seven_pivot_pattern(sell, "SELL"))
-
-            # Reverse sequence: a falling segment appears before the final rising segment.
-            buy = [0, -2, -1, 0, 1, 2, 3]
-            self.assertFalse(motor._pivot_pattern(buy, "BUY"))
-            self.assertTrue(motor._recent_seven_pivot_pattern(buy, "BUY"))
-
-            # The last connected segment must point in the signal direction.
-            self.assertFalse(motor._recent_seven_pivot_pattern([0, 2, 1, 0, 1, 2, 3], "SELL"))
-            self.assertFalse(motor._recent_seven_pivot_pattern([0, -2, -1, 0, -1, -2, -3], "BUY"))
-            self.assertFalse(motor._recent_seven_pivot_pattern([0, 1, 2, 3, 4, 5], "BUY"))
+            self.assertEqual(motor._latest_slope_direction([1.0, 1.5, 2.0]), 1)
+            self.assertEqual(motor._latest_slope_direction([2.0, 1.5, 1.0]), -1)
+            self.assertEqual(motor._latest_slope_direction([1.0, 1.0]), 0)
+            self.assertEqual(motor._latest_slope_direction([1.0]), 0)
+            self.assertEqual(motor._latest_slope_direction([1.0, 2.0]), 1)
+            self.assertNotEqual(motor._latest_slope_direction([2.0, 1.0]), 1)
 
     def test_btc_smc_requires_latest_aligned_box_and_live_price_outside_directional_edge(self):
         import scanner5_display as display
@@ -881,7 +866,7 @@ class Scanner5EngineTests(unittest.TestCase):
                  patch.object(scanner, "get_tickers", return_value={
                      "PF_TEST": {"last": "110", "lastTime": "2026-12-13T16:00:00.000Z"}
                  }), \
-                 patch.object(motor, "sqzmom_histogram", return_value=[4.0, 2.0, 3.0, 5.0]), \
+                 patch.object(motor, "_macd_signal_line_12_26_9", return_value=[4.0, 2.0, 3.0, 5.0]), \
                  patch.object(motor, "_impulse_signal_line", return_value=[4.0, 2.0, 3.0, 5.0]), \
                  patch.object(motor, "_regular_macd_direction", return_value="SELL") as removed_filter:
                 _, _, _, funnel, _ = motor.run_engine_cycle(
@@ -889,7 +874,7 @@ class Scanner5EngineTests(unittest.TestCase):
                 )
             removed_filter.assert_not_called()
             self.assertNotIn("macd_1h", funnel["funnel"])
-            self.assertEqual(funnel["funnel"]["sqzmom_15m"]["entered"], 1)
+            self.assertEqual(funnel["funnel"]["macd_signal_slope_15m"]["entered"], 1)
             self.assertTrue(funnel["chain_valid"])
 
     def test_remove_persists_exclusion_and_entry_timestamp(self):
@@ -1129,7 +1114,7 @@ class Scanner5CycleDiagnosticsTests(unittest.TestCase):
                     "eligible_filter_input": 2, "data_errors": 1,
                     "data_error_symbols": ["PF_B"], "chain_valid": True,
                     "funnel": {
-                        "sqzmom_15m": {"entered": 2, "passed": 1, "rejected": 1},
+                        "macd_signal_slope_15m": {"entered": 2, "passed": 1, "rejected": 1},
                         "impulse_signal_slope_5m": {"entered": 1, "passed": 1, "rejected": 0},
                     },
                 },
@@ -1147,7 +1132,7 @@ class Scanner5CycleDiagnosticsTests(unittest.TestCase):
         self.assertEqual(report["engines"]["1"]["scanned_count"], 2)
         self.assertEqual(report["engines"]["1"]["source_scanned_counts"]["6H_MOVERS"], 1)
         self.assertEqual(report["engines"]["1"]["source_scanned_counts"]["24H_MOVERS"], 1)
-        self.assertEqual(report["engines"]["1"]["filters"]["sqzmom_15m"]["rejected"], 1)
+        self.assertEqual(report["engines"]["1"]["filters"]["macd_signal_slope_15m"]["rejected"], 1)
         self.assertEqual(report["engines"]["1"]["data_error_symbols"], ["PF_B"])
         self.assertEqual(report["engines"]["2"]["status"], "error")
         self.assertEqual(report["engines"]["2"]["error"], "isolated engine exception")
@@ -1258,7 +1243,7 @@ class Scanner5ReportTests(unittest.TestCase):
              patch.object(scanner, "report_indicator_lines", return_value=[]):
             report = scanner.build_message([], state, {}, manual=True)
         self.assertIn("تعداد سیگنال‌های موتور 1: 0", report)
-        self.assertIn("SQZMOM پانزده‌دقیقه‌ای | ⚫ 1 | 🔴 0 | 🟢 1", report)
+        self.assertIn("شیب خط سیگنال MACD پانزده‌دقیقه‌ای | ⚫ 1 | 🔴 0 | 🟢 1", report)
         self.assertIn("Impulse MACD پنج‌دقیقه‌ای | ⚫ 1 | 🔴 0 | 🟢 1", report)
         self.assertIn("Impulse MACD یک‌دقیقه‌ای | ⚫ 1 | 🔴 1 | 🟢 0", report)
         self.assertIn("⚫ 1 | 🔴 0 | 🟢 1", report)
@@ -1658,7 +1643,7 @@ class IndependentEngineCopyTests(unittest.TestCase):
                 patch.object(module, "_regular_macd_direction", return_value="BUY"),
                 patch.object(module.sc, "last_closed_cross",
                              return_value={"direction": "BUY", "time": now_ms}),
-                patch.object(module, "sqzmom_histogram", return_value=[4.0, 2.0, 3.0, 2.0, 5.0]),
+                patch.object(module, "_macd_signal_line_12_26_9", return_value=[4.0, 2.0, 3.0, 2.0, 5.0]),
                 patch.object(module, "_impulse_signal_line",
                              side_effect=[[1.0, 2.0, 3.0, 4.0], [4.0, 2.0, 3.0, 2.0, 5.0]]),
             ]
