@@ -754,27 +754,43 @@ class Scanner5EngineTests(unittest.TestCase):
         self.assertEqual(updated["basket_entries"]["PF_TEST"]["entered_at_ms"], entered)
 
     def test_removed_asset_macd_filter_does_not_block_first_remaining_filter(self):
-        with patch.object(scanner, "fetch_candles", return_value=self.candles), \
-             patch.object(scanner, "last_closed_cross", return_value={
-                 "direction":"BUY","time":int(time.time()*1000)-2*60*60*1000,
-                 "index":len(self.candles)-1
-             }), \
-             patch.object(engine, "_btc_smc_confirmation", return_value={"bias":1,"box_low":99,"box_high":100}), \
-             patch.object(scanner, "send_text", return_value=True), \
-             patch.object(scanner, "get_instruments", return_value=["PF_XBTUSD","PF_XAUTUSD","PF_TEST"]), \
-             patch.object(engine, "_refresh_six_hour_universe", return_value={
-                 "complete":True,"bucket_start_ms":1,"failed":[],
-                 "metrics":{"PF_TEST":{"six_hour_change":10,"adx":30,"plus_di":20,
-                    "minus_di":10,"er":0.5,"score":15,"direction":"BUY"}}
-             }), \
-             patch.object(engine, "_regular_macd_direction", return_value="SELL") as removed_filter:
-            _, _, _, funnel, _ = engine.run_engine_cycle(
-                {}, {"PF_TEST":{"last":"110","change24h":10.0}}
-            )
-        removed_filter.assert_not_called()
-        self.assertNotIn("macd_1h", funnel["funnel"])
-        self.assertEqual(funnel["funnel"]["sqzmom_15m"]["entered"], 1)
-        self.assertTrue(funnel["chain_valid"])
+        for motor in (engine1, engine2):
+            now_ms = int(time.time() * 1000)
+            gate = {
+                "direction": "BUY",
+                "cross": {"time": now_ms - 2 * 60 * 60 * 1000},
+                "cross_confirmed_ms": now_ms - 60 * 60 * 1000,
+                "btc_smc": {"bias": 1},
+                "scan_ends_ms": now_ms + 60 * 60 * 1000,
+            }
+            cache = {
+                "complete": True, "bucket_start_ms": 1, "failed": [],
+                "metrics": {"PF_TEST": {
+                    "six_hour_change": 10.0, "adx": 30.0, "plus_di": 20.0,
+                    "minus_di": 10.0, "er": 0.5, "score": 15.0,
+                    "direction": "BUY",
+                }},
+            }
+            with patch.object(motor, "_btc_gate", return_value=(gate, {"active": True})), \
+                 patch.object(motor, "_refresh_six_hour_universe", return_value=cache), \
+                 patch.object(scanner, "fetch_candles", return_value=self.candles), \
+                 patch.object(scanner, "last_closed_cross", return_value={
+                     "direction": "BUY", "time": now_ms - 60 * 60 * 1000,
+                     "index": len(self.candles) - 1,
+                 }), \
+                 patch.object(scanner, "get_tickers", return_value={
+                     "PF_TEST": {"last": "110", "lastTime": "2026-12-13T16:00:00.000Z"}
+                 }), \
+                 patch.object(motor, "sqzmom_histogram", return_value=[4.0, 2.0, 3.0, 5.0]), \
+                 patch.object(motor, "_impulse_signal_line", return_value=[4.0, 2.0, 3.0, 5.0]), \
+                 patch.object(motor, "_regular_macd_direction", return_value="SELL") as removed_filter:
+                _, _, _, funnel, _ = motor.run_engine_cycle(
+                    {}, {"PF_TEST": {"last": "110", "change24h": 10.0}}
+                )
+            removed_filter.assert_not_called()
+            self.assertNotIn("macd_1h", funnel["funnel"])
+            self.assertEqual(funnel["funnel"]["sqzmom_15m"]["entered"], 1)
+            self.assertTrue(funnel["chain_valid"])
 
     def test_remove_persists_exclusion_and_entry_timestamp(self):
         state = {
