@@ -104,7 +104,8 @@ class TelegramControl:
              {"text":"■ STOP BOTH MOTORS","callback_data":"s5_stop"}],
             [{"text":"📋 MANUAL REPORT — MOTOR 1","callback_data":"s5_manual:1"},
              {"text":"📋 MANUAL REPORT — MOTOR 2","callback_data":"s5_manual:2"}],
-            [{"text":"🪟 گزارش پنجره‌ها + نمودار BTC و آخرین باکس SMC","callback_data":"s5_windows"}],\n            [{"text":"📚 SHOW BOTH DIRECTIONAL BASKETS","callback_data":"s5_baskets"}],
+            [{"text":"📚 SHOW BOTH DIRECTIONAL BASKETS","callback_data":"s5_baskets"}],
+            [{"text":"🪟 گزارش پنجره‌ها + نمودار BTC و آخرین باکس SMC","callback_data":"s5_windows"}],
             [{"text":"📈 SHOW 6H MOVERS — BUY + SELL","callback_data":"s5_movers"}],
             [{"text":"📊 SHOW 6H ADX+ER — BUY + SELL","callback_data":"s5_adxer"}],
             [{"text":"🗑 CLEAR ALL SIGNAL HISTORY","callback_data":"s5_clear"}]
