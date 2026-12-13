@@ -1372,28 +1372,67 @@ def run(manual_report=False,status_report=False,manual_engine=1,daily_report=Fal
             }
         state["six_hour_universe_cache"] = shared_cache
 
+    # Publish a usable shared basket from the very first scan cycle.
+    # Partial 6h metrics are ranked immediately; 24h ticker movers bootstrap
+    # any still-empty side while the remaining 6h universe is being collected.
     directional_baskets = {}
-    if isinstance(shared_cache, dict) and shared_cache.get("complete"):
-        excluded_for_baskets = set(state.get("excluded_symbols", []))
-        exclusions_for_baskets = state.get("basket_exclusions", {})
-        for basket_direction in ("BUY", "SELL"):
-            movers, adx_er = engine_module_1._select_allowed_baskets(
-                basket_direction, shared_cache.get("metrics", {}),
-                excluded_for_baskets, exclusions_for_baskets,
-            )
-            directional_baskets[basket_direction] = {
-                "movers": movers, "adx_er": adx_er,
-            }
-        state["directional_baskets"] = {
-            direction: {
-                "movers": engine_module_1._basket_rows(rows, "6H_MOVERS", direction),
-                "adx_er": engine_module_1._basket_rows(adx, "6H_ADX_ER", direction),
-            }
-            for direction, (rows, adx) in (
-                (key, (value["movers"], value["adx_er"]))
-                for key, value in directional_baskets.items()
-            )
+    excluded_for_baskets = set(state.get("excluded_symbols", []))
+    exclusions_for_baskets = state.get("basket_exclusions", {})
+    previous_rows = state.get("directional_baskets", {})
+    for basket_direction in ("BUY", "SELL"):
+        metrics_now = shared_cache.get("metrics", {}) if isinstance(shared_cache, dict) else {}
+        movers, adx_er = engine_module_1._select_allowed_baskets(
+            basket_direction, metrics_now, excluded_for_baskets, exclusions_for_baskets,
+        )
+        if not movers and not adx_er:
+            fallback = []
+            for symbol, ticker in (tickers or {}).items():
+                if symbol in excluded_for_baskets or not isinstance(ticker, dict):
+                    continue
+                raw_change = next((ticker.get(k) for k in (
+                    "change24h", "change24hPct", "change24hPercent", "percentChange24h"
+                ) if ticker.get(k) is not None), None)
+                try:
+                    change = float(raw_change)
+                except (TypeError, ValueError):
+                    continue
+                if not math.isfinite(change):
+                    continue
+                if ((basket_direction == "BUY" and change > 0)
+                        or (basket_direction == "SELL" and change < 0)):
+                    fallback.append((str(symbol).upper(), change, {
+                        "six_hour_change": change, "bootstrap_24h": True,
+                    }))
+            fallback.sort(key=lambda item: item[1], reverse=(basket_direction == "BUY"))
+            movers = fallback[:engine_module_1.BASKET_SIZE]
+
+        # A transient empty refresh must never erase the last usable basket.
+        if not movers and not adx_er and isinstance(previous_rows, dict):
+            old_side = previous_rows.get(basket_direction, {})
+            old_movers = old_side.get("movers", []) if isinstance(old_side, dict) else []
+            old_adx = old_side.get("adx_er", []) if isinstance(old_side, dict) else []
+            movers = [
+                (row["symbol"], float(row.get("six_hour_change") or 0.0), row)
+                for row in old_movers if isinstance(row, dict) and row.get("symbol")
+            ]
+            adx_er = [
+                (row["symbol"], float(row.get("adx_er_score") or 0.0), {
+                    **row, "score": row.get("adx_er_score")
+                })
+                for row in old_adx if isinstance(row, dict) and row.get("symbol")
+            ]
+        directional_baskets[basket_direction] = {
+            "movers": movers, "adx_er": adx_er,
         }
+
+    # Keep both directional snapshots available even when neither BTC gate is active.
+    state["directional_baskets"] = {
+        direction: {
+            "movers": engine_module_1._basket_rows(value["movers"], "6H_MOVERS", direction),
+            "adx_er": engine_module_1._basket_rows(value["adx_er"], "6H_ADX_ER", direction),
+        }
+        for direction, value in directional_baskets.items()
+    }
     shared_basket = {
         "six_hour_universe_cache": shared_cache,
         "directional_baskets": directional_baskets,
