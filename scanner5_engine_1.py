@@ -997,7 +997,7 @@ def run_engine_cycle(state, tickers=None, shared_basket=None):
                 next_symbols.append(symbol)
             _stage_record(
                 item, "impulse_signal_slope_5m", passed,
-                **{key: value for key, value in cached_5m.items() if key != "checked"},
+                **{key: value for key, value in cached_5m.items() if key not in ("checked", "passed")},
                 check_mode="cached_single_snapshot",
             )
             continue
@@ -1029,7 +1029,10 @@ def run_engine_cycle(state, tickers=None, shared_basket=None):
         new_entries[symbol]["impulse_signal_slope_5m"] = {
             "checked": True, **check_details
         }
-        _stage_record(item, "impulse_signal_slope_5m", passed, **check_details)
+        _stage_record(
+            item, "impulse_signal_slope_5m", passed,
+            **{key: value for key, value in check_details.items() if key != "passed"},
+        )
         if passed:
             counts["impulse_signal_slope_5m"]["passed"] += 1
             next_symbols.append(symbol)
