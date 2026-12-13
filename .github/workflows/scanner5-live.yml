@@ -15,6 +15,9 @@ on:
       - "requirements.txt"
   schedule:
     - cron: "0 */6 * * *"
+concurrency:
+  group: scanner5-live-single-run
+  cancel-in-progress: true
 permissions:
   contents: write
   actions: write
@@ -35,8 +38,8 @@ jobs:
           while read -r run_id run_status; do
             [[ -z "$run_id" || "$run_id" == "$GITHUB_RUN_ID" ]] && continue
             case "$run_status" in
-              queued|waiting|pending|requested)
-                gh api --method POST "repos/${GITHUB_REPOSITORY}/actions/runs/$run_id/cancel" || echo "Warning: unable to cancel queued run $run_id"
+              queued|waiting|pending|requested|in_progress)
+                gh api --method POST "repos/${GITHUB_REPOSITORY}/actions/runs/$run_id/cancel" || echo "Warning: unable to cancel previous run $run_id"
                 ;;
               completed)
                 gh api --method DELETE "repos/${GITHUB_REPOSITORY}/actions/runs/$run_id" || echo "Warning: unable to delete completed run $run_id"
