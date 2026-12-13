@@ -414,7 +414,7 @@ def save_state(candidate):
 
 def build_shared_directional_baskets(engine_module, shared_cache, tickers,
                                        excluded_symbols=None, basket_exclusions=None,
-                                       previous_rows=None):
+                                       previous_rows=None, allowed_symbols=None):
     """Build both shared directions without waiting for either BTC gate.
 
     Keep the last published basket during an hourly refresh. On first-ever
@@ -424,6 +424,7 @@ def build_shared_directional_baskets(engine_module, shared_cache, tickers,
     excluded = set(excluded_symbols or [])
     exclusions = basket_exclusions if isinstance(basket_exclusions, dict) else {}
     previous = previous_rows if isinstance(previous_rows, dict) else {}
+    allowed = {str(x).upper() for x in allowed_symbols} if allowed_symbols is not None else None
     metrics = shared_cache.get("metrics", {}) if isinstance(shared_cache, dict) else {}
     complete = bool(isinstance(shared_cache, dict) and shared_cache.get("complete"))
     output = {}
@@ -489,7 +490,9 @@ def build_shared_directional_baskets(engine_module, shared_cache, tickers,
         daily_movers = []
         for symbol, ticker in (tickers or {}).items():
             symbol = str(symbol).upper()
-            if symbol in daily_excluded or not isinstance(ticker, dict):
+            if (symbol in daily_excluded or symbol in ("PF_XBTUSD", "PF_XAUTUSD")
+                    or (allowed is not None and symbol not in allowed)
+                    or not isinstance(ticker, dict)):
                 continue
             raw_change = next((ticker.get(key) for key in (
                 "change24h", "change24hPct", "change24hPercent", "percentChange24h"
@@ -614,6 +617,7 @@ def ensure_shared_directional_baskets(engine_module, state, tickers, now_ms=None
             state.get("excluded_symbols", []),
             state.get("basket_exclusions", {}),
             previous,
+            active_symbols,
         )
         rows = {
             direction: {
