@@ -1393,6 +1393,9 @@ class MotorLabelAndReportHeadingTests(unittest.TestCase):
         source1 = Path(engine1.__file__).read_text(encoding="utf-8")
         source2 = Path(engine2.__file__).read_text(encoding="utf-8")
         def normalize(source, engine_id):
+            import re
+            source = re.sub(r"def _btc_smc_confirmation\\(.*?(?=\\ndef _btc_gate)", "def _btc_smc_confirmation(BTC_GATE_HELPER):\\n    pass\\n\\n", source, flags=re.S)
+            source = re.sub(r"def _btc_gate\\(.*?(?=\\ndef run_engine_cycle)", "def _btc_gate(BTC_GATE_IMPLEMENTATION):\\n    pass\\n\\n", source, flags=re.S)
             source = source.replace(f"MOTOR_ID = {engine_id}", "MOTOR_ID = ENGINE_ID")
             source = source.replace(f"engine_id = {engine_id}", "engine_id = ENGINE_ID")
             source = source.replace(
@@ -1446,15 +1449,15 @@ class Scanner5WorkflowContinuityTests(unittest.TestCase):
 
 
 class Scanner5MotorAlignmentAndDailyMaintenanceTests(unittest.TestCase):
-    def test_motor1_requires_btc_4h_impulse_direction_to_match_1h_cross(self):
+        def test_motor1_requires_btc_4h_technical_rating_to_match_recent_1h_cross(self):
         now_ms = int(time.time() * 1000)
-        cross = {"direction": "BUY", "time": now_ms - 2 * 60 * 60 * 1000,
-                 "index": 10}
         candles = sample_candles()
+        cross = {"direction": "BUY", "time": now_ms - 2 * 60 * 60 * 1000,
+                 "index": len(candles) - 1}
 
         with patch.object(scanner, "fetch_candles", return_value=candles) as fetch, \
              patch.object(scanner, "last_closed_cross", return_value=cross), \
-             patch.object(scanner, "impulse", return_value=([0.0], [1.0])), \
+             patch.object(scanner, "calculate_technical_rating", return_value="SELL"), \
              patch.object(engine1, "_btc_smc_confirmation") as smc, \
              patch.object(scanner, "send_text", return_value=True):
             state = {}
@@ -1466,14 +1469,49 @@ class Scanner5MotorAlignmentAndDailyMaintenanceTests(unittest.TestCase):
 
         with patch.object(scanner, "fetch_candles", return_value=candles), \
              patch.object(scanner, "last_closed_cross", return_value=cross), \
-             patch.object(scanner, "impulse", return_value=([1.0], [0.0])), \
-             patch.object(engine1, "_btc_smc_confirmation", return_value={"bias": 1}), \
+             patch.object(scanner, "calculate_technical_rating", return_value="BUY"), \
+             patch.object(engine1, "_btc_smc_confirmation", return_value={"bias": 1, "breakout_close": 101.0}), \
              patch.object(scanner, "send_text", return_value=True):
             gate, report = engine1._btc_gate({}, timeframe="1h")
         self.assertTrue(report["active"])
         self.assertEqual(gate["direction"], "BUY")
 
-    def test_motor2_requires_btc_1h_impulse_direction_to_match_30m_cross(self):
+    def test_motor1_rejects_1h_cross_older_than_five_closed_candles(self):
+        now_ms = int(time.time() * 1000)
+        candles = sample_candles()
+        cross = {"direction": "BUY", "time": now_ms - 7 * 60 * 60 * 1000,
+                 "index": len(candles) - 6}
+        with patch.object(scanner, "fetch_candles", return_value=candles), \
+             patch.object(scanner, "last_closed_cross", return_value=cross):
+            gate, report = engine1._btc_gate({}, timeframe="1h")
+        self.assertIsNone(gate)
+        self.assertIn("five-closed-candle", report["reason"])
+    
+    def test_motor1_smc_requires_price_breakout_of_latest_aligned_15m_box(self):
+        import scanner5_display as display
+        candles = [
+            scanner.Candle(0, 98, 99, 97, 98.5, 1),
+            scanner.Candle(900_000, 99, 100, 98, 99.5, 1),
+            scanner.Candle(1_800_000, 100, 102, 99, 101, 1),
+        ]
+        box = SimpleNamespace(bias=1, created_index=0, bar_high=100, bar_low=98)
+        with patch.object(display, "_smc_build_order_blocks",
+                          side_effect=lambda cs, length, kind, return_latest:
+                          [(kind, box)] if kind == "internal" else []):
+            result = engine1._btc_smc_confirmation(candles, "BUY", 900_000)
+        self.assertEqual(result["confirmation_type"], "new_box_breakout")
+        self.assertEqual(result["breakout_close"], 101.0)
+
+        no_breakout = candles[:2] + [
+            scanner.Candle(1_800_000, 99, 100, 98, 99.5, 1)
+        ]
+        with patch.object(display, "_smc_build_order_blocks",
+                          side_effect=lambda cs, length, kind, return_latest:
+                          [(kind, box)] if kind == "internal" else []):
+            result = engine1._btc_smc_confirmation(no_breakout, "BUY", 900_000)
+        self.assertIsNone(result)
+
+        def test_motor2_requires_btc_1h_impulse_direction_to_match_30m_cross(self):
         now_ms = int(time.time() * 1000)
         cross = {"direction": "SELL", "time": now_ms - 60 * 60 * 1000,
                  "index": 10}
