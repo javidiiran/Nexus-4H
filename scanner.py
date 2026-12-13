@@ -1381,9 +1381,14 @@ def run(manual_report=False,status_report=False,manual_engine=1,daily_report=Fal
     previous_rows = state.get("directional_baskets", {})
     for basket_direction in ("BUY", "SELL"):
         metrics_now = shared_cache.get("metrics", {}) if isinstance(shared_cache, dict) else {}
-        movers, adx_er = engine_module_1._select_allowed_baskets(
-            basket_direction, metrics_now, excluded_for_baskets, exclusions_for_baskets,
-        )
+        # Never replace a complete saved basket with a partial hourly refresh.
+        # Publish new 6h rankings only after the current hourly universe is complete.
+        if isinstance(shared_cache, dict) and shared_cache.get("complete"):
+            movers, adx_er = engine_module_1._select_allowed_baskets(
+                basket_direction, metrics_now, excluded_for_baskets, exclusions_for_baskets,
+            )
+        else:
+            movers, adx_er = [], []
         if not movers and not adx_er:
             fallback = []
             for symbol, ticker in (tickers or {}).items():
