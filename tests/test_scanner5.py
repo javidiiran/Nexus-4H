@@ -12,6 +12,7 @@ import scanner5_engine as engine
 import scanner5_engine_1 as engine1
 import scanner5_engine_2 as engine2
 import scanner5_continuous as continuous
+import scanner5_display as display
 from scanner5_continuous import TelegramControl
 
 
@@ -127,9 +128,16 @@ class Scanner5DirectionalBasketDisplayTests(unittest.TestCase):
                 },
             },
         }
-        cache, ranked = scanner.ensure_shared_directional_baskets(
-            engine1, state, {}, now_ms=hour + 10_000
-        )
+        active_symbols = [
+            row["symbol"]
+            for side in state["directional_baskets"].values()
+            for source in ("movers", "adx_er")
+            for row in side[source]
+        ]
+        with patch.object(scanner, "get_instruments", return_value=active_symbols):
+            cache, ranked = scanner.ensure_shared_directional_baskets(
+                engine1, state, {}, now_ms=hour + 10_000
+            )
         snapshot = state["last_baskets"]
         self.assertEqual(snapshot["direction"], "BOTH")
         self.assertEqual(snapshot["directions"]["BUY"]["movers"][0]["symbol"], "PF_BUY_0")
@@ -814,8 +822,10 @@ class Scanner5HourlyBasketLifecycleTests(unittest.TestCase):
         first = self._complete_cache(hour, "A")
         second = self._complete_cache(hour+3_600_000, "B")
         state = {}
+        active_symbols = list(first["metrics"]) + list(second["metrics"])
         with patch.object(engine1, "_refresh_six_hour_universe",
-                          side_effect=[first, second]) as refresh:
+                          side_effect=[first, second]) as refresh, \
+             patch.object(scanner, "get_instruments", return_value=active_symbols):
             cache, first_ranked = scanner.ensure_shared_directional_baskets(
                 engine1, state, {}, now_ms=hour+1_000
             )
@@ -952,7 +962,7 @@ class Scanner5ReportTests(unittest.TestCase):
         self.assertIn("ورودی فیلتر اول: 1", report)
         self.assertIn("فیلتر | ورودی | ردشده | خروجی", report)
         self.assertIn("۱) هم‌جهتی MACD یک‌ساعته خود ارز", report)
-        self.assertIn("۲) الگوی قله/دره چهار میله آخر SQZMOM", report)
+        self.assertIn("۲) دو شیب غیرصفر آخر هیستوگرام SQZMOM پانزده‌دقیقه‌ای", report)
         self.assertIn("۳) هم‌جهتی شیب خط سیگنال", report)
         self.assertIn("۴) چرخش خط سیگنال", report)
         self.assertIn("کنترل پیوستگی زنجیره: سالم", report)
@@ -1349,6 +1359,8 @@ class IndependentEngineCopyTests(unittest.TestCase):
                 patch.object(module, "_btc_gate", return_value=(gate, {"active": True})),
                 patch.object(module, "_refresh_six_hour_universe", return_value=cache),
                 patch.object(module, "_regular_macd_direction", return_value="BUY"),
+                patch.object(module.sc, "last_closed_cross",
+                             return_value={"direction": "BUY", "time": now_ms}),
                 patch.object(module, "sqzmom_histogram", return_value=[4.0, 2.0, 3.0, 5.0]),
                 patch.object(module, "_impulse_signal_line",
                              side_effect=[[1.0, 2.0, 3.0, 4.0], [4.0, 2.0, 3.0, 5.0]]),
@@ -1455,6 +1467,7 @@ class MotorLabelAndReportHeadingTests(unittest.TestCase):
                  patch.object(module.sc, "last_closed_cross", return_value=cross), \
                  patch.object(module.sc, "impulse", return_value=([1.0], [0.0])), \
                  patch.object(module, "_btc_smc_confirmation", return_value={"bias": 1}), \
+                 patch.object(module.sc, "calculate_technical_rating", return_value="BUY"), \
                  patch.object(module.sc, "send_text",
                               side_effect=lambda message: notifications.append(message) or True):
                 gate, report = module._btc_gate({}, timeframe="1h" if module is engine1 else "30m")
@@ -1564,7 +1577,7 @@ class Scanner5MotorAlignmentAndDailyMaintenanceTests(unittest.TestCase):
              patch.object(scanner, "last_closed_cross", return_value=cross):
             gate, report = engine1._btc_gate({}, timeframe="1h")
         self.assertIsNone(gate)
-        self.assertIn("five-closed-candle", report["reason"])
+        self.assertIn("older than five closed candles", report["reason"])
     
     def test_both_motors_use_live_price_breakout_not_closed_candle_breakout(self):
         import scanner5_display as display
