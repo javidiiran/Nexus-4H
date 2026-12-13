@@ -421,6 +421,115 @@ def build_shared_directional_baskets(engine_module, shared_cache, tickers,
     return output
 
 
+
+def ensure_shared_directional_baskets(engine_module, state, tickers, now_ms=None):
+    """Guarantee both shared directional baskets exist before any market scan.
+
+    A first startup or an empty side drains the ranking cache completely before
+    returning. At a new UTC hour, the next cache and both directional baskets
+    are rebuilt as one atomic pre-scan step. During the hour, a valid snapshot
+    is reused unchanged.
+    """
+    state = state if isinstance(state, dict) else {}
+    now_ms = int(time.time() * 1000) if now_ms is None else int(now_ms)
+    hour_bucket = (now_ms // 3_600_000) * 3_600_000
+    previous = state.get("directional_baskets", {})
+    previous = previous if isinstance(previous, dict) else {}
+
+    def side_has_members(side):
+        if not isinstance(side, dict):
+            return False
+        return bool(side.get("movers") or side.get("adx_er"))
+
+    both_ready = all(side_has_members(previous.get(direction))
+                     for direction in ("BUY", "SELL"))
+    published_hour = int(state.get("directional_baskets_bucket_start_ms", 0) or 0)
+    refresh_required = (not both_ready or published_hour != hour_bucket)
+
+    cache = state.get("six_hour_universe_cache")
+    cache = cache if isinstance(cache, dict) else None
+    cache_hour = int(cache.get("refresh_bucket_start_ms", 0) or 0) if cache else 0
+
+    if refresh_required:
+        if cache_hour != hour_bucket:
+            cache = None
+        # Do not start scanning on a partial first-startup/hourly cache.
+        # Each call processes one bounded batch; keep collecting until complete.
+        while not isinstance(cache, dict) or not cache.get("complete"):
+            builder_state = {"six_hour_universe_cache": cache}
+            cache = engine_module._refresh_six_hour_universe(
+                builder_state, set(state.get("excluded_symbols", []))
+            )
+            if not isinstance(cache, dict):
+                raise RuntimeError("Shared basket cache refresh returned invalid state")
+            state["six_hour_universe_cache"] = cache
+            # A UTC-hour boundary crossed during a long initial build invalidates
+            # the partial cache; restart collection for the newly active hour.
+            latest_hour = (int(time.time() * 1000) // 3_600_000) * 3_600_000
+            if latest_hour != hour_bucket:
+                hour_bucket = latest_hour
+                cache = None
+
+        ranked = build_shared_directional_baskets(
+            engine_module, cache, tickers,
+            state.get("excluded_symbols", []),
+            state.get("basket_exclusions", {}),
+            previous,
+        )
+        rows = {
+            direction: {
+                "movers": engine_module._basket_rows(
+                    ranked[direction]["movers"], "6H_MOVERS", direction
+                ),
+                "adx_er": engine_module._basket_rows(
+                    ranked[direction]["adx_er"], "6H_ADX_ER", direction
+                ),
+            }
+            for direction in ("BUY", "SELL")
+        }
+        # Never publish an empty directional basket. Keep the prior valid side
+        # if a refresh has no eligible replacement; first startup uses the
+        # ticker bootstrap in build_shared_directional_baskets.
+        for direction in ("BUY", "SELL"):
+            if not (rows[direction]["movers"] or rows[direction]["adx_er"]):
+                old_side = previous.get(direction, {})
+                if side_has_members(old_side):
+                    rows[direction] = copy.deepcopy(old_side)
+                else:
+                    raise RuntimeError(
+                        f"Unable to build a non-empty {direction} basket; "
+                        "market scan withheld until basket data is available"
+                    )
+        state["directional_baskets"] = rows
+        state["directional_baskets_bucket_start_ms"] = hour_bucket
+        state["six_hour_universe_cache"] = cache
+    else:
+        ranked = {}
+        for direction in ("BUY", "SELL"):
+            side = previous[direction]
+            ranked[direction] = {
+                "movers": [
+                    (row["symbol"], float(row.get("six_hour_change") or 0.0), row)
+                    for row in side.get("movers", [])
+                    if isinstance(row, dict) and row.get("symbol")
+                ],
+                "adx_er": [
+                    (row["symbol"], float(row.get("adx_er_score") or 0.0),
+                     {**row, "score": row.get("adx_er_score")})
+                    for row in side.get("adx_er", [])
+                    if isinstance(row, dict) and row.get("symbol")
+                ],
+            }
+
+    # Final invariant checked immediately before handing the baskets to engines.
+    for direction in ("BUY", "SELL"):
+        side = ranked.get(direction, {})
+        if not (side.get("movers") or side.get("adx_er")):
+            raise RuntimeError(
+                f"{direction} basket is empty; market scan withheld"
+            )
+    return cache, ranked
+
 def run_engine_cycles_concurrently(engine_runners, engine_states, tickers, shared_basket):
     """Run both standalone engines simultaneously with isolated state and HTTP sessions."""
     results = {}
@@ -1415,42 +1524,18 @@ def run(manual_report=False,status_report=False,manual_engine=1,daily_report=Fal
     from scanner5_engine_1 import run_engine_cycle as run_engine_cycle_1, ENGINE_VERSION as ENGINE_VERSION_1
     from scanner5_engine_2 import run_engine_cycle as run_engine_cycle_2, ENGINE_VERSION as ENGINE_VERSION_2
 
-    # Build the shared basket independently of both BTC gates, once per UTC hour.
-    # Ranking is prepared for BUY and SELL before either signal engine is invoked.
-    shared_cache = state.get("six_hour_universe_cache")
-    now_ms = int(time.time() * 1000)
-    expected_refresh_bucket = (now_ms // 3_600_000) * 3_600_000
-    if (not isinstance(shared_cache, dict)
-            or not shared_cache.get("complete")
-            or int(shared_cache.get("refresh_bucket_start_ms", 0) or 0) != expected_refresh_bucket):
-        basket_builder_state = {"six_hour_universe_cache": shared_cache}
-        try:
-            shared_cache = engine_module_1._refresh_six_hour_universe(
-                basket_builder_state, set(state.get("excluded_symbols", []))
-            )
-        except Exception as exc:
-            LOG.exception("Shared basket snapshot refresh failed")
-            shared_cache = {
-                "complete": False, "bucket_start_ms": 0,
-                "refresh_bucket_start_ms": expected_refresh_bucket,
-                "metrics": {}, "pending": [], "failed": [],
-                "last_batch_errors": 1, "refresh_error": str(exc),
-            }
-        state["six_hour_universe_cache"] = shared_cache
-
-    # Build both directional baskets before invoking either independent signal engine.
-    directional_baskets = build_shared_directional_baskets(
-        engine_module_1, shared_cache, tickers,
-        state.get("excluded_symbols", []), state.get("basket_exclusions", {}),
-        state.get("directional_baskets", {}),
-    )
-    state["directional_baskets"] = {
-        direction: {
-            "movers": engine_module_1._basket_rows(value["movers"], "6H_MOVERS", direction),
-            "adx_er": engine_module_1._basket_rows(value["adx_er"], "6H_ADX_ER", direction),
-        }
-        for direction, value in directional_baskets.items()
-    }
+    # Basket lifecycle is the first market-processing stage. Both directions
+    # must be ready before either signal engine is allowed to scan.
+    try:
+        shared_cache, directional_baskets = ensure_shared_directional_baskets(
+            engine_module_1, state, tickers
+        )
+    except Exception as exc:
+        LOG.exception("Shared directional basket is not ready; withholding market scan")
+        state["basket_readiness_error"] = str(exc)
+        save_state(state)
+        return 1
+    state.pop("basket_readiness_error", None)
     shared_basket = {
         "six_hour_universe_cache": shared_cache,
         "directional_baskets": directional_baskets,
