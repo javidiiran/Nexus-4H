@@ -785,10 +785,14 @@ class Scanner5EngineTests(unittest.TestCase):
         self.assertEqual(len(signals), 1)
         self.assertEqual(signals[0]["signal_price"], 110.0)
         self.assertEqual(signals[0]["signal_price_last_time"], "2026-12-12T16:00:00.000Z")
-        self.assertGreaterEqual(signals[0]["signal_time_ms"], signals[0]["basket_entered_at_ms"])
+        self.assertGreaterEqual(signals[0]["signal_time_ms"], signals[0]["final_filter_entered_at_ms"])
         self.assertLess(
-            signals[0]["signal_time_ms"] - signals[0]["basket_entered_at_ms"],
+            signals[0]["signal_time_ms"] - signals[0]["final_filter_entered_at_ms"],
             engine.FINAL_WINDOW_MS,
+        )
+        self.assertEqual(
+            state["basket_entries"]["PF_TEST"]["final_filter_entered_at_ms"],
+            signals[0]["final_filter_entered_at_ms"],
         )
         self.assertTrue(funnel["chain_valid"])
         for stage in engine.STAGES:
@@ -832,7 +836,7 @@ class Scanner5EngineTests(unittest.TestCase):
         start_ms = int(time.time() * 1000)
         entered = start_ms - (engine.FINAL_WINDOW_MS - 1000)
         state = {"basket_entries":{
-            "PF_TEST":{"entered_at_ms":entered,"direction":"BUY"}
+            "PF_TEST":{"entered_at_ms":entered,"final_filter_entered_at_ms":entered,"direction":"BUY"}
         }}
         clock = [start_ms/1000, start_ms/1000, start_ms/1000, (start_ms+2000)/1000, (start_ms+2000)/1000, (start_ms+2000)/1000]
         with patch.object(engine.time, "time", side_effect=clock):
@@ -847,7 +851,7 @@ class Scanner5EngineTests(unittest.TestCase):
         start_ms = int(time.time() * 1000)
         entered = start_ms - (engine.FINAL_WINDOW_MS - 2000)
         state = {"basket_entries":{
-            "PF_TEST":{"entered_at_ms":entered,"direction":"BUY"}
+            "PF_TEST":{"entered_at_ms":entered,"final_filter_entered_at_ms":entered,"direction":"BUY"}
         }}
         clock = [
             start_ms/1000,
@@ -864,11 +868,16 @@ class Scanner5EngineTests(unittest.TestCase):
         self.assertEqual(signals, [])
         self.assertEqual(funnel["funnel"]["impulse_pivot_1m"]["rejected"], 1)
 
-    def test_final_filter_expires_from_individual_basket_entry(self):
+    def test_final_filter_expires_from_individual_final_filter_basket_entry(self):
         self.patch_market()
         entered = int(time.time() * 1000) - 30 * 60 * 1000
         state = {"basket_entries": {
-            "PF_TEST": {"entered_at_ms": entered, "direction": "BUY"}
+            "PF_TEST": {
+                "entered_at_ms": entered - 60 * 60 * 1000,
+                "final_filter_entered_at_ms": entered,
+                "direction": "BUY",
+                "impulse_signal_slope_5m": {"checked": True, "passed": True},
+            }
         }}
         tickers = {"PF_TEST": {"last": "110", "change24h": 10.0}}
         _, signals, _, funnel, _ = engine.run_engine_cycle(state, tickers)
@@ -877,6 +886,23 @@ class Scanner5EngineTests(unittest.TestCase):
         self.assertEqual(final["entered"], 1)
         self.assertEqual(final["passed"], 0)
         self.assertEqual(final["rejected"], 1)
+
+    def test_final_deadline_starts_at_final_filter_basket_not_initial_basket(self):
+        self.patch_market()
+        now_ms = int(time.time() * 1000)
+        state = {"basket_entries": {
+            "PF_TEST": {
+                "entered_at_ms": now_ms - 60 * 60 * 1000,
+                "final_filter_entered_at_ms": now_ms - 5 * 60 * 1000,
+                "direction": "BUY",
+                "impulse_signal_slope_5m": {"checked": True, "passed": True},
+            }
+        }}
+        _, signals, _, funnel, _ = engine.run_engine_cycle(
+            state, {"PF_TEST": {"last": "110", "change24h": 10.0}}
+        )
+        self.assertEqual(len(signals), 1)
+        self.assertEqual(funnel["funnel"]["impulse_pivot_1m"]["passed"], 1)
 
     def test_missing_shared_ticker_snapshot_does_not_block_candle_ranked_basket(self):
         self.patch_market()
