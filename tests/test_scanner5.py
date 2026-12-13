@@ -97,12 +97,12 @@ class Scanner5DirectionalBasketDisplayTests(unittest.TestCase):
             "directional_baskets_bucket_start_ms": hour,
             "directional_baskets": {
                 "BUY": {
-                    "movers": [{"rank": 1, "symbol": "PF_BUY", "direction": "BUY"}],
-                    "adx_er": [{"rank": 1, "symbol": "PF_BUY_ADX", "direction": "BUY"}],
+                    "movers": [{"rank": i + 1, "symbol": f"PF_BUY_{i}", "direction": "BUY"} for i in range(10)],
+                    "adx_er": [{"rank": i + 1, "symbol": f"PF_BUY_ADX_{i}", "direction": "BUY"} for i in range(10)],
                 },
                 "SELL": {
-                    "movers": [{"rank": 1, "symbol": "PF_SELL", "direction": "SELL"}],
-                    "adx_er": [{"rank": 1, "symbol": "PF_SELL_ADX", "direction": "SELL"}],
+                    "movers": [{"rank": i + 1, "symbol": f"PF_SELL_{i}", "direction": "SELL"} for i in range(10)],
+                    "adx_er": [{"rank": i + 1, "symbol": f"PF_SELL_ADX_{i}", "direction": "SELL"} for i in range(10)],
                 },
             },
         }
@@ -111,17 +111,17 @@ class Scanner5DirectionalBasketDisplayTests(unittest.TestCase):
         )
         snapshot = state["last_baskets"]
         self.assertEqual(snapshot["direction"], "BOTH")
-        self.assertEqual(snapshot["directions"]["BUY"]["movers"][0]["symbol"], "PF_BUY")
-        self.assertEqual(snapshot["directions"]["SELL"]["movers"][0]["symbol"], "PF_SELL")
-        self.assertEqual(snapshot["directions"]["BUY"]["adx_er"][0]["symbol"], "PF_BUY_ADX")
-        self.assertEqual(snapshot["directions"]["SELL"]["adx_er"][0]["symbol"], "PF_SELL_ADX")
+        self.assertEqual(snapshot["directions"]["BUY"]["movers"][0]["symbol"], "PF_BUY_0")
+        self.assertEqual(snapshot["directions"]["SELL"]["movers"][0]["symbol"], "PF_SELL_0")
+        self.assertEqual(snapshot["directions"]["BUY"]["adx_er"][0]["symbol"], "PF_BUY_ADX_0")
+        self.assertEqual(snapshot["directions"]["SELL"]["adx_er"][0]["symbol"], "PF_SELL_ADX_0")
         self.assertEqual(snapshot["directions"]["BUY"]["movers"][0]["rank"], 1)
         self.assertEqual(snapshot["directions"]["SELL"]["movers"][0]["rank"], 1)
 
 
 
 class Scanner5CompleteDirectionalBasketTests(unittest.TestCase):
-    def test_each_direction_is_ready_when_at_least_one_candidate_source_is_populated(self):
+    def test_each_direction_requires_all_four_complete_top_ten_lists(self):
         hour = 1_800_000_000_000
         state = {
             "six_hour_universe_cache": {"complete": True, "refresh_bucket_start_ms": hour, "metrics": {}},
@@ -692,6 +692,60 @@ class Scanner5ScopedBasketReplacementTests(unittest.TestCase):
         self.assertEqual(state["directional_baskets"]["BUY"]["adx_er"][0]["symbol"], "PF_BUY_A")
         self.assertEqual(state["directional_baskets"]["SELL"]["movers"][0]["symbol"], "PF_SELL_A")
         self.assertEqual(state["last_baskets"]["directions"]["BUY"]["movers"][0]["symbol"], "PF_BUY_B")
+
+
+
+class Scanner5HourlyBasketLifecycleTests(unittest.TestCase):
+    @staticmethod
+    def _complete_cache(hour, suffix):
+        metrics = {}
+        for i in range(10):
+            metrics[f"PF_BUY_{suffix}_{i}"] = {
+                "six_hour_change": 20.0-i, "direction": "BUY",
+                "score": 20.0-i, "er": 0.5, "adx": 30.0,
+                "plus_di": 28.0, "minus_di": 12.0,
+            }
+            metrics[f"PF_SELL_{suffix}_{i}"] = {
+                "six_hour_change": -20.0+i, "direction": "SELL",
+                "score": 20.0-i, "er": -0.5, "adx": 30.0,
+                "plus_di": 12.0, "minus_di": 28.0,
+            }
+        return {"complete": True, "refresh_bucket_start_ms": hour,
+                "bucket_start_ms": hour-6*60*60*1000, "metrics": metrics,
+                "pending": [], "failed": []}
+
+    def test_empty_startup_builds_all_four_lists_then_refreshes_at_next_utc_hour(self):
+        hour = 1_800_000_000_000
+        first = self._complete_cache(hour, "A")
+        second = self._complete_cache(hour+3_600_000, "B")
+        state = {}
+        with patch.object(engine1, "_refresh_six_hour_universe",
+                          side_effect=[first, second]) as refresh:
+            cache, first_ranked = scanner.ensure_shared_directional_baskets(
+                engine1, state, {}, now_ms=hour+1_000
+            )
+            self.assertEqual(refresh.call_count, 1)
+            for direction in ("BUY", "SELL"):
+                self.assertEqual(len(first_ranked[direction]["movers"]), 10)
+                self.assertEqual(len(first_ranked[direction]["adx_er"]), 10)
+            first_snapshot = state["directional_baskets_snapshot_at_ms"]
+
+            # Same UTC hour: do not rebuild or touch the published baskets.
+            _, same_hour = scanner.ensure_shared_directional_baskets(
+                engine1, state, {}, now_ms=hour+2_000
+            )
+            self.assertEqual(refresh.call_count, 1)
+            self.assertEqual(same_hour["BUY"]["movers"][0][0], first_ranked["BUY"]["movers"][0][0])
+            self.assertEqual(state["directional_baskets_snapshot_at_ms"], first_snapshot)
+
+            # First cycle after the UTC boundary rebuilds both directions before scan.
+            _, next_hour = scanner.ensure_shared_directional_baskets(
+                engine1, state, {}, now_ms=hour+3_600_000+1_000
+            )
+            self.assertEqual(refresh.call_count, 2)
+            self.assertTrue(next_hour["BUY"]["movers"][0][0].startswith("PF_BUY_B_"))
+            self.assertTrue(next_hour["SELL"]["movers"][0][0].startswith("PF_SELL_B_"))
+            self.assertEqual(state["last_baskets"]["direction"], "BOTH")
 
 
 
