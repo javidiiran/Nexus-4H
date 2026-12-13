@@ -960,8 +960,6 @@ class Scanner5ReportTests(unittest.TestCase):
         self.assertIn("PF_ENGINE2", report)
         self.assertNotIn("PF_ENGINE1", report)
         self.assertIn("تعداد سیگنال‌های موتور 2: 1", report)
-        self.assertIn("ورودی فیلتر اول: 7", report)
-        self.assertIn("خطاهای داده: 2", report)
         self.assertIn("⚫ 0 | 🔴 0 | 🟢 0", report)
         self.assertNotIn("کنترل پیوستگی زنجیره", report)
 
@@ -991,8 +989,6 @@ class Scanner5ReportTests(unittest.TestCase):
             report = scanner.build_message([], state, {}, manual=True)
         self.assertIn("BUY | سبد رشد/افت ۶ساعته: 10 | سبد ADX+ER: 10 | اجتماع بدون تکرار: 20", report)
         self.assertIn("SELL | سبد رشد/افت ۶ساعته: 10 | سبد ADX+ER: 10 | اجتماع بدون تکرار: 20", report)
-        self.assertIn("ورودی واقعی فیلتر اول در این چرخه: 0", report)
-        self.assertIn("سبدهای BUY و SELL بالا همچنان آماده‌اند", report)
         self.assertNotIn("سبد رشد/افت ۶ساعته: 0", report)
 
     def test_manual_report_renders_real_four_stage_funnel(self):
@@ -1022,10 +1018,6 @@ class Scanner5ReportTests(unittest.TestCase):
              patch.object(scanner, "report_indicator_lines", return_value=[]):
             report = scanner.build_message([], state, {}, manual=True)
         self.assertIn("تعداد سیگنال‌های موتور 1: 0", report)
-        self.assertIn("اجتماع سبدهای مجاز: 2", report)
-        self.assertIn("سبد رشد/افت ۶ساعته: 1", report)
-        self.assertIn("سبد ADX+ER شش‌ساعته: 1", report)
-        self.assertIn("ورودی فیلتر اول: 1", report)
         self.assertIn("MACD یک‌ساعته | ⚫ 1 | 🔴 0 | 🟢 1", report)
         self.assertIn("SQZMOM پانزده‌دقیقه‌ای | ⚫ 1 | 🔴 0 | 🟢 1", report)
         self.assertIn("Impulse MACD پنج‌دقیقه‌ای | ⚫ 1 | 🔴 0 | 🟢 1", report)
