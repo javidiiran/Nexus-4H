@@ -251,7 +251,7 @@ class Scanner5EngineTests(unittest.TestCase):
         self.assertEqual(result["confirmation_type"], "live_price_breakout")
         self.assertEqual(result["live_price"], 99.5)
 
-    def test_btc_gate_starts_without_smc_and_ends_own_five_hour_window(self):
+    def test_btc_gate_starts_without_smc_and_ends_own_ten_hour_window(self):
         now_ms = int(time.time() * 1000)
         cross = {
             "direction": "BUY",
@@ -279,6 +279,7 @@ class Scanner5EngineTests(unittest.TestCase):
         self.assertIn("𝗕𝗨𝗬", send.call_args.args[0])
 
         with patch.object(engine1.time, "time", return_value=(now_ms + engine1.BTC_WINDOW_MS) / 1000), \
+             patch.object(scanner, "last_closed_cross", return_value=None), \
              patch.object(scanner, "send_text", return_value=True) as send:
             gate, report = engine1._btc_gate(state)
         self.assertIsNone(gate)
