@@ -17,6 +17,7 @@ BASE="https://futures.kraken.com"; INSTRUMENTS=f"{BASE}/derivatives/api/v3/instr
 STATE_PATH=Path(os.getenv("STATE_PATH","state.json")); STATE_KEY="scanner5_v1"; STATE_LOCK_PATH=STATE_PATH.with_suffix(STATE_PATH.suffix+".lock"); REPORT_TZ=ZoneInfo("Asia/Tehran")
 INTERVALS={"1m":60000,"5m":300000,"15m":900000,"30m":1800000,"1h":3600000,"4h":14400000,"1d":86400000}; CANDLE_LIMIT=500; IMPULSE_LENGTH=34; IMPULSE_SIGNAL_LENGTH=9; RSI_LENGTH=14
 LOG=logging.getLogger("scanner5"); SESSION=requests.Session()
+SCAN_DIAGNOSTICS_DIR=Path(__file__).resolve().parent/"reports"/"cycles"
 SESSION.headers.update({"User-Agent":"Scanner5-Kraken-Futures/1.0","Accept":"application/json"})
 _HTTP_LOCAL = threading.local()
 
@@ -1758,6 +1759,139 @@ def update_daily_package(archive_dir,cycle_id,report_type,metadata,state):
         tmp.write_text(json.dumps(package,ensure_ascii=False,indent=2)+"\n",encoding="utf-8")
         tmp.replace(package_path)
 
+def _build_scan_diagnostics(state, cache, directional_baskets, per_engine, tickers_available, target_size=10):
+    """Build a compact, factual record of basket readiness and both engine scans."""
+    state = state if isinstance(state, dict) else {}
+    cache = cache if isinstance(cache, dict) else {}
+    directional_baskets = directional_baskets if isinstance(directional_baskets, dict) else {}
+    per_engine = per_engine if isinstance(per_engine, dict) else {}
+    source_names = {
+        "movers": "6H_MOVERS",
+        "adx_er": "6H_ADX_ER",
+        "daily_movers": "24H_MOVERS",
+    }
+    basket_sides = {}
+    for direction in ("BUY", "SELL"):
+        side = directional_baskets.get(direction, {})
+        side = side if isinstance(side, dict) else {}
+        basket_sides[direction] = {}
+        for source, label in source_names.items():
+            rows = side.get(source, [])
+            rows = rows if isinstance(rows, list) else []
+            symbols = []
+            for row in rows:
+                if isinstance(row, dict):
+                    symbol = row.get("symbol")
+                elif isinstance(row, (tuple, list)) and row:
+                    symbol = row[0]
+                else:
+                    symbol = None
+                if symbol:
+                    symbols.append(str(symbol).upper())
+            basket_sides[direction][source] = {
+                "source": label, "count": len(symbols),
+                "target": int(target_size), "complete": len(symbols) >= int(target_size),
+                "symbols": symbols,
+            }
+
+    engines = {}
+    for engine_id in ("1", "2"):
+        result = per_engine.get(engine_id, {})
+        result = result if isinstance(result, dict) else {}
+        if "state" not in result:
+            engines[engine_id] = {
+                "status": "error", "error": str(result.get("error", "engine result unavailable")),
+                "gate_active": False, "scanned_count": 0, "scanned_symbols": [],
+                "source_scanned_counts": {label: 0 for label in source_names.values()},
+                "filters": {}, "data_error_symbols": [], "signals": 0,
+            }
+            continue
+        basket = result.get("basket", [])
+        basket = basket if isinstance(basket, list) else []
+        filter_report = result.get("filter_report", {})
+        filter_report = filter_report if isinstance(filter_report, dict) else {}
+        gate_report = result.get("gate_report", {})
+        gate_report = gate_report if isinstance(gate_report, dict) else {}
+        source_counts = {label: 0 for label in source_names.values()}
+        scanned_symbols = []
+        for item in basket:
+            if not isinstance(item, dict):
+                continue
+            symbol = item.get("symbol")
+            if symbol:
+                scanned_symbols.append(str(symbol).upper())
+            for label in item.get("basket_sources", []) or []:
+                if label in source_counts:
+                    source_counts[label] += 1
+        funnel = filter_report.get("funnel", {})
+        funnel = funnel if isinstance(funnel, dict) else {}
+        filters = {}
+        for name, counts in funnel.items():
+            counts = counts if isinstance(counts, dict) else {}
+            filters[name] = {
+                "entered": int(counts.get("entered", 0) or 0),
+                "passed": int(counts.get("passed", 0) or 0),
+                "rejected": int(counts.get("rejected", 0) or 0),
+            }
+        gate_active = bool(gate_report.get("active"))
+        engines[engine_id] = {
+            "status": "scanned" if gate_active and basket else
+                      "gate_inactive" if not gate_active else "no_eligible_symbols",
+            "gate_active": gate_active,
+            "gate_direction": gate_report.get("direction"),
+            "gate_reason": gate_report.get("reason"),
+            "scanned_count": len(scanned_symbols),
+            "scanned_symbols": scanned_symbols,
+            "source_scanned_counts": source_counts,
+            "filter_input_count": int(filter_report.get("eligible_filter_input", 0) or 0),
+            "filters": filters,
+            "data_errors": int(filter_report.get("data_errors", 0) or 0),
+            "data_error_symbols": list(filter_report.get("data_error_symbols", []) or []),
+            "signals": len(result.get("signals", []) or []),
+            "filter_chain_valid": filter_report.get("chain_valid"),
+        }
+
+    all_baskets_complete = all(
+        basket_sides[direction][source]["complete"]
+        for direction in ("BUY", "SELL") for source in source_names
+    )
+    return {
+        "schema_version": 1,
+        "cycle_status": "complete" if all_baskets_complete and all(
+            item.get("status") != "error" for item in engines.values()
+        ) else "partial",
+        "tickers_available": bool(tickers_available),
+        "basket": {
+            "target_per_source_per_direction": int(target_size),
+            "cache_complete": bool(cache.get("complete")),
+            "cache_metrics_count": len(cache.get("metrics", {}) or {}),
+            "pending_count": len(cache.get("pending", []) or []),
+            "failed_count": len(cache.get("failed", []) or []),
+            "refresh_errors": int(cache.get("last_batch_errors", 0) or 0),
+            "incomplete_sources": list(state.get("directional_baskets_incomplete", []) or []),
+            "directions": basket_sides,
+        },
+        "engines": engines,
+    }
+
+
+def _write_scan_diagnostics(payload, now=None):
+    """Persist one JSON diagnostics file per completed or blocked scan cycle."""
+    now = now or datetime.now(REPORT_TZ)
+    cycle_id = now.strftime("%Y%m%dT%H%M%S_%f") + f"-{os.getpid()}"
+    archive_dir = SCAN_DIAGNOSTICS_DIR / now.strftime("%Y/%m/%d") / cycle_id
+    archive_dir.mkdir(parents=True, exist_ok=True)
+    record = dict(payload)
+    record["cycle_id"] = cycle_id
+    record["created_at_tehran"] = now.isoformat()
+    target = archive_dir / "scan-diagnostics.json"
+    temporary = target.with_suffix(".tmp")
+    temporary.write_text(json.dumps(record, ensure_ascii=False, indent=2) + "\\n", encoding="utf-8")
+    temporary.replace(target)
+    LOG.info("Scanner 5 cycle diagnostics archived: %s", target)
+    return target
+
+
 def run(manual_report=False,status_report=False,manual_engine=1,daily_report=False):
     state=load_state()
     try:tickers=get_tickers()
@@ -1867,6 +2001,16 @@ def run(manual_report=False,status_report=False,manual_engine=1,daily_report=Fal
     except Exception as exc:
         LOG.exception("Shared directional basket is not ready; withholding market scan")
         state["basket_readiness_error"] = str(exc)
+        _write_scan_diagnostics({
+            "schema_version": 1, "cycle_status": "basket_build_error",
+            "tickers_available": bool(tickers),
+            "basket": {"cache_complete": False, "error": str(exc),
+                       "incomplete_sources": list(state.get("directional_baskets_incomplete", []) or [])},
+            "engines": {
+                "1": {"status": "not_started", "reason": "shared basket build failed"},
+                "2": {"status": "not_started", "reason": "shared basket build failed"},
+            },
+        })
         save_state(state)
         return 1
     state.pop("basket_readiness_error", None)
@@ -1897,7 +2041,11 @@ def run(manual_report=False,status_report=False,manual_engine=1,daily_report=Fal
         key = str(engine_id)
         output = cycle_outputs.get(key, {})
         if "result" not in output:
-            per_engine[key] = {"error": "cycle_failed", "signals": [], "basket": []}
+            error_value = output.get("error")
+            per_engine[key] = {
+                "error": str(error_value) if error_value is not None else "cycle_failed",
+                "signals": [], "basket": [],
+            }
             continue
         result_state, raw_signals, engine_basket, filter_report, gate_report = output["result"]
         result_state["engine_id"] = engine_id
@@ -2010,6 +2158,12 @@ def run(manual_report=False,status_report=False,manual_engine=1,daily_report=Fal
     state["last_engine_cycle_status"] = {
         key: ("ok" if "state" in value else "error") for key,value in per_engine.items()
     }
+    diagnostics = _build_scan_diagnostics(
+        state, shared_cache, directional_baskets, per_engine,
+        tickers_available=bool(tickers),
+        target_size=getattr(engine_module_1, "BASKET_SIZE", 10),
+    )
+    _write_scan_diagnostics(diagnostics)
     state=save_state(state)
     return total_new_signals
 
