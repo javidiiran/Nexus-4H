@@ -9821,7 +9821,8 @@
               "adx_er_score": 10.156686337286928,
               "basket_source": "6H_ADX_ER"
             }
-          ]
+          ],
+          "daily_movers": []
         },
         "SELL": {
           "movers": [
@@ -10067,7 +10068,8 @@
               "adx_er_score": 16.37171503465852,
               "basket_source": "6H_ADX_ER"
             }
-          ]
+          ],
+          "daily_movers": []
         }
       }
     },
