@@ -427,6 +427,26 @@ def build_shared_directional_baskets(engine_module, shared_cache, tickers,
     allowed = {str(x).upper() for x in allowed_symbols} if allowed_symbols is not None else None
     metrics = shared_cache.get("metrics", {}) if isinstance(shared_cache, dict) else {}
     complete = bool(isinstance(shared_cache, dict) and shared_cache.get("complete"))
+
+    def ticker_change_24h(ticker):
+        if not isinstance(ticker, dict):
+            return None
+        for key in ("change24h", "change24hPct", "change24hPercent", "percentChange24h"):
+            try:
+                value = float(ticker.get(key))
+                if math.isfinite(value):
+                    return value
+            except (TypeError, ValueError, OverflowError):
+                continue
+        try:
+            last = float(ticker.get("last", ticker.get("lastPrice")))
+            opened = float(ticker.get("open24h", ticker.get("open24hPrice")))
+            if math.isfinite(last) and math.isfinite(opened) and last > 0 and opened > 0:
+                return (last / opened - 1.0) * 100.0
+        except (TypeError, ValueError, OverflowError):
+            pass
+        return None
+
     output = {}
     for direction in ("BUY", "SELL"):
         if complete:
@@ -467,14 +487,8 @@ def build_shared_directional_baskets(engine_module, shared_cache, tickers,
                 symbol = str(symbol).upper()
                 if symbol in excluded or not isinstance(ticker, dict):
                     continue
-                raw_change = next((ticker.get(key) for key in (
-                    "change24h", "change24hPct", "change24hPercent", "percentChange24h"
-                ) if ticker.get(key) is not None), None)
-                try:
-                    change = float(raw_change)
-                except (TypeError, ValueError):
-                    continue
-                if not math.isfinite(change):
+                change = ticker_change_24h(ticker)
+                if change is None:
                     continue
                 if ((direction == "BUY" and change > 0)
                         or (direction == "SELL" and change < 0)):
@@ -494,14 +508,8 @@ def build_shared_directional_baskets(engine_module, shared_cache, tickers,
                     or (allowed is not None and symbol not in allowed)
                     or not isinstance(ticker, dict)):
                 continue
-            raw_change = next((ticker.get(key) for key in (
-                "change24h", "change24hPct", "change24hPercent", "percentChange24h"
-            ) if ticker.get(key) is not None), None)
-            try:
-                change = float(raw_change)
-            except (TypeError, ValueError):
-                continue
-            if not math.isfinite(change):
+            change = ticker_change_24h(ticker)
+            if change is None:
                 continue
             if ((direction == "BUY" and change > 0)
                     or (direction == "SELL" and change < 0)):
@@ -531,20 +539,57 @@ def ensure_shared_directional_baskets(engine_module, state, tickers, now_ms=None
 
     basket_size = int(getattr(engine_module, "BASKET_SIZE", 10))
     # The exchange instrument list is the authoritative live universe. Recheck
-    # every published member on EVERY cycle, not only at the hourly refresh.
+    # every published member and every required source metric on EVERY cycle.
     active_symbols = {str(symbol).upper() for symbol in engine_module.sc.get_instruments()}
-    def side_has_members(side):
+
+    def finite_value(value):
+        try:
+            number = float(value)
+            return number if math.isfinite(number) else None
+        except (TypeError, ValueError, OverflowError):
+            return None
+
+    def valid_published_row(row, source_name, direction):
+        if not isinstance(row, dict):
+            return False
+        symbol = str(row.get("symbol", "")).upper()
+        if (not symbol or symbol not in active_symbols
+                or row.get("direction") != direction):
+            return False
+        if source_name == "movers":
+            change = finite_value(row.get("six_hour_change"))
+        elif source_name == "daily_movers":
+            change = finite_value(row.get("daily_change"))
+        else:
+            adx = finite_value(row.get("adx"))
+            plus_di = finite_value(row.get("plus_di"))
+            minus_di = finite_value(row.get("minus_di"))
+            er = finite_value(row.get("er"))
+            score = finite_value(row.get("adx_er_score"))
+            return (
+                None not in (adx, plus_di, minus_di, er, score)
+                and adx >= 0 and score >= 0
+                and ((direction == "BUY" and er > 0 and plus_di > minus_di)
+                     or (direction == "SELL" and er < 0 and minus_di > plus_di))
+            )
+        return change is not None and (
+            (direction == "BUY" and change > 0)
+            or (direction == "SELL" and change < 0)
+        )
+
+    def side_has_members(side, direction):
         if not isinstance(side, dict):
             return False
         for rows_name in ("movers", "adx_er", "daily_movers"):
-            rows = side.get(rows_name, [])
-            symbols = [
-                str(row.get("symbol", "")).upper()
-                for row in rows if isinstance(row, dict) and row.get("symbol")
-            ]
-            if len(symbols) < basket_size or len(set(symbols)) != len(symbols):
+            rows = side.get(rows_name)
+            if not isinstance(rows, list) or len(rows) != basket_size:
                 return False
-            if any(symbol not in active_symbols for symbol in symbols):
+            symbols = []
+            for row in rows:
+                if not valid_published_row(row, rows_name, direction):
+                    return False
+                symbols.append(str(row["symbol"]).upper())
+            if len(symbols) != len(set(symbols)):
                 return False
         return True
 
@@ -554,7 +599,7 @@ def ensure_shared_directional_baskets(engine_module, state, tickers, now_ms=None
 
     def side_is_current(direction):
         side = previous.get(direction, {})
-        if not side_has_members(side):
+        if not side_has_members(side, direction):
             return False
         for source_name, rows_name in (
             ("6H_MOVERS", "movers"), ("6H_ADX_ER", "adx_er"),
@@ -700,22 +745,31 @@ def ensure_shared_directional_baskets(engine_module, state, tickers, now_ms=None
     }
 
     # Final hard gate immediately before handing the snapshot to either engine.
-    # All four lists must contain exactly the required number of distinct,
-    # currently listed instruments; otherwise neither motor may scan.
+    # Invalid individual candidates are never passed into a market cycle.
     for direction in ("BUY", "SELL"):
         side = ranked.get(direction, {})
         for source_name in ("movers", "adx_er", "daily_movers"):
             members = side.get(source_name, [])
-            symbols = [
-                str(item[0]).upper() for item in members
-                if isinstance(item, (tuple, list)) and item
-            ]
-            if (len(symbols) < basket_size
-                    or len(set(symbols)) != len(symbols)
-                    or any(symbol not in active_symbols for symbol in symbols)):
+            valid_symbols = []
+            for item in members:
+                if not isinstance(item, (tuple, list)) or len(item) < 3:
+                    continue
+                symbol, metric, values = item[0], item[1], item[2]
+                if not isinstance(values, dict):
+                    continue
+                candidate = engine_module._basket_rows(
+                    [(str(symbol).upper(), metric, values)],
+                    {"movers": "6H_MOVERS", "adx_er": "6H_ADX_ER",
+                     "daily_movers": "24H_MOVERS"}[source_name],
+                    direction,
+                )
+                if candidate and valid_published_row(candidate[0], source_name, direction):
+                    valid_symbols.append(str(symbol).upper())
+            if (len(valid_symbols) != basket_size
+                    or len(set(valid_symbols)) != len(valid_symbols)):
                 raise RuntimeError(
                     f"Complete {direction}:{source_name} basket unavailable "
-                    f"({len(symbols)}/{basket_size}); both market scans withheld"
+                    f"({len(valid_symbols)}/{basket_size}); both market scans withheld"
                 )
     return cache, ranked
 
