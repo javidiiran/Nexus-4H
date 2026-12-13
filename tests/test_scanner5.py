@@ -1576,7 +1576,7 @@ class Scanner5WorkflowContinuityTests(unittest.TestCase):
         workflow_files = list(workflow_path.glob("*.yml")) + list(workflow_path.glob("*.yaml"))
         self.assertEqual([path.name for path in workflow_files], ["scanner5-live.yml"])
         content = (workflow_path / "scanner5-live.yml").read_text(encoding="utf-8")
-        scan_job = content.split("  scan:", 1)[1]
+        scan_job = content.split("  scan:", 1)[1].split("\n  continue:", 1)[0]
         self.assertIn("group: scanner5-live", scan_job)
         self.assertIn("cancel-in-progress: false", scan_job)
         self.assertIn("ref: main", scan_job)
