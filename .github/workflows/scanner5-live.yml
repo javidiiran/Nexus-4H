@@ -70,7 +70,7 @@ jobs:
         run: |
           python - <<'PY'
           import scanner5_engine as engine
-          assert engine._pivot_pattern([4, 2, 3, 5], "BUY")
+          assert engine._pivot_pattern([4, 2, 3, 2, 5], "BUY")
           assert engine._pivot_pattern([2, 4, 3, 1], "SELL")
           assert not engine._pivot_pattern([1, 2, 3, 4], "BUY")
           assert engine.FINAL_WINDOW_MS == 30 * 60 * 1000
