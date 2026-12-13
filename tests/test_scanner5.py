@@ -35,6 +35,7 @@ class Scanner5CryptoUniverseTests(unittest.TestCase):
         instruments = {
             "instruments": [
                 {"symbol": "PF_XBTUSD", "type": "flexible_futures", "underlying": "rr_xbtusd", "tradeable": True},
+                {"symbol": "PF_BTCUSD", "type": "flexible_futures", "underlying": "rr_btcusd", "tradeable": True},
                 {"symbol": "FF_SOLUSD_270326", "type": "futures_vanilla", "underlying": "rr_solusd", "tradeable": True},
                 {"symbol": "PF_BRENTOILUSD", "type": "flexible_futures", "underlying": "rr_brentoilusd", "tradeable": True},
                 {"symbol": "PF_GOOGLXUSD", "type": "flexible_futures", "underlying": "rr_googlxusd", "tradeable": True},
@@ -50,7 +51,7 @@ class Scanner5CryptoUniverseTests(unittest.TestCase):
         with patch.object(scanner, "api", side_effect=[instruments, {"result": assets}]):
             self.assertEqual(
                 scanner.get_instruments(),
-                ["FF_SOLUSD_270326", "PF_TRXUSD", "PF_XBTUSD"],
+                ["FF_SOLUSD_270326", "PF_BTCUSD", "PF_TRXUSD", "PF_XBTUSD"],
             )
 
 
