@@ -222,7 +222,7 @@ class Scanner5EngineTests(unittest.TestCase):
                           [(kind, buy_box)] if kind == "internal" else []), \
              patch.object(scanner, "get_tickers",
                           return_value={"PF_XBTUSD": {"last": "100.5"}}):
-            result = engine._btc_smc_confirmation(candles, "BUY")
+            result = engine1._btc_smc_confirmation(candles, "BUY")
         self.assertEqual(result["confirmation_type"], "live_price_breakout")
         self.assertEqual(result["live_price"], 100.5)
 
@@ -231,7 +231,7 @@ class Scanner5EngineTests(unittest.TestCase):
                           [(kind, buy_box)] if kind == "internal" else []), \
              patch.object(scanner, "get_tickers",
                           return_value={"PF_XBTUSD": {"last": "100.0"}}):
-            self.assertIsNone(engine._btc_smc_confirmation(candles, "BUY"))
+            self.assertIsNone(engine1._btc_smc_confirmation(candles, "BUY"))
 
         sell_box = SimpleNamespace(bias=-1, created_index=1, bar_high=102, bar_low=100)
         with patch.object(display, "_smc_build_order_blocks",
@@ -239,7 +239,7 @@ class Scanner5EngineTests(unittest.TestCase):
                           [(kind, sell_box)] if kind == "internal" else []), \
              patch.object(scanner, "get_tickers",
                           return_value={"PF_XBTUSD": {"last": "99.5"}}):
-            result = engine._btc_smc_confirmation(candles, "SELL")
+            result = engine1._btc_smc_confirmation(candles, "SELL")
         self.assertEqual(result["confirmation_type"], "live_price_breakout")
         self.assertEqual(result["live_price"], 99.5)
 
