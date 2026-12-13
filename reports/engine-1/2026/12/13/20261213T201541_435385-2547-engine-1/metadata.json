@@ -1,0 +1,13 @@
+{
+  "cycle_id": "20261213T201541_435385-2547-engine-1",
+  "report_type": "manual",
+  "engine_id": 1,
+  "report_number": null,
+  "created_at_tehran": "2026-12-13T20:15:44.127092+03:30",
+  "symbols": [
+    "PF_XBTUSD",
+    "PF_XAUTUSD"
+  ],
+  "signal_count": 0,
+  "signals": []
+}
