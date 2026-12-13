@@ -1039,6 +1039,71 @@ class Scanner5IndicatorTests(unittest.TestCase):
         self.assertNotEqual(scanner.zlema(values, length), dema)
 
 
+class Scanner5CycleDiagnosticsTests(unittest.TestCase):
+    def test_cycle_diagnostics_capture_baskets_both_engines_and_filter_counts(self):
+        state = {"directional_baskets_incomplete": ["SELL:daily_movers=1/2"]}
+        directional = {
+            "BUY": {
+                "movers": [("PF_A", 1.0, {})],
+                "adx_er": [("PF_B", 2.0, {})],
+                "daily_movers": [("PF_A", 3.0, {})],
+            },
+            "SELL": {
+                "movers": [("PF_C", -1.0, {})],
+                "adx_er": [("PF_D", 2.0, {})],
+                "daily_movers": [("PF_E", -3.0, {})],
+            },
+        }
+        per_engine = {
+            "1": {
+                "state": {},
+                "basket": [
+                    {"symbol": "PF_A", "basket_sources": ["6H_MOVERS", "24H_MOVERS"]},
+                    {"symbol": "PF_B", "basket_sources": ["6H_ADX_ER"]},
+                ],
+                "signals": [{}],
+                "filter_report": {
+                    "eligible_filter_input": 2, "data_errors": 1,
+                    "data_error_symbols": ["PF_B"], "chain_valid": True,
+                    "funnel": {
+                        "sqzmom_15m": {"entered": 2, "passed": 1, "rejected": 1},
+                        "impulse_signal_slope_5m": {"entered": 1, "passed": 1, "rejected": 0},
+                    },
+                },
+                "gate_report": {"active": True, "direction": "BUY"},
+            },
+            "2": {"error": "isolated engine exception"},
+        }
+        report = scanner._build_scan_diagnostics(
+            state, {"complete": False, "metrics": {"PF_A": {}}, "pending": ["PF_Z"],
+                    "failed": ["PF_BAD"], "last_batch_errors": 1},
+            directional, per_engine, tickers_available=True, target_size=2,
+        )
+        self.assertEqual(report["basket"]["directions"]["BUY"]["movers"]["count"], 1)
+        self.assertFalse(report["basket"]["directions"]["SELL"]["daily_movers"]["complete"])
+        self.assertEqual(report["engines"]["1"]["scanned_count"], 2)
+        self.assertEqual(report["engines"]["1"]["source_scanned_counts"]["6H_MOVERS"], 1)
+        self.assertEqual(report["engines"]["1"]["source_scanned_counts"]["24H_MOVERS"], 1)
+        self.assertEqual(report["engines"]["1"]["filters"]["sqzmom_15m"]["rejected"], 1)
+        self.assertEqual(report["engines"]["1"]["data_error_symbols"], ["PF_B"])
+        self.assertEqual(report["engines"]["2"]["status"], "error")
+        self.assertEqual(report["engines"]["2"]["error"], "isolated engine exception")
+        self.assertEqual(report["cycle_status"], "partial")
+
+    def test_cycle_diagnostics_are_written_as_json_archive(self):
+        import json
+        with tempfile.TemporaryDirectory() as tmp:
+            with patch.object(scanner, "SCAN_DIAGNOSTICS_DIR", Path(tmp)):
+                path = scanner._write_scan_diagnostics(
+                    {"cycle_status": "complete", "engines": {}},
+                    now=datetime(2026, 12, 13, 12, 0, tzinfo=scanner.REPORT_TZ),
+                )
+            saved = json.loads(path.read_text(encoding="utf-8"))
+            self.assertEqual(saved["cycle_status"], "complete")
+            self.assertIn("cycle_id", saved)
+            self.assertIn("created_at_tehran", saved)
+
+
 class Scanner5ReportTests(unittest.TestCase):
     def test_manual_report_filters_signals_and_funnel_by_selected_engine(self):
         now_ms = int(time.time() * 1000)
