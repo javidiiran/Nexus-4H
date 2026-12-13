@@ -30,6 +30,30 @@ def sample_candles(count=300):
     ]
 
 
+class Scanner5CryptoUniverseTests(unittest.TestCase):
+    def test_instrument_universe_excludes_non_crypto_underlyings(self):
+        instruments = {
+            "instruments": [
+                {"symbol": "PF_XBTUSD", "type": "flexible_futures", "underlying": "rr_xbtusd", "tradeable": True},
+                {"symbol": "FF_SOLUSD_270326", "type": "futures_vanilla", "underlying": "rr_solusd", "tradeable": True},
+                {"symbol": "PF_BRENTOILUSD", "type": "flexible_futures", "underlying": "rr_brentoilusd", "tradeable": True},
+                {"symbol": "PF_GOOGLXUSD", "type": "flexible_futures", "underlying": "rr_googlxusd", "tradeable": True},
+                {"symbol": "PF_EURUSD", "type": "flexible_futures", "underlying": "rr_eurusd", "tradeable": True},
+                {"symbol": "PF_TRXUSD", "type": "flexible_futures", "underlying": "rr_trxusd", "tradeable": True},
+            ]
+        }
+        assets = {"XXBT": {"aclass": "currency", "altname": "XBT"},
+                  "SOL": {"aclass": "currency", "altname": "SOL"},
+                  "TRX": {"aclass": "currency", "altname": "TRX"},
+                  "GOOGLX": {"aclass": "tokenized_asset", "altname": "GOOGLX"},
+                  "ZEUR": {"aclass": "currency", "altname": "EUR"}}
+        with patch.object(scanner, "api", side_effect=[instruments, {"result": assets}]):
+            self.assertEqual(
+                scanner.get_instruments(),
+                ["FF_SOLUSD_270326", "PF_TRXUSD", "PF_XBTUSD"],
+            )
+
+
 class Scanner5BTCWindowChartTests(unittest.TestCase):
     def test_window_report_reuses_full_signal_chart_renderer(self):
         candles = sample_candles(210)
