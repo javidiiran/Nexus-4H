@@ -262,6 +262,7 @@ class Scanner5EngineTests(unittest.TestCase):
         with patch.object(engine.time, "time", return_value=now_ms / 1000), \
              patch.object(scanner, "fetch_candles", return_value=self.candles), \
              patch.object(scanner, "last_closed_cross", return_value=cross), \
+             patch.object(scanner, "calculate_technical_rating", return_value="BUY"), \
              patch.object(engine, "_btc_smc_confirmation", return_value=None), \
              patch.object(scanner, "send_text", return_value=True) as send:
             gate, report = engine._btc_gate(state)
