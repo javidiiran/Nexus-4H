@@ -285,7 +285,7 @@ class Scanner5EngineTests(unittest.TestCase):
         self.assertIsNone(gate)
         self.assertFalse(report["active"])
         self.assertEqual(state["btc_scan_lifecycle"]["status"], "ended")
-        self.assertIn("𝗘𝗡𝗗𝗘𝗗", send.call_args.args[0])
+        self.assertIn("BTC ENDED", send.call_args.args[0])
 
     def test_newest_reversal_cross_uses_closed_impulse_transitions_after_opening_cross(self):
         candles = sample_candles()
