@@ -48,28 +48,35 @@ jobs:
           heartbeat_epoch="$(jq -r '.heartbeat_epoch // 0' <<< "$heartbeat_body" 2>/dev/null || echo 0)"
 
           mapfile -t active_runs < <(
-            gh api --paginate "$live_runs_api" --jq '.workflow_runs[] | select(.status == "in_progress") | [.id,.created_at] | @tsv'
+            gh api --paginate "$live_runs_api" --jq '.workflow_runs[] | select(.status == "in_progress") | .id'
           )
           stale_runs=()
-          for row in "${active_runs[@]}"; do
-            run_id="${row%%$'\t'*}"
-            created_at="${row#*$'\t'}"
-            created_epoch="$(date -u -d "$created_at" +%s)"
+          for run_id in "${active_runs[@]}"; do
+            # Validation may legitimately take several minutes; heartbeat is required only
+            # after the actual long-running scan job has started.
+            jobs_json="$(gh api "repos/$repo/actions/runs/$run_id/jobs?per_page=100")"
+            scan_status="$(jq -r '[.jobs[] | select(.name == "scan")][0].status // "not_started"' <<< "$jobs_json")"
+            scan_started_at="$(jq -r '[.jobs[] | select(.name == "scan")][0].started_at // ""' <<< "$jobs_json")"
+            if [ "$scan_status" != "in_progress" ] || [ -z "$scan_started_at" ]; then
+              echo "Run $run_id is validating or waiting for the scan job; heartbeat check deferred."
+              continue
+            fi
+            scan_started_epoch="$(date -u -d "$scan_started_at" +%s)"
             if [ "$heartbeat_run" = "$run_id" ] && [ "$heartbeat_epoch" -gt 0 ]; then
               heartbeat_age=$((now_epoch-heartbeat_epoch))
               if [ "$heartbeat_age" -gt 600 ]; then
-                echo "Heartbeat for active run $run_id is stale (${heartbeat_age}s)."
+                echo "Heartbeat for active scan $run_id is stale (${heartbeat_age}s)."
                 stale_runs+=("$run_id")
               else
-                echo "Active run $run_id heartbeat is healthy (${heartbeat_age}s old)."
+                echo "Active scan $run_id heartbeat is healthy (${heartbeat_age}s old)."
               fi
             else
-              run_age=$((now_epoch-created_epoch))
-              if [ "$run_age" -gt 600 ]; then
-                echo "Active run $run_id has no matching heartbeat after ${run_age}s."
+              scan_age=$((now_epoch-scan_started_epoch))
+              if [ "$scan_age" -gt 600 ]; then
+                echo "Active scan $run_id has no matching heartbeat after ${scan_age}s."
                 stale_runs+=("$run_id")
               else
-                echo "Active run $run_id is still in startup grace period (${run_age}s)."
+                echo "Active scan $run_id is in heartbeat startup grace period (${scan_age}s)."
               fi
             fi
           done
