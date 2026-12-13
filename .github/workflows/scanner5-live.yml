@@ -22,8 +22,8 @@ on:
   schedule:
     - cron: "0 */6 * * *"
 concurrency:
-  group: scanner5-live-workflow
-  cancel-in-progress: true
+  group: scanner5-orchestrator
+  cancel-in-progress: false
 
 permissions:
   contents: write
@@ -53,8 +53,7 @@ jobs:
                 fi
                 ;;
               in_progress)
-                echo "Cancelling previous active run $run_id so only the newest Scanner 5 session remains."
-                gh api --method POST "repos/${GITHUB_REPOSITORY}/actions/runs/$run_id/cancel" || echo "Warning: unable to cancel previous active run $run_id"
+                echo "Preserving active Scanner 5 run $run_id; concurrency prevents overlapping sessions."
                 ;;
               completed)
                 echo "Preserving completed run $run_id for diagnostics and history."
@@ -179,7 +178,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           sleep 60
-          gh workflow run scanner5-live.yml --ref main -f validation_retry=true
+          gh workflow run scanner5-live.yml --ref main --repo "$GITHUB_REPOSITORY" -f validation_retry=true
 
   scan:
     needs: validate
@@ -248,4 +247,4 @@ jobs:
         run: |
           echo "Previous scan job result: ${{ needs.scan.result }}"
           sleep 30
-          gh workflow run scanner5-live.yml --ref main
+          gh workflow run scanner5-live.yml --ref main --repo "$GITHUB_REPOSITORY"
