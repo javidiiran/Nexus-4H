@@ -482,7 +482,32 @@ def build_shared_directional_baskets(engine_module, shared_cache, tickers,
                     }))
             fallback.sort(key=lambda item: item[1], reverse=(direction == "BUY"))
             movers = fallback[:engine_module.BASKET_SIZE]
-        output[direction] = {"movers": movers, "adx_er": adx_er}
+        daily_excluded = excluded | set(
+            exclusions.get("24H_MOVERS", {}).get(direction, [])
+            if isinstance(exclusions.get("24H_MOVERS", {}), dict) else []
+        )
+        daily_movers = []
+        for symbol, ticker in (tickers or {}).items():
+            symbol = str(symbol).upper()
+            if symbol in daily_excluded or not isinstance(ticker, dict):
+                continue
+            raw_change = next((ticker.get(key) for key in (
+                "change24h", "change24hPct", "change24hPercent", "percentChange24h"
+            ) if ticker.get(key) is not None), None)
+            try:
+                change = float(raw_change)
+            except (TypeError, ValueError):
+                continue
+            if not math.isfinite(change):
+                continue
+            if ((direction == "BUY" and change > 0)
+                    or (direction == "SELL" and change < 0)):
+                daily_movers.append((symbol, change, {"daily_change": change}))
+        daily_movers.sort(key=lambda item: item[1], reverse=(direction == "BUY"))
+        output[direction] = {
+            "movers": movers, "adx_er": adx_er,
+            "daily_movers": daily_movers[:engine_module.BASKET_SIZE],
+        }
     return output
 
 
@@ -508,7 +533,7 @@ def ensure_shared_directional_baskets(engine_module, state, tickers, now_ms=None
     def side_has_members(side):
         if not isinstance(side, dict):
             return False
-        for rows_name in ("movers", "adx_er"):
+        for rows_name in ("movers", "adx_er", "daily_movers"):
             rows = side.get(rows_name, [])
             symbols = [
                 str(row.get("symbol", "")).upper()
@@ -528,7 +553,10 @@ def ensure_shared_directional_baskets(engine_module, state, tickers, now_ms=None
         side = previous.get(direction, {})
         if not side_has_members(side):
             return False
-        for source_name, rows_name in (("6H_MOVERS", "movers"), ("6H_ADX_ER", "adx_er")):
+        for source_name, rows_name in (
+            ("6H_MOVERS", "movers"), ("6H_ADX_ER", "adx_er"),
+            ("24H_MOVERS", "daily_movers"),
+        ):
             source_map = scoped.get(source_name, {})
             source_excluded = {
                 str(x).upper() for x in (
@@ -595,6 +623,9 @@ def ensure_shared_directional_baskets(engine_module, state, tickers, now_ms=None
                 "adx_er": engine_module._basket_rows(
                     ranked[direction]["adx_er"], "6H_ADX_ER", direction
                 ),
+                "daily_movers": engine_module._basket_rows(
+                    ranked[direction]["daily_movers"], "24H_MOVERS", direction
+                ),
             }
             for direction in ("BUY", "SELL")
         }
@@ -644,6 +675,11 @@ def ensure_shared_directional_baskets(engine_module, state, tickers, now_ms=None
                     for row in side.get("adx_er", [])
                     if isinstance(row, dict) and row.get("symbol")
                 ],
+                "daily_movers": [
+                    (row["symbol"], float(row.get("daily_change") or 0.0), row)
+                    for row in side.get("daily_movers", [])
+                    if isinstance(row, dict) and row.get("symbol")
+                ],
             }
 
     # Publish both directional baskets together. This snapshot is independent
@@ -657,6 +693,7 @@ def ensure_shared_directional_baskets(engine_module, state, tickers, now_ms=None
             direction: {
                 "movers": copy.deepcopy(published_rows.get(direction, {}).get("movers", [])),
                 "adx_er": copy.deepcopy(published_rows.get(direction, {}).get("adx_er", [])),
+                "daily_movers": copy.deepcopy(published_rows.get(direction, {}).get("daily_movers", [])),
             }
             for direction in ("BUY", "SELL")
         },
@@ -1409,10 +1446,12 @@ def shared_basket_counts(state):
             return output
         movers = symbols(side.get("movers", []))
         adx_er = symbols(side.get("adx_er", []))
+        daily_movers = symbols(side.get("daily_movers", []))
         counts[direction] = {
             "movers": len(movers),
             "adx_er": len(adx_er),
-            "union": len(set(movers + adx_er)),
+            "daily_movers": len(daily_movers),
+            "union": len(set(movers + adx_er + daily_movers)),
         }
     return counts
 
@@ -1442,7 +1481,8 @@ def build_message(signals,state,tickers,manual=False,basket=None,engine_id=1):
             row = basket_counts[direction]
             lines.append(
                 f"{direction} | سبد رشد/افت ۶ساعته: {row['movers']} | "
-                f"سبد ADX+ER: {row['adx_er']} | اجتماع بدون تکرار: {row['union']}"
+                f"سبد ADX+ER: {row['adx_er']} | سبد تغییر روزانه: {row['daily_movers']} | "
+                f"اجتماع بدون تکرار: {row['union']}"
             )
     if manual:
         snapshot = state.get("last_baskets") if isinstance(state.get("last_baskets"), dict) else {}
@@ -1477,10 +1517,14 @@ def build_message(signals,state,tickers,manual=False,basket=None,engine_id=1):
         if not items:
             lines.append("امروز هنوز سیگنالی ثبت نشده است.")
         for dt,item in items:
+            active_ms=item.get("window_active_ms")
+            if active_ms is not None:
+                active_minutes=max(0,int(active_ms))//60000
+                lines.append(f"⏱ مدت فعالیت پنجره تا صدور سیگنال: {active_minutes//60} ساعت و {active_minutes%60} دقیقه")
             remaining_ms=item.get("window_remaining_ms")
             if remaining_ms is not None:
                 remaining_minutes=max(0,int(remaining_ms))//60000
-                lines.append(f"⏳ پنجره فعال | زمان باقی‌مانده: {remaining_minutes//60} ساعت و {remaining_minutes%60} دقیقه")
+                lines.append(f"⏳ زمان باقی‌مانده پنجره: {remaining_minutes//60} ساعت و {remaining_minutes%60} دقیقه")
             symbol=item.get("symbol","N/A")
             direction=item.get("direction","")
             try:
@@ -1533,10 +1577,14 @@ def build_message(signals,state,tickers,manual=False,basket=None,engine_id=1):
         if not signals:
             lines.append("در این چرخه سیگنال تأییدشده‌ای وجود ندارد.")
         for item in signals:
+            active_ms=item.get("window_active_ms")
+            if active_ms is not None:
+                active_minutes=max(0,int(active_ms))//60000
+                lines.append(f"⏱ مدت فعالیت پنجره تا صدور سیگنال: {active_minutes//60} ساعت و {active_minutes%60} دقیقه")
             remaining_ms=item.get("window_remaining_ms")
             if remaining_ms is not None:
                 remaining_minutes=max(0,int(remaining_ms))//60000
-                lines.append(f"⏳ پنجره فعال | زمان باقی‌مانده: {remaining_minutes//60} ساعت و {remaining_minutes%60} دقیقه")
+                lines.append(f"⏳ زمان باقی‌مانده پنجره: {remaining_minutes//60} ساعت و {remaining_minutes%60} دقیقه")
             symbol=item.get("symbol","N/A")
             direction=item.get("direction","")
             direction_icon="🟢" if direction=="BUY" else "🔴" if direction=="SELL" else "⚪"
@@ -1830,6 +1878,7 @@ def run(manual_report=False,status_report=False,manual_engine=1,daily_report=Fal
                 "symbol":raw["symbol"],"direction":raw["direction"],
                 "signal_time_ms":signal_time_ms,
                 "window_remaining_ms":max(0,scan_ends_ms-signal_time_ms) if scan_ends_ms else None,
+                "window_active_ms":raw.get("window_active_ms"),
                 "signal_price":raw.get("signal_price"),"signal_price_last_time":raw.get("signal_price_last_time"),
                 "cross_time_ms":raw.get("cross_time_ms"),"basket_entered_at_ms":raw.get("basket_entered_at_ms"),
                 "btc_cross_confirmed_ms":raw.get("btc_cross_confirmed_ms"),
