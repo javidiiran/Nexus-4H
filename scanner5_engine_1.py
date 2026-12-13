@@ -555,6 +555,35 @@ def _btc_gate(state=None, timeframe="1h", lifecycle_key=None):
         state[lifecycle_key] = lifecycle
         return inactive(f"BTC {timeframe} Impulse MACD cross not found")
 
+    # Motor 1 only: accept a 1h BTC Impulse MACD cross only when the
+    # latest closed 4h BTC Impulse MACD direction agrees with that cross.
+    try:
+        btc_4h_alignment = sc.fetch_candles("PF_XBTUSD", "4h")
+        four_hour_md, four_hour_signal = sc.impulse(btc_4h_alignment)
+        if (not four_hour_md or not four_hour_signal
+                or four_hour_md[-1] is None or four_hour_signal[-1] is None):
+            state[lifecycle_key] = lifecycle
+            return inactive("waiting for valid closed BTC 4h Impulse MACD direction",
+                            cross_direction=cross["direction"])
+        if four_hour_md[-1] > four_hour_signal[-1]:
+            four_hour_direction = "BUY"
+        elif four_hour_md[-1] < four_hour_signal[-1]:
+            four_hour_direction = "SELL"
+        else:
+            four_hour_direction = None
+        if four_hour_direction != cross["direction"]:
+            state[lifecycle_key] = lifecycle
+            return inactive(
+                "BTC 1h cross rejected: direction does not align with BTC 4h Impulse MACD",
+                cross_direction=cross["direction"],
+                higher_timeframe="4h",
+                higher_timeframe_direction=four_hour_direction,
+            )
+    except Exception as exc:
+        state[lifecycle_key] = lifecycle
+        return inactive("BTC 4h Impulse MACD alignment data unavailable",
+                        cross_direction=cross["direction"], error=str(exc))
+
     cross_time_ms = int(cross["time"])
     cross_confirmed_ms = cross_time_ms + interval_ms
     if int(lifecycle.get("cross_time_ms", 0) or 0) != cross_time_ms:
