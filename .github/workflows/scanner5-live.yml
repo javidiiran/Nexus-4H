@@ -1,12 +1,6 @@
 name: Scanner 5 Live Continuous Runner
 on:
   workflow_dispatch:
-    inputs:
-      validation_retry:
-        description: "Bounded automatic retry after a transient validation failure"
-        required: false
-        default: false
-        type: boolean
   push:
     branches: [main]
     paths:

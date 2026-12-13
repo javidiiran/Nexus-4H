@@ -2286,6 +2286,8 @@ class Scanner5WorkflowRetentionTests(unittest.TestCase):
         self.assertIn("Never cancel an in-progress scan", manager)
         self.assertIn("Keep the newest queued scan only", manager)
         self.assertIn("retaining the two newest", manager)
+        self.assertIn("sort -r | tail -n +3", manager)
+        self.assertNotIn("--slurp", manager)
         self.assertNotIn("scanner5_engine", manager)
 
 

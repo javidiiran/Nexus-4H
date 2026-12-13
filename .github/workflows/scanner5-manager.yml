@@ -32,11 +32,10 @@ jobs:
           repo="$GITHUB_REPOSITORY"
           live_workflow="scanner5-live.yml"
           manager_workflow="scanner5-manager.yml"
-
-          live_runs="$(gh api --paginate --slurp "repos/$repo/actions/workflows/$live_workflow/runs?per_page=100")"
-          in_progress_count="$(jq '[.[].workflow_runs[] | select(.status == "in_progress")] | length' <<<"$live_runs")"
+          live_runs_api="repos/$repo/actions/workflows/$live_workflow/runs?per_page=100"
+          in_progress_count="$(gh api --paginate "$live_runs_api" --jq '.workflow_runs[] | select(.status == "in_progress") | .id' | wc -l)"
           mapfile -t extra_queued < <(
-            jq -r '([.[].workflow_runs[] | select(.status == "queued" or .status == "requested" or .status == "waiting" or .status == "pending")] | sort_by(.created_at) | reverse | .[1:][] | .id)' <<<"$live_runs"
+            gh api --paginate "$live_runs_api" --jq '.workflow_runs[] | select(.status == "queued" or .status == "requested" or .status == "waiting" or .status == "pending") | [.created_at,.id] | @tsv' | sort -r | tail -n +2 | cut -f2
           )
 
           # Never cancel an in-progress scan. Keep the newest queued scan only.
@@ -46,7 +45,7 @@ jobs:
             gh api --method POST "repos/$repo/actions/runs/$run_id/cancel" || echo "Could not cancel queued run $run_id"
           done
 
-          queued_count="$(jq '[.[].workflow_runs[] | select(.status == "queued" or .status == "requested" or .status == "waiting" or .status == "pending")] | length' <<<"$live_runs")"
+          queued_count="$(gh api --paginate "$live_runs_api" --jq '.workflow_runs[] | select(.status == "queued" or .status == "requested" or .status == "waiting" or .status == "pending") | .id' | wc -l)"
           if [ "$in_progress_count" -eq 0 ] && [ "$queued_count" -eq 0 ]; then
             echo "No active or queued Scanner 5 session found; starting one."
             gh workflow run "$live_workflow" --ref main --repo "$repo"
@@ -58,8 +57,8 @@ jobs:
           # Workflow definition files, active runs, pending runs, and scanner reports are untouched.
           for workflow in "$live_workflow" "$manager_workflow"; do
             mapfile -t old_runs < <(
-              gh api --paginate --slurp "repos/$repo/actions/workflows/$workflow/runs?per_page=100" \
-                --jq '([.[].workflow_runs[] | select(.status == "completed")] | sort_by(.created_at) | reverse | .[2:][] | .id)'
+              gh api --paginate "repos/$repo/actions/workflows/$workflow/runs?per_page=100" \
+                --jq '.workflow_runs[] | select(.status == "completed") | [.created_at,.id] | @tsv' | sort -r | tail -n +3 | cut -f2
             )
             for run_id in "${old_runs[@]}"; do
               [ -n "$run_id" ] || continue
