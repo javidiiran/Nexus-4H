@@ -2167,5 +2167,22 @@ class Scanner5MotorAlignmentAndDailyMaintenanceTests(unittest.TestCase):
             self.assertTrue(continuous.due_daily(after))
 
 
+class Scanner5WorkflowRetentionTests(unittest.TestCase):
+    def test_workflow_prunes_only_older_completed_runs_after_success(self):
+        workflow_path = Path(__file__).resolve().parents[1] / ".github" / "workflows" / "scanner5-live.yml"
+        workflow = workflow_path.read_text(encoding="utf-8")
+        cleanup_start = workflow.index("Delete older completed workflow runs after a successful scan")
+        queue_start = workflow.index("Queue the next continuous session", cleanup_start)
+        cleanup_block = workflow[cleanup_start:queue_start]
+
+        self.assertIn("if: needs.scan.result == 'success'", cleanup_block)
+        self.assertIn("actions/workflows/$workflow_path/runs?per_page=100", cleanup_block)
+        self.assertIn('.status == \\"completed\\"', cleanup_block)
+        self.assertIn("--method DELETE", cleanup_block)
+        self.assertIn("current_run_id", cleanup_block)
+        self.assertNotIn("reports/", cleanup_block)
+        self.assertLess(cleanup_start, queue_start)
+
+
 if __name__ == "__main__":
     unittest.main()
