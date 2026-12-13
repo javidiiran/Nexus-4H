@@ -90,8 +90,8 @@ class TelegramControl:
         self.state_dirty=threading.Event()
         self.thread=None
 
-    def api(self,method,params=None):
-        response=requests.post(f"{self.base}/{method}",data=params or {},timeout=35)
+    def api(self,method,params=None,files=None):
+        response=requests.post(f"{self.base}/{method}",data=params or {},files=files,timeout=90 if files else 35)
         response.raise_for_status()
         payload=response.json()
         if not payload.get("ok"):
@@ -192,7 +192,7 @@ class TelegramControl:
                 if len(caption) > 1000:
                     caption = caption[:990] + "…"
                 with open(chart_path, "rb") as photo:
-                    self.api("sendPhoto", {"chat_id":self.chat, "caption":caption, "photo":photo})
+                    self.api("sendPhoto", {"chat_id":self.chat, "caption":caption}, files={"photo":photo})
         except Exception as exc:
             LOG.exception("Window report/chart failed")
             self.api("sendMessage", {"chat_id":self.chat,
