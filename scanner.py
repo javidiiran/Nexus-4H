@@ -568,16 +568,16 @@ def ensure_shared_directional_baskets(engine_module, state, tickers, now_ms=None
             or (direction == "SELL" and change < 0)
         )
 
-    def side_has_members(side):
+    def side_has_members(side, direction):
         if not isinstance(side, dict):
             return False
         for rows_name in ("movers", "adx_er", "daily_movers"):
             rows = side.get(rows_name)
-            if not isinstance(rows, list):
+            if not isinstance(rows, list) or len(rows) != basket_size:
                 return False
             symbols = []
             for row in rows:
-                if not valid_basket_row(row, rows_name, row.get("direction") if isinstance(row, dict) else ""):
+                if not valid_basket_row(row, rows_name, direction):
                     return False
                 symbols.append(str(row["symbol"]).upper())
             if len(symbols) != len(set(symbols)):
@@ -590,7 +590,7 @@ def ensure_shared_directional_baskets(engine_module, state, tickers, now_ms=None
 
     def side_is_current(direction):
         side = previous.get(direction, {})
-        if not side_has_members(side):
+        if not side_has_members(side, direction):
             return False
         for source_name, rows_name in (
             ("6H_MOVERS", "movers"), ("6H_ADX_ER", "adx_er"),
