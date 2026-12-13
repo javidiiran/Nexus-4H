@@ -995,7 +995,7 @@ def run_engine_cycle(state, tickers=None, shared_basket=None):
             passed = bool(cached_5m.get("passed"))
             if passed:
                 counts["impulse_signal_slope_5m"]["passed"] += 1
-                final_entered_at = int(new_entries[symbol].get("final_filter_entered_at_ms") or cached_5m.get("checked_at_ms") or basket_now_ms)
+                final_entered_at = int(new_entries[symbol].get("final_filter_entered_at_ms") or time.time() * 1000)
                 new_entries[symbol]["final_filter_entered_at_ms"] = final_entered_at
                 item["final_filter_entered_at_ms"] = final_entered_at
                 next_symbols.append(symbol)
