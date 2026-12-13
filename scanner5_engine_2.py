@@ -905,6 +905,9 @@ def run_engine_cycle(state, tickers=None, shared_basket=None):
         else:
             entered_at = basket_now_ms
         entry_state = {"entered_at_ms": entered_at, "direction": direction}
+        previous_final_entry = previous.get("final_filter_entered_at_ms")
+        if previous_final_entry:
+            entry_state["final_filter_entered_at_ms"] = int(previous_final_entry)
         cached_5m = previous.get("impulse_signal_slope_5m")
         if isinstance(cached_5m, dict) and cached_5m.get("checked"):
             entry_state["impulse_signal_slope_5m"] = cached_5m
@@ -992,7 +995,7 @@ def run_engine_cycle(state, tickers=None, shared_basket=None):
             passed = bool(cached_5m.get("passed"))
             if passed:
                 counts["impulse_signal_slope_5m"]["passed"] += 1
-                final_entered_at = int(new_entries[symbol].get("final_filter_entered_at_ms") or time.time() * 1000)
+                final_entered_at = int(new_entries[symbol].get("final_filter_entered_at_ms") or cached_5m.get("checked_at_ms") or basket_now_ms)
                 new_entries[symbol]["final_filter_entered_at_ms"] = final_entered_at
                 item["final_filter_entered_at_ms"] = final_entered_at
                 next_symbols.append(symbol)
@@ -1036,7 +1039,7 @@ def run_engine_cycle(state, tickers=None, shared_basket=None):
         )
         if passed:
             counts["impulse_signal_slope_5m"]["passed"] += 1
-            final_entered_at = int(new_entries[symbol].get("final_filter_entered_at_ms") or time.time() * 1000)
+            final_entered_at = int(new_entries[symbol].get("final_filter_entered_at_ms") or check_details["checked_at_ms"] or basket_now_ms)
             new_entries[symbol]["final_filter_entered_at_ms"] = final_entered_at
             item["final_filter_entered_at_ms"] = final_entered_at
             next_symbols.append(symbol)
