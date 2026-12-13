@@ -1,5 +1,5 @@
 import tempfile
-from datetime import timedelta
+from datetime import datetime, timedelta
 import threading
 import time
 import unittest
@@ -1442,7 +1442,7 @@ class Scanner5MotorAlignmentAndDailyMaintenanceTests(unittest.TestCase):
             gate, report = engine1._btc_gate(state, timeframe="1h")
         self.assertIsNone(gate)
         self.assertFalse(report["active"])
-        self.assertIn(("PF_XBTUSD", "4h"), fetch.call_args_list[1].args)
+        self.assertEqual(fetch.call_args_list[1].args, ("PF_XBTUSD", "4h"))
         smc.assert_not_called()
 
         with patch.object(scanner, "fetch_candles", return_value=candles), \
@@ -1473,7 +1473,7 @@ class Scanner5MotorAlignmentAndDailyMaintenanceTests(unittest.TestCase):
             )
         self.assertIsNone(gate)
         self.assertFalse(report["active"])
-        self.assertIn(("PF_XBTUSD", "1h"), fetch.call_args_list[1].args)
+        self.assertEqual(fetch.call_args_list[1].args, ("PF_XBTUSD", "1h"))
         smc.assert_not_called()
         self.assertNotIn("btc_scan_lifecycle", state)
 
