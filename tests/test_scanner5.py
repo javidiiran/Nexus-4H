@@ -369,6 +369,10 @@ class Scanner5ImpulsePivotHelperTests(unittest.TestCase):
             self.assertTrue(motor._pivot_pattern([1.0, 3.0, 2.0, 4.0, 1.0], "SELL"))
             self.assertFalse(motor._pivot_pattern([1.0, 2.0, 3.0, 4.0], "BUY"))
             self.assertEqual(motor._last_two_nonzero_slopes([1.0, 1.0, 2.0, 1.5]), [1, -1])
+            # The 5m stage uses the same completed reversal, not merely its last slope.
+            self.assertTrue(motor._pivot_pattern([4.0, 2.0, 3.0, 2.0, 5.0], "BUY"))
+            self.assertTrue(motor._pivot_pattern([1.0, 3.0, 2.0, 4.0, 1.0], "SELL"))
+            self.assertFalse(motor._pivot_pattern([1.0, 2.0, 3.0, 4.0], "BUY"))
 
 
 class Scanner5EngineTests(unittest.TestCase):
@@ -402,7 +406,7 @@ class Scanner5EngineTests(unittest.TestCase):
             patch.object(module, "_macd_signal_line_12_26_9",
                          return_value=[None] * 296 + [4.0, 2.0, 3.0, 5.0]),
             patch.object(module, "_impulse_signal_line",
-                         return_value=[None] * 296 + [4.0, 2.0, 3.0, 5.0]),
+                         return_value=[None] * 296 + [4.0, 2.0, 3.0, 2.0, 5.0]),
         ]
         for item in stack:
             item.start()
