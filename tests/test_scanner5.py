@@ -1583,7 +1583,8 @@ class Scanner5WorkflowContinuityTests(unittest.TestCase):
         self.assertNotIn("Queue the next continuous session", scan_job)
         continue_job = content.split("  continue:", 1)[1]
         self.assertIn("needs: scan", content)
-        self.assertIn("if: always() && needs.scan.result != 'skipped'", content)
+        self.assertIn("if: always() && (needs.scan.result == 'success' || needs.scan.result == 'failure')", content)
+        self.assertEqual(content.count("group: scanner5-live"), 1)
         self.assertIn("Queue the next continuous session even if the scan job times out", continue_job)
         self.assertIn("gh workflow run scanner5-live.yml --ref main", continue_job)
         self.assertIn("validation_retry", content)
