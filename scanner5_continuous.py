@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Scanner 5 Telegram controls and independent scan/report scheduler."""
 from __future__ import annotations
-import json, logging, os, queue, signal, subprocess, sys, threading, time
+import json, logging, os, queue, signal, subprocess, sys, threading, time, tempfile
 from datetime import datetime, timezone
 from pathlib import Path
 from zoneinfo import ZoneInfo
@@ -104,7 +104,7 @@ class TelegramControl:
              {"text":"■ STOP BOTH MOTORS","callback_data":"s5_stop"}],
             [{"text":"📋 MANUAL REPORT — MOTOR 1","callback_data":"s5_manual:1"},
              {"text":"📋 MANUAL REPORT — MOTOR 2","callback_data":"s5_manual:2"}],
-            [{"text":"📚 SHOW BOTH DIRECTIONAL BASKETS","callback_data":"s5_baskets"}],
+            [{"text":"🪟 گزارش پنجره‌ها + نمودار BTC و آخرین باکس SMC","callback_data":"s5_windows"}],\n            [{"text":"📚 SHOW BOTH DIRECTIONAL BASKETS","callback_data":"s5_baskets"}],
             [{"text":"📈 SHOW 6H MOVERS — BUY + SELL","callback_data":"s5_movers"}],
             [{"text":"📊 SHOW 6H ADX+ER — BUY + SELL","callback_data":"s5_adxer"}],
             [{"text":"🗑 CLEAR ALL SIGNAL HISTORY","callback_data":"s5_clear"}]
@@ -113,7 +113,91 @@ class TelegramControl:
             "text":f"Scanner 5 control panel — scan status: {'ENABLED' if self.enabled else 'DISABLED'}",
             "reply_markup":json.dumps(keyboard,ensure_ascii=False)})
 
-    def clear_history(self):
+
+    def send_window_report(self):
+        from scanner import read_state_document, fetch_candles
+        from scanner5_display import make_btc_window_chart
+        document = read_state_document()
+        state = document.get(KEY, {}) if isinstance(document, dict) else {}
+        engines = state.get("engines", {}) if isinstance(state, dict) else {}
+        now_ms = int(time.time() * 1000)
+        lines = [
+            "🪟 گزارش وضعیت پنجره‌های Scanner 5",
+            f"زمان گزارش: {datetime.now(TEHRAN):%Y-%m-%d %H:%M:%S} تهران",
+            f"وضعیت فرمان اسکن: {'فعال' if self.enabled else 'متوقف'}",
+            ""
+        ]
+        for engine_id, tf, life_key in (
+            ("1", "1h", "btc_scan_lifecycle"),
+            ("2", "30m", "btc_scan_lifecycle_30m"),
+        ):
+            engine = engines.get(engine_id, {}) if isinstance(engines, dict) else {}
+            if not isinstance(engine, dict):
+                engine = {}
+            life = engine.get(life_key, {}) or state.get(life_key, {}) or {}
+            report = engine.get("last_filter_report", {}) or {}
+            gate = report.get("gate", {}) if isinstance(report, dict) else {}
+            cross_ms = int(life.get("cross_time_ms", 0) or 0)
+            direction = str(life.get("direction", "نامشخص"))
+            status = str(life.get("status", "نامشخص"))
+            reason = str(gate.get("reason", "اطلاعات دروازه در state موجود نیست"))
+            try:
+                candles = fetch_candles("PF_XBTUSD", tf)
+                count = sum(1 for c in candles if cross_ms and c.time > cross_ms)
+            except Exception as exc:
+                count = None
+                LOG.warning("Window candle count unavailable for motor %s: %s", engine_id, exc)
+            if cross_ms:
+                cross_text = datetime.fromtimestamp(cross_ms/1000, tz=timezone.utc).astimezone(TEHRAN).strftime("%Y-%m-%d %H:%M:%S")
+            else:
+                cross_text = "ثبت نشده"
+            confirmed_ms = int(life.get("cross_confirmed_ms", 0) or 0)
+            confirmed_text = (datetime.fromtimestamp(confirmed_ms/1000, tz=timezone.utc)
+                              .astimezone(TEHRAN).strftime("%Y-%m-%d %H:%M:%S")
+                              if confirmed_ms else "هنوز تأیید نشده")
+            deadline_ms = int(life.get("confirmation_deadline_ms", 0) or 0)
+            remaining = max(0, deadline_ms-now_ms) if deadline_ms else None
+            remaining_text = f"{remaining//60000} دقیقه" if remaining is not None else "نامشخص"
+            active = bool(gate.get("active", False))
+            lines.extend([
+                f"━━ موتور {engine_id} | پنجره BTC {tf} ━━",
+                f"وضعیت پنجره: {status} | دروازه اسکن: {'فعال' if active else 'غیرفعال'}",
+                f"جهت آخرین تقاطع: {direction}",
+                f"زمان آخرین تقاطع: {cross_text} تهران",
+                f"تعداد کندل‌های بسته‌شده بعد از تقاطع ({tf}): {count if count is not None else 'N/A'}",
+                f"زمان تأیید تقاطع: {confirmed_text} تهران",
+                f"مهلت باقی‌مانده پنجره: {remaining_text}",
+                f"وضعیت/علت فعلی: {reason}",
+                f"ارزهای بررسی‌شده در آخرین چرخه: {int(engine.get('last_symbols_scanned', 0) or 0)}",
+                f"سیگنال آخرین چرخه: {int(engine.get('last_signals_count', 0) or 0)}",
+                ""
+            ])
+        try:
+            with tempfile.TemporaryDirectory() as tmp:
+                chart_path = str(Path(tmp) / "scanner5_btc_windows.png")
+                box = make_btc_window_chart(chart_path)
+                if box:
+                    bias = "صعودی" if box["bias"] == 1 else "نزولی"
+                    created = datetime.fromtimestamp(box["created_time"]/1000, tz=timezone.utc).astimezone(TEHRAN).strftime("%Y-%m-%d %H:%M:%S")
+                    lines.extend([
+                        "━━ آخرین باکس فعال و تأییدشده SMC در BTC 15m ━━",
+                        f"نوع: {box['kind']} | جهت: {bias}",
+                        f"محدوده قیمت: {box['low']:.10g} تا {box['high']:.10g}",
+                        f"زمان تشکیل: {created} تهران",
+                    ])
+                else:
+                    lines.extend(["━━ آخرین باکس فعال و تأییدشده SMC در BTC 15m ━━",
+                                  "در داده‌های بسته‌شده، باکس فعال تأییدشده‌ای پیدا نشد."])
+                caption = "\\n".join(lines)
+                if len(caption) > 1000:
+                    caption = caption[:990] + "…"
+                with open(chart_path, "rb") as photo:
+                    self.api("sendPhoto", {"chat_id":self.chat, "caption":caption, "photo":photo})
+        except Exception as exc:
+            LOG.exception("Window report/chart failed")
+            self.api("sendMessage", {"chat_id":self.chat,
+                "text":"گزارش پنجره‌ها ساخته شد، اما دریافت/ارسال نمودار BTC یا محاسبه SMC ناموفق بود: " + str(exc)[:700]})
+\n    def clear_history(self):
         from scanner import update_state_document
         now_ms=int(time.time()*1000)
         count_box={"count":0}
@@ -192,7 +276,7 @@ class TelegramControl:
             self.manual_requests.put(requested_engine)
             self.manual.set()
             self.api("sendMessage",{"chat_id":self.chat,"text":f"گزارش دستی موتور {requested_engine} در صف قرار گرفت."})
-        elif action in ("s5_baskets","s5_movers","s5_adxer"):
+        elif action=="s5_windows":\n            self.send_window_report()\n        elif action in ("s5_baskets","s5_movers","s5_adxer"):
             from scanner import read_state_document
             document=read_state_document()
             state=document.get(KEY,{}) if isinstance(document,dict) else {}
