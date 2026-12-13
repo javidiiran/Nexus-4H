@@ -89,6 +89,29 @@ class Scanner5SharedBasketStartupTests(unittest.TestCase):
         self.assertFalse(gate["active"])
 
 
+class Scanner5DirectionalBasketDisplayTests(unittest.TestCase):
+    def test_shared_snapshot_keeps_buy_and_sell_lists_separate_and_ranked(self):
+        state = {
+            "directional_baskets": {
+                "BUY": {"movers": [{"rank": 1, "symbol": "PF_BUY"}], "adx_er": []},
+                "SELL": {"movers": [{"rank": 1, "symbol": "PF_SELL"}], "adx_er": []},
+            },
+            "directional_baskets_bucket_start_ms": 1_800_000_000_000,
+        }
+        class Dummy:
+            pass
+        cache, ranked = scanner.ensure_shared_directional_baskets(
+            Dummy, state, {}, now_ms=1_800_000_010_000
+        )
+        snapshot = state["last_baskets"]
+        self.assertEqual(snapshot["direction"], "BOTH")
+        self.assertEqual(snapshot["directions"]["BUY"]["movers"][0]["symbol"], "PF_BUY")
+        self.assertEqual(snapshot["directions"]["SELL"]["movers"][0]["symbol"], "PF_SELL")
+        self.assertEqual(snapshot["directions"]["BUY"]["movers"][0]["rank"], 1)
+        self.assertEqual(snapshot["directions"]["SELL"]["movers"][0]["rank"], 1)
+
+
+
 class Scanner5EngineTests(unittest.TestCase):
     def setUp(self):
         self.candles = sample_candles()
