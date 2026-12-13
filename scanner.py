@@ -650,6 +650,12 @@ def ensure_shared_directional_baskets(engine_module, state, tickers, now_ms=None
             if not isinstance(cache, dict):
                 raise RuntimeError("Shared basket cache refresh returned invalid state")
             state["six_hour_universe_cache"] = cache
+            LOG.info(
+                "Scanner 5 basket collection progress: complete=%s metrics=%d pending=%d failed=%d batch_errors=%d",
+                bool(cache.get("complete")), len(cache.get("metrics", {}) or {}),
+                len(cache.get("pending", []) or []), len(cache.get("failed", []) or []),
+                int(cache.get("last_batch_errors", 0) or 0),
+            )
             # A UTC-hour boundary crossed during a long initial build invalidates
             # the partial cache; restart collection for the newly active hour.
             latest_now_ms = int(time.time() * 1000) if now_ms is None else int(now_ms)
@@ -1855,11 +1861,23 @@ def _build_scan_diagnostics(state, cache, directional_baskets, per_engine, ticke
         basket_sides[direction][source]["complete"]
         for direction in ("BUY", "SELL") for source in source_names
     )
+    engine_statuses = [item.get("status") for item in engines.values()]
+    if "error" in engine_statuses:
+        scan_execution_status = "engine_error"
+    elif engine_statuses == ["scanned", "scanned"]:
+        scan_execution_status = "both_engines_scanned"
+    elif "scanned" in engine_statuses:
+        scan_execution_status = "one_engine_scanned"
+    elif "gate_inactive" in engine_statuses:
+        scan_execution_status = "no_active_scan_window"
+    else:
+        scan_execution_status = "no_eligible_symbols"
     return {
         "schema_version": 1,
         "cycle_status": "complete" if all_baskets_complete and bool(cache.get("complete")) and all(
             item.get("status") != "error" for item in engines.values()
         ) else "partial",
+        "scan_execution_status": scan_execution_status,
         "tickers_available": bool(tickers_available),
         "basket": {
             "target_per_source_per_direction": int(target_size),
@@ -1876,18 +1894,17 @@ def _build_scan_diagnostics(state, cache, directional_baskets, per_engine, ticke
 
 
 def _write_scan_diagnostics(payload, now=None):
-    """Persist one JSON diagnostics file per completed or blocked scan cycle."""
+    """Append one compact JSON record per cycle to a single daily archive."""
     now = now or datetime.now(REPORT_TZ)
     cycle_id = now.strftime("%Y%m%dT%H%M%S_%f") + f"-{os.getpid()}"
-    archive_dir = SCAN_DIAGNOSTICS_DIR / now.strftime("%Y/%m/%d") / cycle_id
+    archive_dir = SCAN_DIAGNOSTICS_DIR / now.strftime("%Y/%m/%d")
     archive_dir.mkdir(parents=True, exist_ok=True)
     record = dict(payload)
     record["cycle_id"] = cycle_id
     record["created_at_tehran"] = now.isoformat()
-    target = archive_dir / "scan-diagnostics.json"
-    temporary = target.with_suffix(".tmp")
-    temporary.write_text(json.dumps(record, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
-    temporary.replace(target)
+    target = archive_dir / "scan-diagnostics.jsonl"
+    with target.open("a", encoding="utf-8") as archive:
+        archive.write(json.dumps(record, ensure_ascii=False, separators=(",", ":")) + "\n")
     LOG.info("Scanner 5 cycle diagnostics archived: %s", target)
     return target
 
