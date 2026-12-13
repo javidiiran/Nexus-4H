@@ -34,7 +34,7 @@ class RuntimeHeartbeat:
         self.lock=threading.Lock()
         self.stop_event=threading.Event()
         self.fields={"status":"starting","scan_process":"not_started","scan_pid":None,
-                     "scan_started_epoch":None,"last_cycle_exit":None}
+                     "scan_started_epoch":None,"session_started_epoch":int(time.time()),"last_cycle_exit":None}
         self.thread=None
         self.last_success_epoch=None
 
@@ -682,6 +682,7 @@ def run_session():
     signal.signal(signal.SIGTERM,request_shutdown)
     signal.signal(signal.SIGINT,request_shutdown)
     control.start()
+    heartbeat.update(status="running" if control.enabled else "disabled_by_control")
     deadline=time.monotonic()+SESSION_MINUTES*60
     scan_process=None
     manual_processes={}
