@@ -260,7 +260,7 @@ class TelegramControl:
                                               "callback_data":f"s5_remove:{source_id}:{direction}:{symbol}"}])
                         if not rows:
                             lines.append("در این سبد ارزی واجد شرایط وجود ندارد.")
-                        payload={"chat_id":self.chat,"text":"\\n".join(lines)}
+                        payload={"chat_id":self.chat,"text":"\n".join(lines)}
                         if keyboard:
                             payload["reply_markup"]=json.dumps({"inline_keyboard":keyboard},ensure_ascii=False)
                         self.api("sendMessage",payload)
