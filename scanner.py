@@ -1337,17 +1337,20 @@ def report_indicator_lines(symbol):
 def report_heading(report_type, engine_id, report_number=None):
     """Make every delivered report identify its type, sequence and owning motor."""
     engine_id = int(engine_id)
+    smc_status = "SMC برقرار نیست\n"
     if report_type == "automatic":
-        return (f"گزارش اتومات شماره {int(report_number)} | موتور {engine_id}"
-                if report_number is not None else f"گزارش اتومات | موتور {engine_id}")
-    if report_type == "manual":
-        return f"گزارش دستی | موتور {engine_id} | سیگنال‌های روزانه موتور {engine_id}"
-    if report_type == "daily_aggregate":
+        heading = (f"گزارش اتومات شماره {int(report_number)} | موتور {engine_id}"
+                   if report_number is not None else f"گزارش اتومات | موتور {engine_id}")
+    elif report_type == "manual":
+        heading = f"گزارش دستی | موتور {engine_id} | سیگنال‌های روزانه موتور {engine_id}"
+    elif report_type == "daily_aggregate":
         number = f" شماره {int(report_number)}" if report_number is not None else ""
-        return f"گزارش تجمیعی روزانه{number} | موتور {engine_id} | سیگنال‌های روزانه موتور {engine_id}"
-    if report_type == "pending":
-        return f"گزارش اتومات معوق | موتور {engine_id}"
-    return f"گزارش | موتور {engine_id}"
+        heading = f"گزارش تجمیعی روزانه{number} | موتور {engine_id} | سیگنال‌های روزانه موتور {engine_id}"
+    elif report_type == "pending":
+        heading = f"گزارش اتومات معوق | موتور {engine_id}"
+    else:
+        heading = f"گزارش | موتور {engine_id}"
+    return smc_status + heading
 
 
 def shared_basket_counts(state):
