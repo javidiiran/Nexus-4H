@@ -559,6 +559,20 @@ def _btc_gate(state=None, timeframe="1h", lifecycle_key=None, require_1h_alignme
             state[lifecycle_key] = lifecycle
             status = "pending"
 
+    # Expire a waiting candidate even if the exchange no longer returns its
+    # original cross in last_closed_cross(). A newer reversal above gets a
+    # fresh independent ten-candle deadline first.
+    if status in ("pending", "start_pending") and lifecycle.get("cross_confirmed_ms"):
+        pending_deadline_ms = (int(lifecycle["cross_confirmed_ms"])
+                               + BTC_CROSS_MAX_AGE_CANDLES * interval_ms)
+        if now_ms > pending_deadline_ms:
+            lifecycle["status"] = "expired"
+            lifecycle["expired_at_ms"] = now_ms
+            state[lifecycle_key] = lifecycle
+            return inactive(f"BTC {timeframe} cross expired after {BTC_CROSS_MAX_AGE_CANDLES} closed candles",
+                            direction=lifecycle.get("direction"),
+                            cross_deadline_ms=pending_deadline_ms)
+
     # Reversal of the motor's own BTC trigger closes the active window.
     if status == "active":
         try:
