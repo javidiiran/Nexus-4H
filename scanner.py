@@ -36,45 +36,109 @@ def api(url,params=None):
         except Exception as e:last=e;time.sleep(.7*(attempt+1))
     raise RuntimeError(f"Kraken request failed: {url}: {last}")
 def get_instruments():
-    rows=api(INSTRUMENTS).get("instruments",[])
-    accepted={"futures_inverse","futures_vanilla","flexible_futures","perpetual_inverse","perpetual_vanilla"}
-    # Resolve futures underlyings against Kraken's spot crypto asset catalogue.
-    # Fail closed: if the catalogue is unavailable, never fall back to all markets.
-    assets=api("https://api.kraken.com/0/public/Assets").get("result",{})
-    fiat={"USD","EUR","GBP","CHF","CAD","AUD","JPY","NZD","SGD","NOK","SEK","DKK","PLN","CZK","HUF","TRY","BRL","MXN","ZAR","HKD","CNY","CNH","INR","KRW","THB","AED","SAR","ILS","RON","BGN","HRK","ISK","RUB","UAH"}
-    crypto_codes=set()
-    for asset_id,meta in assets.items():
-        if not isinstance(meta,dict) or str(meta.get("aclass","")).lower()!="currency":
+    rows = api(INSTRUMENTS).get("instruments", [])
+    accepted = {
+        "futures_inverse", "futures_vanilla", "flexible_futures",
+        "perpetual_inverse", "perpetual_vanilla",
+    }
+    # Spot currency metadata is the allow-list: never infer crypto solely
+    # from a PF_/FF_ prefix because Kraken also lists FX, xStocks, indices,
+    # equities, and commodities in Futures.
+    assets = api("https://api.kraken.com/0/public/Assets").get("result", {})
+    fiat = {
+        "USD", "EUR", "GBP", "CHF", "CAD", "AUD", "JPY", "NZD", "SGD",
+        "NOK", "SEK", "DKK", "PLN", "CZK", "HUF", "TRY", "BRL", "MXN",
+        "ZAR", "HKD", "CNY", "CNH", "INR", "KRW", "THB", "AED", "SAR",
+        "ILS", "RON", "BGN", "HRK", "ISK", "RUB", "UAH",
+    }
+    crypto_codes = set()
+    for asset_id, meta in assets.items():
+        if not isinstance(meta, dict) or str(meta.get("aclass", "")).lower() != "currency":
             continue
-        for code in (asset_id,meta.get("altname")):
-            code=str(code or "").upper()
+        for code in (asset_id, meta.get("altname")):
+            code = str(code or "").upper().replace("/", "").replace("_", "")
             if code and code not in fiat:
                 crypto_codes.add(code)
-    # Kraken has historically used XBT in some Futures underlyings and BTC
-    # in others for the same Bitcoin asset. Normalize both aliases so a
-    # naming difference cannot empty the entire eligible crypto universe.
     if "XBT" in crypto_codes:
         crypto_codes.add("BTC")
     if "BTC" in crypto_codes:
         crypto_codes.add("XBT")
-    quotes=("USDT","USD","USDC","EUR","GBP","BTC","ETH")
-    crypto_underlyings={
-        "rr_"+asset.lower()+quote.lower()
-        for asset in crypto_codes
-        for quote in quotes
-    }
-    out=[
-        str(item.get("symbol","")).upper()
-        for item in rows
-        if str(item.get("symbol",""))
-        and str(item.get("type","")).lower() in accepted
-        and item.get("tradeable") is not False
-        and item.get("suspended") is not True
-        and str(item.get("underlying","")).lower() in crypto_underlyings
-    ]
-    if not out:
-        raise RuntimeError("Kraken returned no tradable crypto Futures instruments")
-    return sorted(set(out))
+
+    quotes = ("USDT", "USDC", "USD", "EUR", "GBP", "BTC", "ETH")
+    quote_suffixes = tuple(sorted(quotes, key=len, reverse=True))
+
+    def is_allowed_crypto_underlying(value):
+        # Kraken's underlying is normally rr_<base><quote>. Normalize
+        # harmless format differences before matching the base asset.
+        normalized = str(value or "").upper().replace("RR_", "")
+        normalized = normalized.replace("/", "").replace("_", "").replace("-", "")
+        for quote in quote_suffixes:
+            if normalized.endswith(quote):
+                base = normalized[:-len(quote)]
+                return bool(base and base in crypto_codes)
+        return False
+
+    def symbol_has_allowed_crypto_base(value):
+        # Fallback for Futures records whose underlying field is absent or
+        # uses a newer alias. Contract base must still exist in Spot currency
+        # metadata, so FX/xStocks/index/commodity contracts remain excluded.
+        symbol = str(value or "").upper()
+        for prefix in ("PF_", "FF_", "PI_", "FI_"):
+            if symbol.startswith(prefix):
+                symbol = symbol[len(prefix):]
+                break
+        symbol = symbol.split("_", 1)[0]
+        for quote in quote_suffixes:
+            if symbol.endswith(quote):
+                base = symbol[:-len(quote)]
+                return bool(base and base in crypto_codes)
+        return False
+
+    out = []
+    rejected = {"type": 0, "tradeable": 0, "suspended": 0, "non_crypto": 0}
+    for item in rows:
+        symbol = str(item.get("symbol", "")).upper()
+        if not symbol:
+            continue
+        if str(item.get("type", "")).lower() not in accepted:
+            rejected["type"] += 1
+            continue
+        if item.get("tradeable") is False:
+            rejected["tradeable"] += 1
+            continue
+        if item.get("suspended") is True:
+            rejected["suspended"] += 1
+            continue
+        if not (
+            is_allowed_crypto_underlying(item.get("underlying"))
+            or symbol_has_allowed_crypto_base(symbol)
+        ):
+            rejected["non_crypto"] += 1
+            continue
+        out.append(symbol)
+
+    result = sorted(set(out))
+    if not result:
+        sample = [
+            {
+                "symbol": str(item.get("symbol", "")),
+                "type": str(item.get("type", "")),
+                "underlying": str(item.get("underlying", "")),
+                "tradeable": item.get("tradeable"),
+                "suspended": item.get("suspended"),
+            }
+            for item in rows[:8] if isinstance(item, dict)
+        ]
+        raise RuntimeError(
+            "Kraken returned no tradable crypto Futures instruments "
+            f"(instruments={len(rows)}, spot_crypto_assets={len(crypto_codes)}, "
+            f"rejected={rejected}, sample={sample})"
+        )
+    LOG.info(
+        "Kraken crypto Futures universe: instruments=%d spot_crypto_assets=%d accepted=%d rejected=%s",
+        len(rows), len(crypto_codes), len(result), rejected,
+    )
+    return result
 def get_tickers(symbol=None):
     params={"symbol":str(symbol).upper()} if symbol else None
     return {
