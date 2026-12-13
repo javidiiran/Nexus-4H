@@ -643,6 +643,33 @@ def run_engine_cycle(state, tickers=None, shared_basket=None):
     if isinstance(shared_basket, dict):
         state["shared_directional_baskets"] = shared_basket.get("directional_baskets", {})
         state["shared_basket_updated_at_ms"] = int(time.time() * 1000)
+        # Start each symbol's 30m final-filter clock at basket entry, even
+        # while this motor's BTC gate is inactive.
+        snapshot_at_ms = int(shared_basket.get("basket_snapshot_at_ms") or time.time() * 1000)
+        entries_by_direction = state.get("basket_entries_by_direction", {})
+        if not isinstance(entries_by_direction, dict):
+            entries_by_direction = {}
+        for basket_direction in ("BUY", "SELL"):
+            side = state["shared_directional_baskets"].get(basket_direction, {})
+            symbols = set()
+            if isinstance(side, dict):
+                for source in ("movers", "adx_er"):
+                    for item in side.get(source, []) or []:
+                        if isinstance(item, (list, tuple)) and item:
+                            symbols.add(str(item[0]).upper())
+            previous = entries_by_direction.get(basket_direction, {})
+            if not isinstance(previous, dict):
+                previous = {}
+            entries_by_direction[basket_direction] = {
+                symbol: {
+                    "entered_at_ms": int(
+                        previous.get(symbol, {}).get("entered_at_ms") or snapshot_at_ms
+                    ),
+                    "direction": basket_direction,
+                }
+                for symbol in symbols
+            }
+        state["basket_entries_by_direction"] = entries_by_direction
     engine_id = MOTOR_ID
     gate_timeframe = "1h"
     engine_version = ENGINE_VERSION
@@ -728,7 +755,10 @@ def run_engine_cycle(state, tickers=None, shared_basket=None):
             }
 
     basket_now_ms = int(time.time() * 1000)
-    old_entries = state.get("basket_entries", {})
+    entries_by_direction = state.get("basket_entries_by_direction", {})
+    if not isinstance(entries_by_direction, dict):
+        entries_by_direction = {}
+    old_entries = entries_by_direction.get(direction, state.get("basket_entries", {}))
     if not isinstance(old_entries, dict):
         old_entries = {}
     new_entries = {}
@@ -759,6 +789,8 @@ def run_engine_cycle(state, tickers=None, shared_basket=None):
             symbol, values, entered_at, direction, selection["sources"]
         )
     state["basket_entries"] = new_entries
+    entries_by_direction[direction] = new_entries
+    state["basket_entries_by_direction"] = entries_by_direction
     cross_time_ms = int(gate["cross"]["time"])
     state["last_basket"] = basket
     state["last_basket_at_ms"] = basket_now_ms
