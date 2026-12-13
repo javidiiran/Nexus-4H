@@ -48,6 +48,13 @@ The exact source files at this baseline remain recoverable from the commit above
 Use commit `92d1cfa24b1b0e9b11671e71d55e527531c43422` as the pinned source baseline (canonical full SHA is listed in the Frozen baseline section). Retrieve the required file at that commit; do not restore the whole repository when only one function needs correction.
 
 
+## BTC Impulse MACD cross confirmation rule (2026-12-13)
+
+- The BTC 1h cross for Motor 1 and BTC 30m cross for Motor 2 must be discovered exclusively from the shared LazyBear Impulse MACD line-versus-signal crossover function `last_closed_cross`.
+- An Impulse MACD value of exactly zero is the neutral/dead-zone state and cannot confirm a crossover on that candle. A neutral current bar must return no confirmed cross, even if a conventional MACD would show a crossover.
+- Do not replace or supplement the BTC cross-discovery source with regular MACD. Keep this rule shared by both motors.
+- The separate regular-MACD asset filter, where present in the signal pipeline, is not a BTC 1h/30m cross detector and must not be used as one.
+
 ## Signal-line pivot filter rule (2026-12-13)
 
 - In both motors, the 5m Impulse MACD signal-line stage uses the same completed pivot/reversal condition as the 1m stage: BUY requires the last two non-flat slopes to be falling then rising; SELL requires rising then falling.
