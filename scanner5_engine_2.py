@@ -433,7 +433,7 @@ def _btc_smc_confirmation(candles_15m, direction, cross_confirmed_ms=None):
     }
 
 
-def _btc_gate(state=None, timeframe="1h", lifecycle_key=None):
+def _btc_gate(state=None, timeframe="1h", lifecycle_key=None, require_1h_alignment=False):
     """Persist BTC cross -> SMC confirmation -> independent five-hour scan lifecycle."""
     state = state if isinstance(state, dict) else {}
     if timeframe not in ("1h", "30m"):
@@ -554,6 +554,35 @@ def _btc_gate(state=None, timeframe="1h", lifecycle_key=None):
     if not cross:
         state[lifecycle_key] = lifecycle
         return inactive(f"BTC {timeframe} Impulse MACD cross not found")
+
+    # Motor 2 only: accept a 30m BTC Impulse MACD cross only when the
+    # latest closed 1h BTC Impulse MACD direction agrees with that cross.
+    if require_1h_alignment:
+        try:
+            btc_1h_alignment = sc.fetch_candles("PF_XBTUSD", "1h")
+            hourly_md, hourly_signal = sc.impulse(btc_1h_alignment)
+            if (not hourly_md or not hourly_signal
+                    or hourly_md[-1] is None or hourly_signal[-1] is None):
+                state[lifecycle_key] = lifecycle
+                return inactive("waiting for valid closed BTC 1h Impulse MACD direction",
+                                cross_direction=cross["direction"])
+            if hourly_md[-1] > hourly_signal[-1]:
+                hourly_direction = "BUY"
+            elif hourly_md[-1] < hourly_signal[-1]:
+                hourly_direction = "SELL"
+            else:
+                hourly_direction = None
+            if hourly_direction != cross["direction"]:
+                state[lifecycle_key] = lifecycle
+                return inactive(
+                    "BTC 30m Impulse MACD cross is not aligned with BTC 1h Impulse MACD",
+                    cross_direction=cross["direction"],
+                    hourly_impulse_direction=hourly_direction or "NEUTRAL",
+                )
+        except Exception as exc:
+            state[lifecycle_key] = lifecycle
+            return inactive("BTC 1h Impulse MACD alignment data unavailable",
+                            cross_direction=cross["direction"], error=str(exc))
 
     cross_time_ms = int(cross["time"])
     cross_confirmed_ms = cross_time_ms + interval_ms
@@ -676,7 +705,7 @@ def run_engine_cycle(state, tickers=None, shared_basket=None):
     gate_timeframe = "30m"
     engine_version = ENGINE_VERSION + "-btc30m"
     lifecycle_key = "btc_scan_lifecycle_30m"
-    gate, gate_report = _btc_gate(state, timeframe=gate_timeframe, lifecycle_key=lifecycle_key)
+    gate, gate_report = _btc_gate(state, timeframe=gate_timeframe, lifecycle_key=lifecycle_key, require_1h_alignment=True)
     if gate is None:
         summary = {
             "report_version": f"scanner5-four-stage-v1-engine-2", "gate": gate_report,
