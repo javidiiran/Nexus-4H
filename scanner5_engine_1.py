@@ -981,6 +981,8 @@ def run_engine_cycle(state, tickers=None, shared_basket=None):
             recent_values = histogram[-7:] if len(histogram) >= 7 else histogram[:]
         except Exception as exc:
             pattern = False
+            mode_one = False
+            mode_two = False
             slopes = []
             recent_values = []
             error = str(exc)
