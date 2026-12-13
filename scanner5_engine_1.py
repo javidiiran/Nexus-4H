@@ -783,7 +783,7 @@ def run_engine_cycle(state, tickers=None, shared_basket=None):
             side = state["shared_directional_baskets"].get(basket_direction, {})
             symbols = set()
             if isinstance(side, dict):
-                for source in ("movers", "adx_er", "daily_movers")
+                for source in ("movers", "adx_er", "daily_movers"):
                     for item in side.get(source, []) or []:
                         if isinstance(item, dict) and item.get("symbol"):
                             symbols.add(str(item["symbol"]).upper())
