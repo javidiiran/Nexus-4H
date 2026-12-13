@@ -20,6 +20,76 @@ STATE_PERSIST_INTERVAL_SECONDS=300
 _LAST_STATE_PUSH_AT=0.0
 _LAST_BASKET_SIGNATURE=None
 TEHRAN=ZoneInfo("Asia/Tehran")
+HEARTBEAT_INTERVAL_SECONDS=60
+
+
+class RuntimeHeartbeat:
+    """Publish runner liveness to a dedicated GitHub issue without touching scanner state."""
+    def __init__(self):
+        self.token=os.getenv("GH_TOKEN") or os.getenv("GITHUB_TOKEN","")
+        self.repo=os.getenv("GITHUB_REPOSITORY","")
+        self.issue=os.getenv("GITHUB_ISSUE_NUMBER","")
+        self.run_id=os.getenv("GITHUB_RUN_ID","")
+        self.run_attempt=os.getenv("GITHUB_RUN_ATTEMPT","")
+        self.lock=threading.Lock()
+        self.stop_event=threading.Event()
+        self.fields={"status":"starting","scan_process":"not_started","scan_pid":None,
+                     "scan_started_epoch":None,"last_cycle_exit":None}
+        self.thread=None
+        self.last_success_epoch=None
+
+    def update(self, **fields):
+        with self.lock:
+            self.fields.update(fields)
+
+    def publish(self):
+        if not (self.token and self.repo and self.issue and self.run_id):
+            LOG.error("Runtime heartbeat disabled: GitHub token/repository/issue/run metadata missing")
+            return False
+        with self.lock:
+            payload=dict(self.fields)
+        now=time.time()
+        payload.update({
+            "service":"scanner5",
+            "run_id":self.run_id,
+            "run_attempt":self.run_attempt,
+            "heartbeat_epoch":int(now),
+            "heartbeat_at":datetime.now(timezone.utc).isoformat(),
+        })
+        try:
+            response=requests.patch(
+                f"https://api.github.com/repos/{self.repo}/issues/{self.issue}",
+                headers={"Authorization":f"Bearer {self.token}",
+                         "Accept":"application/vnd.github+json",
+                         "X-GitHub-Api-Version":"2022-11-28"},
+                json={"body":json.dumps(payload,ensure_ascii=False,indent=2)},
+                timeout=20,
+            )
+            response.raise_for_status()
+            self.last_success_epoch=int(now)
+            return True
+        except Exception:
+            LOG.exception("Runtime heartbeat publish failed")
+            return False
+
+    def loop(self):
+        while not self.stop_event.is_set():
+            self.publish()
+            self.stop_event.wait(HEARTBEAT_INTERVAL_SECONDS)
+
+    def start(self):
+        self.publish()
+        self.thread=threading.Thread(target=self.loop,name="scanner5-heartbeat",daemon=True)
+        self.thread.start()
+
+    def close(self):
+        self.update(status="stopping")
+        self.publish()
+        self.stop_event.set()
+        if self.thread:
+            self.thread.join(timeout=3)
+
+
 
 
 def read_control():
@@ -602,6 +672,8 @@ def _stop_process(process,label):
 
 def run_session():
     control=TelegramControl()
+    heartbeat=RuntimeHeartbeat()
+    heartbeat.start()
     previous_sigterm=signal.getsignal(signal.SIGTERM)
     previous_sigint=signal.getsignal(signal.SIGINT)
     def request_shutdown(signum, frame):
@@ -671,16 +743,21 @@ def run_session():
                 args=["--status-report"] if control.status.is_set() else []
                 if args:control.status.clear()
                 scan_process=_launch(args)
+                heartbeat.update(status="running",scan_process="running",scan_pid=scan_process.pid,
+                                 scan_started_epoch=int(time.time()),scan_mode="status" if args else "automatic")
                 LOG.info("Market scan cycle started%s", " with status report" if args else "")
             elif not control.enabled and scan_process is not None:
                 _stop_process(scan_process,"market scan")
                 scan_process=None
+                heartbeat.update(status="disabled_by_control",scan_process="stopped",scan_pid=None)
                 persist_runtime_state(force=True)
 
             if scan_process is not None and scan_process.poll() is not None:
                 code=scan_process.returncode
                 LOG.info("Market scan cycle finished with exit code %s",code)
                 scan_process=None
+                heartbeat.update(scan_process="idle",scan_pid=None,last_cycle_exit=code,
+                                 last_cycle_finished_epoch=int(time.time()))
                 if code!=0:
                     control.status.set()
                     scan_retry_after=time.monotonic()+30
@@ -701,6 +778,8 @@ def run_session():
         if control.thread:
             control.thread.join(timeout=3)
         persist_runtime_state(force=True)
+        heartbeat.update(status="session_ended",scan_process="stopped",scan_pid=None)
+        heartbeat.close()
         signal.signal(signal.SIGTERM,previous_sigterm)
         signal.signal(signal.SIGINT,previous_sigint)
 
