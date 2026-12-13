@@ -183,9 +183,11 @@ def last_closed_cross(candles):
         if None in (md[i],sg[i],md[i-1],sg[i-1]):continue
         previous=float(md[i-1])-float(sg[i-1])
         current=float(md[i])-float(sg[i])
-        if previous<=0<current:
+        # A crossover is actionable only when the Impulse MACD line itself
+        # is directional; a zero/neutral line must never confirm a signal.
+        if float(md[i])>0 and previous<=0<current:
             return {"direction":"BUY","time":candles[i].time,"index":i}
-        if previous>=0>current:
+        if float(md[i])<0 and previous>=0>current:
             return {"direction":"SELL","time":candles[i].time,"index":i}
     return None
 @contextmanager
