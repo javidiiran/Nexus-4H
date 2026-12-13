@@ -1350,6 +1350,42 @@ def report_heading(report_type, engine_id, report_number=None):
     return f"گزارش | موتور {engine_id}"
 
 
+def shared_basket_counts(state):
+    """Count the shared BUY/SELL baskets independently of the BTC scan gate."""
+    shared = state.get("shared_directional_baskets")
+    if not isinstance(shared, dict) or not shared:
+        snapshot = state.get("last_baskets")
+        if isinstance(snapshot, dict) and isinstance(snapshot.get("directions"), dict):
+            shared = snapshot["directions"]
+    if not isinstance(shared, dict):
+        return {}
+    counts = {}
+    for direction in ("BUY", "SELL"):
+        side = shared.get(direction, {})
+        if not isinstance(side, dict):
+            side = {}
+        def symbols(rows):
+            output = []
+            for row in rows if isinstance(rows, (list, tuple)) else []:
+                if isinstance(row, dict):
+                    symbol = row.get("symbol")
+                elif isinstance(row, (list, tuple)) and row:
+                    symbol = row[0]
+                else:
+                    symbol = None
+                if symbol:
+                    output.append(str(symbol).upper())
+            return output
+        movers = symbols(side.get("movers", []))
+        adx_er = symbols(side.get("adx_er", []))
+        counts[direction] = {
+            "movers": len(movers),
+            "adx_er": len(adx_er),
+            "union": len(set(movers + adx_er)),
+        }
+    return counts
+
+
 def build_message(signals,state,tickers,manual=False,basket=None,engine_id=1):
     reports_by_engine=state.get("last_filter_reports",{})
     engine_report=reports_by_engine.get(str(engine_id),{}) if isinstance(reports_by_engine,dict) else {}
@@ -1366,6 +1402,17 @@ def build_message(signals,state,tickers,manual=False,basket=None,engine_id=1):
         if sym=="PF_XAUTUSD":lines.extend(["","━━ XAUT / GOLD STATUS ━━"])
         lines.append(txt)
         lines.extend(report_indicator_lines(sym))
+    # Basket inventory is a shared live input and remains populated even when
+    # a motor's BTC gate is inactive; never derive it from the gated scan funnel.
+    basket_counts = shared_basket_counts(state)
+    if basket_counts:
+        lines.extend(["", "━━ SHARED DIRECTIONAL BASKETS ━━"])
+        for direction in ("BUY", "SELL"):
+            row = basket_counts[direction]
+            lines.append(
+                f"{direction} | سبد رشد/افت ۶ساعته: {row['movers']} | "
+                f"سبد ADX+ER: {row['adx_er']} | اجتماع بدون تکرار: {row['union']}"
+            )
     if manual:
         snapshot = state.get("last_baskets") if isinstance(state.get("last_baskets"), dict) else {}
         lifecycle_key = "btc_scan_lifecycle" if int(engine_id)==1 else "btc_scan_lifecycle_30m"
@@ -1428,15 +1475,28 @@ def build_message(signals,state,tickers,manual=False,basket=None,engine_id=1):
         # scan's sequential filter funnel and per-stage rejections.
         lines.extend(["","━━ LAST CYCLE FILTER RESULTS ━━"])
         fr=engine_report or state.get("last_filter_report")
-        lines.append(
-            f"سبد رشد/افت ۶ساعته: {fr.get('mover_basket_size',0) if isinstance(fr,dict) else 0} | "
-            f"سبد ADX+ER شش‌ساعته: {fr.get('adx_er_basket_size',0) if isinstance(fr,dict) else 0} | "
-            f"اجتماع سبدهای مجاز: {fr.get('basket_size',0) if isinstance(fr,dict) else 0} | "
-            f"قبلاً سیگنال‌شده در همین ورود: {fr.get('already_signaled_in_basket',0) if isinstance(fr,dict) else 0} | "
-            f"ورودی فیلتر اول: {fr.get('eligible_filter_input',0) if isinstance(fr,dict) else 0} | "
-            f"خطاهای داده: {fr.get('data_errors',0) if isinstance(fr,dict) else 0} | "
-            f"سیگنال‌های همان چرخه: {fr.get('confirmed_signals',0) if isinstance(fr,dict) else 0}"
-        )
+        if basket_counts:
+            lines.append(
+                f"ورودی واقعی فیلتر اول در این چرخه: "
+                f"{fr.get('eligible_filter_input',0) if isinstance(fr,dict) else 0} | "
+                f"قبلاً سیگنال‌شده در همین ورود: "
+                f"{fr.get('already_signaled_in_basket',0) if isinstance(fr,dict) else 0} | "
+                f"خطاهای داده: {fr.get('data_errors',0) if isinstance(fr,dict) else 0} | "
+                f"سیگنال‌های همان چرخه: "
+                f"{fr.get('confirmed_signals',0) if isinstance(fr,dict) else 0}"
+            )
+            if isinstance(fr, dict) and not (fr.get("gate") or {}).get("active"):
+                lines.append("عدم ورود ارز به فیلترها در این چرخه ناشی از غیرفعال‌بودن دروازه BTC است؛ سبدهای BUY و SELL بالا همچنان آماده‌اند.")
+        else:
+            lines.append(
+                f"سبد رشد/افت ۶ساعته: {fr.get('mover_basket_size',0) if isinstance(fr,dict) else 0} | "
+                f"سبد ADX+ER شش‌ساعته: {fr.get('adx_er_basket_size',0) if isinstance(fr,dict) else 0} | "
+                f"اجتماع سبدهای مجاز: {fr.get('basket_size',0) if isinstance(fr,dict) else 0} | "
+                f"قبلاً سیگنال‌شده در همین ورود: {fr.get('already_signaled_in_basket',0) if isinstance(fr,dict) else 0} | "
+                f"ورودی فیلتر اول: {fr.get('eligible_filter_input',0) if isinstance(fr,dict) else 0} | "
+                f"خطاهای داده: {fr.get('data_errors',0) if isinstance(fr,dict) else 0} | "
+                f"سیگنال‌های همان چرخه: {fr.get('confirmed_signals',0) if isinstance(fr,dict) else 0}"
+            )
         if isinstance(fr,dict) and str(fr.get("report_version","")).startswith("scanner5-four-stage-v1"):
             gate=fr.get("gate",{})
             lines.append("دروازه BTC: "+("فعال" if gate.get("active") else str(gate.get("reason","نامشخص"))))
