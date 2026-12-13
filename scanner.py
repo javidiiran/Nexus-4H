@@ -177,9 +177,13 @@ def impulse(candles):
         else:md.append(0.0)
     return md,sma(md,IMPULSE_SIGNAL_LENGTH)
 def last_closed_cross(candles):
+    """Find the newest closed Impulse MACD line/signal cross; neutral impulse bars cannot confirm."""
     md,sg=impulse(candles)
     for i in range(len(candles)-1,0,-1):
         if None in (md[i],sg[i],md[i-1],sg[i-1]):continue
+        # LazyBear Impulse MACD is exactly zero inside its neutral range.
+        # A regular-MACD-style crossover must never be inferred from that flat state.
+        if float(md[i]) == 0.0:continue
         p=float(md[i-1])-float(sg[i-1]);c=float(md[i])-float(sg[i])
         if p<=0<c:return {"direction":"BUY","time":candles[i].time,"index":i}
         if p>=0>c:return {"direction":"SELL","time":candles[i].time,"index":i}
