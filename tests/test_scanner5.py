@@ -299,6 +299,18 @@ class Scanner5EngineTests(unittest.TestCase):
             self.assertIn("BITCOIN", send.call_args.args[0])
             self.assertIn("𝗘𝗡𝗗𝗘𝗗", send.call_args.args[0])
 
+    def test_newest_reversal_cross_uses_closed_impulse_transitions_after_opening_cross(self):
+        candles = sample_candles()
+        for module in (engine1, engine2):
+            with patch.object(module.sc, "impulse",
+                              return_value=([0.0, 2.0, 0.0, -1.0], [1.0, 1.0, 1.0, 1.0])):
+                cross = module._newest_reversal_cross(
+                    candles[:4], int(candles[0].time), "BUY"
+                )
+            self.assertIsNotNone(cross)
+            self.assertEqual(cross["direction"], "SELL")
+            self.assertEqual(cross["index"], 2)
+
     def test_opposite_cross_ends_old_window_then_evaluates_new_window_in_both_motors(self):
         now_ms = int(time.time() * 1000)
         candles = sample_candles()
@@ -320,6 +332,7 @@ class Scanner5EngineTests(unittest.TestCase):
             }}
             with patch.object(module.time, "time", return_value=now_ms / 1000), \
                  patch.object(scanner, "fetch_candles", return_value=candles), \
+                 patch.object(module, "_newest_reversal_cross", return_value=opposite), \
                  patch.object(scanner, "last_closed_cross", side_effect=[opposite, opposite]), \
                  patch.object(scanner, "calculate_technical_rating", return_value="SELL"), \
                  patch.object(scanner, "impulse", return_value=([0.0], [1.0])), \
