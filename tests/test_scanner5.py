@@ -91,52 +91,52 @@ class Scanner5SharedBasketStartupTests(unittest.TestCase):
 
 class Scanner5DirectionalBasketDisplayTests(unittest.TestCase):
     def test_shared_snapshot_keeps_buy_and_sell_lists_separate_and_ranked(self):
+        hour = 1_800_000_000_000
         state = {
+            "six_hour_universe_cache": {"complete": True, "refresh_bucket_start_ms": hour, "metrics": {}},
+            "directional_baskets_bucket_start_ms": hour,
             "directional_baskets": {
-                "BUY": {"movers": [{"rank": 1, "symbol": "PF_BUY"}], "adx_er": []},
-                "SELL": {"movers": [{"rank": 1, "symbol": "PF_SELL"}], "adx_er": []},
+                "BUY": {
+                    "movers": [{"rank": 1, "symbol": "PF_BUY", "direction": "BUY"}],
+                    "adx_er": [{"rank": 1, "symbol": "PF_BUY_ADX", "direction": "BUY"}],
+                },
+                "SELL": {
+                    "movers": [{"rank": 1, "symbol": "PF_SELL", "direction": "SELL"}],
+                    "adx_er": [{"rank": 1, "symbol": "PF_SELL_ADX", "direction": "SELL"}],
+                },
             },
-            "directional_baskets_bucket_start_ms": 1_800_000_000_000,
         }
-        class Dummy:
-            pass
         cache, ranked = scanner.ensure_shared_directional_baskets(
-            Dummy, state, {}, now_ms=1_800_000_010_000
+            engine1, state, {}, now_ms=hour + 10_000
         )
         snapshot = state["last_baskets"]
         self.assertEqual(snapshot["direction"], "BOTH")
         self.assertEqual(snapshot["directions"]["BUY"]["movers"][0]["symbol"], "PF_BUY")
         self.assertEqual(snapshot["directions"]["SELL"]["movers"][0]["symbol"], "PF_SELL")
+        self.assertEqual(snapshot["directions"]["BUY"]["adx_er"][0]["symbol"], "PF_BUY_ADX")
+        self.assertEqual(snapshot["directions"]["SELL"]["adx_er"][0]["symbol"], "PF_SELL_ADX")
         self.assertEqual(snapshot["directions"]["BUY"]["movers"][0]["rank"], 1)
         self.assertEqual(snapshot["directions"]["SELL"]["movers"][0]["rank"], 1)
 
 
 
 class Scanner5CompleteDirectionalBasketTests(unittest.TestCase):
-    def test_missing_adx_er_side_is_not_ready_and_scan_must_not_start(self):
-        class FakeEngine:
-            @staticmethod
-            def _refresh_six_hour_universe(state, excluded):
-                return {"complete": True, "refresh_bucket_start_ms": self.hour,
-                        "metrics": {}}
-            @staticmethod
-            def _select_allowed_baskets(direction, metrics, excluded, exclusions):
-                return ([(f"PF_{direction}", 1.0, {"six_hour_change": 1.0})], [])
-            @staticmethod
-            def _basket_rows(ranked, source, direction):
-                return [{"rank": 1, "symbol": ranked[0][0], "direction": direction}] if ranked else []
+    def test_each_direction_is_ready_when_at_least_one_candidate_source_is_populated(self):
+        hour = 1_800_000_000_000
         state = {
-            "six_hour_universe_cache": {
-                "complete": True, "refresh_bucket_start_ms": self.hour, "metrics": {},
-            },
-            "directional_baskets_bucket_start_ms": self.hour,
+            "six_hour_universe_cache": {"complete": True, "refresh_bucket_start_ms": hour, "metrics": {}},
+            "directional_baskets_bucket_start_ms": hour,
             "directional_baskets": {
-                "BUY": {"movers": [{"symbol": "PF_BUY"}], "adx_er": []},
-                "SELL": {"movers": [{"symbol": "PF_SELL"}], "adx_er": [{"symbol": "PF_SELL"}]},
+                "BUY": {"movers": [{"symbol": "PF_BUY", "direction": "BUY"}], "adx_er": []},
+                "SELL": {"movers": [], "adx_er": [{"symbol": "PF_SELL", "direction": "SELL"}]},
             },
         }
-        with self.assertRaises(RuntimeError):
-            scanner.ensure_shared_directional_baskets(FakeEngine, state, {}, now_ms=self.now)
+        cache, ranked = scanner.ensure_shared_directional_baskets(
+            engine1, state, {}, now_ms=hour + 1_000
+        )
+        self.assertTrue(ranked["BUY"]["movers"])
+        self.assertTrue(ranked["SELL"]["adx_er"])
+        self.assertEqual(state["last_baskets"]["direction"], "BOTH")
 
 
 
