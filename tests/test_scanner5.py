@@ -139,9 +139,12 @@ class Scanner5SharedBasketStartupTests(unittest.TestCase):
         tickers = {
             **{f"PF_UP{i}": {"change24h": float(i)} for i in range(1, 13)},
             **{f"PF_DOWN{i}": {"change24h": -float(i)} for i in range(1, 13)},
+            "PF_NONCRYPTO": {"change24h": 99.0},
         }
+        allowed = set(tickers) - {"PF_NONCRYPTO"}
         baskets = scanner.build_shared_directional_baskets(
             engine1, {"complete": True, "metrics": {}}, tickers,
+            allowed_symbols=allowed,
         )
         self.assertEqual(
             [x[0] for x in baskets["BUY"]["daily_movers"]],
