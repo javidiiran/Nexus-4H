@@ -910,7 +910,7 @@ def run_engine_cycle(state, tickers=None, shared_basket=None):
     counts["sqzmom_15m"]["rejected"] = counts["sqzmom_15m"]["entered"]-counts["sqzmom_15m"]["passed"]
     current = next_symbols
 
-    # Stage 3: the asset's own 5m Impulse MACD cross and signal-line slope must align.
+    # Stage 3: the asset's own latest closed 5m Impulse cross and signal-line slope must align.
     next_symbols = []
     expected = 1 if direction == "BUY" else -1
     for symbol in current:
@@ -920,14 +920,26 @@ def run_engine_cycle(state, tickers=None, shared_basket=None):
         try:
             candles = sc.fetch_candles(symbol, "5m")
             line = _impulse_signal_line(candles)
-            slope = (1 if line[-1] > line[-2] else -1 if line[-1] < line[-2] else 0) if len(line) >= 2 and line[-1] is not None and line[-2] is not None else 0
+            slope = (
+                1 if line[-1] > line[-2] else
+                -1 if line[-1] < line[-2] else 0
+            ) if len(line) >= 2 and line[-1] is not None and line[-2] is not None else 0
+            asset_cross = sc.last_closed_cross(candles)
+            cross_direction = asset_cross.get("direction") if asset_cross else None
         except Exception as exc:
             slope = 0
+            cross_direction = None
+            asset_cross = None
             error = str(exc)
         if error:
             stage_data_errors += 1
-        passed = slope == expected
-        _stage_record(item, "impulse_signal_slope_5m", passed, slope=slope, error=error)
+        passed = slope == expected and cross_direction == direction
+        _stage_record(
+            item, "impulse_signal_slope_5m", passed,
+            slope=slope, asset_cross_direction=cross_direction,
+            asset_cross_time_ms=asset_cross.get("time") if asset_cross else None,
+            error=error,
+        )
         if passed:
             counts["impulse_signal_slope_5m"]["passed"] += 1
             next_symbols.append(symbol)
