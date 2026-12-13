@@ -1502,34 +1502,38 @@ class Scanner5MotorAlignmentAndDailyMaintenanceTests(unittest.TestCase):
         self.assertIn("صعودی", line1)
         self.assertIn("صعودی", line2)
 
-    def test_clear_today_preserves_previous_days_and_emitted_dedupe_keys(self):
+    def test_clear_all_signals_clears_both_motors_and_pending_but_preserves_dedupe(self):
         now = datetime.now(continuous.TEHRAN)
+        old_ms = int((now - timedelta(days=30)).timestamp() * 1000)
         today_ms = int(now.timestamp() * 1000)
-        yesterday_ms = int((now - timedelta(days=1)).timestamp() * 1000)
         state = {
             "engines": {
                 "1": {
                     "daily_signal_history": [
                         {"symbol": "PF_TODAY1", "signal_time_ms": today_ms},
-                        {"symbol": "PF_OLD1", "signal_time_ms": yesterday_ms},
+                        {"symbol": "PF_OLD1", "signal_time_ms": old_ms},
                     ],
                     "pending_signal_report": [
-                        {"symbol": "PF_TODAY_PENDING", "signal_time_ms": today_ms},
-                        {"symbol": "PF_OLD_PENDING", "signal_time_ms": yesterday_ms},
+                        {"symbol": "PF_PENDING1", "signal_time_ms": today_ms},
                     ],
                     "emitted_cross_keys": ["keep-engine-1"],
                 },
                 "2": {
                     "daily_signal_history": [
                         {"symbol": "PF_TODAY2", "signal_time_ms": today_ms},
-                        {"symbol": "PF_OLD2", "signal_time_ms": yesterday_ms},
+                        {"symbol": "PF_OLD2", "signal_time_ms": old_ms},
+                    ],
+                    "pending_signal_report": [
+                        {"symbol": "PF_PENDING2", "signal_time_ms": today_ms},
                     ],
                     "emitted_cross_keys": ["keep-engine-2"],
                 },
             },
             "daily_signal_history": [
-                {"symbol": "PF_TODAY_LEGACY", "signal_time_ms": today_ms},
-                {"symbol": "PF_OLD_LEGACY", "signal_time_ms": yesterday_ms},
+                {"symbol": "PF_LEGACY", "signal_time_ms": old_ms},
+            ],
+            "pending_signal_report": [
+                {"symbol": "PF_LEGACY_PENDING", "signal_time_ms": today_ms},
             ],
             "emitted_cross_keys": ["keep-global"],
         }
@@ -1543,19 +1547,54 @@ class Scanner5MotorAlignmentAndDailyMaintenanceTests(unittest.TestCase):
             control.clear_history()
 
         for engine_id in ("1", "2"):
-            history = state["engines"][engine_id]["daily_signal_history"]
-            self.assertTrue(all(item["signal_time_ms"] == yesterday_ms for item in history))
-            self.assertEqual(state["engines"][engine_id]["emitted_cross_keys"],
-                             [f"keep-engine-{engine_id}"])
-        self.assertEqual(
-            state["engines"]["1"]["pending_signal_report"],
-            [{"symbol": "PF_OLD_PENDING", "signal_time_ms": yesterday_ms}],
-        )
-        self.assertEqual(state["daily_signal_history"],
-                         [{"symbol": "PF_OLD_LEGACY", "signal_time_ms": yesterday_ms}])
+            self.assertEqual(state["engines"][engine_id]["daily_signal_history"], [])
+            self.assertNotIn("pending_signal_report", state["engines"][engine_id])
+            self.assertTrue(state["engines"][engine_id]["emitted_cross_keys"])
+        self.assertEqual(state["daily_signal_history"], [])
+        self.assertNotIn("pending_signal_report", state)
         self.assertEqual(state["emitted_cross_keys"], ["keep-global"])
-        self.assertIn(now.date().isoformat(), state["daily_history_clear_at_ms_by_date"])
+        self.assertGreater(state["signal_history_cleared_at_ms"], 0)
         api.assert_called_once()
+
+    def test_global_signal_clear_wins_against_stale_scan_state(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "state.json"
+            original_path, original_lock = scanner.STATE_PATH, scanner.STATE_LOCK_PATH
+            scanner.STATE_PATH = path
+            scanner.STATE_LOCK_PATH = path.with_suffix(".json.lock")
+            try:
+                clear_at = int(time.time() * 1000)
+                path.write_text(
+                    __import__("json").dumps({"scanner5_v1": {
+                        "signal_history_cleared_at_ms": clear_at,
+                        "engines": {
+                            "1": {"daily_signal_history": [], "emitted_cross_keys": ["keep1"]},
+                            "2": {"daily_signal_history": [], "emitted_cross_keys": ["keep2"]},
+                        },
+                        "daily_signal_history": [],
+                    }}),
+                    encoding="utf-8",
+                )
+                stale = {
+                    "engines": {
+                        "1": {"daily_signal_history": [
+                            {"symbol": "PF_STALE1", "signal_time_ms": clear_at - 10}],
+                            "emitted_cross_keys": ["keep1"]},
+                        "2": {"daily_signal_history": [
+                            {"symbol": "PF_STALE2", "signal_time_ms": clear_at - 10}],
+                            "emitted_cross_keys": ["keep2"]},
+                    },
+                    "daily_signal_history": [
+                        {"symbol": "PF_STALE_LEGACY", "signal_time_ms": clear_at - 10}],
+                }
+                merged = scanner.save_state(stale)
+                self.assertEqual(merged["daily_signal_history"], [])
+                for engine_id in ("1", "2"):
+                    self.assertEqual(merged["engines"][engine_id]["daily_signal_history"], [])
+                    self.assertTrue(merged["engines"][engine_id]["emitted_cross_keys"])
+            finally:
+                scanner.STATE_PATH = original_path
+                scanner.STATE_LOCK_PATH = original_lock
 
     def test_daily_aggregate_is_not_due_before_2350_tehran(self):
         with patch.object(continuous, "daily_report_sent", return_value=False):
