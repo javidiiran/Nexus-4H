@@ -19,9 +19,9 @@ BTC_CROSS_MAX_AGE_CANDLES = 10
 BTC_WINDOW_CANDLES = 10
 BTC_WINDOW_INTERVAL_MS = (60 if MOTOR_ID == 1 else 30) * 60 * 1000
 BTC_WINDOW_MS = BTC_WINDOW_CANDLES * BTC_WINDOW_INTERVAL_MS
-STAGES = ("sqzmom_15m", "impulse_signal_slope_5m", "impulse_pivot_1m")
+STAGES = ("macd_signal_slope_15m", "impulse_signal_slope_5m", "impulse_pivot_1m")
 STAGE_LABELS = {
-    "sqzmom_15m": "۱) دو شیب غیرصفر آخر هیستوگرام SQZMOM پانزده‌دقیقه‌ای",
+    "macd_signal_slope_15m": "۱) هم‌جهتی شیب خط سیگنال MACD پانزده‌دقیقه‌ای",
     "impulse_signal_slope_5m": "۲) هم‌جهتی شیب خط سیگنال Impulse MACD پنج‌دقیقه‌ای",
     "impulse_pivot_1m": "۳) چرخش خط سیگنال Impulse MACD یک‌دقیقه‌ای در مهلت ۳۰ دقیقه",
 }
@@ -327,76 +327,27 @@ def _linreg_endpoint(values):
     return ymean + slope * ((n - 1) - xmean)
 
 
-def sqzmom_histogram(candles, length=20):
-    """LazyBear-style SQZMOM histogram from fully closed OHLC candles."""
-    highs = [c.high for c in candles]
-    lows = [c.low for c in candles]
-    closes = [c.close for c in candles]
-    out = [None] * len(candles)
-    if len(candles) < length:
-        return out
-    close_sma = sc.sma(closes, length)
-    for i in range(length-1, len(candles)):
-        hh = max(highs[i-length+1:i+1])
-        ll = min(lows[i-length+1:i+1])
-        if close_sma[i] is None:
-            continue
-        baseline = ((hh + ll) / 2.0 + float(close_sma[i])) / 2.0
-        source = [closes[j] - (
-            (max(highs[j-length+1:j+1]) + min(lows[j-length+1:j+1])) / 2.0
-            + float(close_sma[j])
-        ) / 2.0 for j in range(i-length+1, i+1) if close_sma[j] is not None]
-        if len(source) == length:
-            out[i] = _linreg_endpoint(source)
-    return out
+def _macd_signal_line_12_26_9(candles):
+    """Return the standard MACD(12, 26, 9) signal line for closed candles."""
+    closes = [float(c.close) for c in candles]
+    if not closes:
+        return []
+    fast = sc.ema(closes, 12)
+    slow = sc.ema(closes, 26)
+    macd_line = [
+        float(fast_value) - float(slow_value)
+        for fast_value, slow_value in zip(fast, slow)
+    ]
+    return sc.ema(macd_line, 9)
 
 
-def _last_two_nonzero_slopes(values):
-    """Return the two latest non-zero consecutive-point slopes, oldest first."""
-    slopes = []
-    clean = []
-    for value in values:
-        number = _num(value)
-        if number is None:
-            clean.append(None)
-        else:
-            clean.append(number)
-    for left, right in zip(clean, clean[1:]):
-        if left is None or right is None:
-            continue
-        delta = right - left
-        if delta > 0:
-            slopes.append(1)
-        elif delta < 0:
-            slopes.append(-1)
-        # A zero slope is deliberately ignored.
-    return slopes[-2:] if len(slopes) >= 2 else []
-
-
-def _pivot_pattern(values, direction):
-    """Mode 1: the latest two non-zero slopes are BUY down/up or SELL up/down."""
-    slopes = _last_two_nonzero_slopes(values)
-    if len(slopes) != 2 or direction not in ("BUY", "SELL"):
-        return False
-    expected = [-1, 1] if direction == "BUY" else [1, -1]
-    return slopes == expected
-
-
-def _recent_seven_pivot_pattern(values, direction):
-    """Mode 2: in the last seven closed tips, an opposite slope precedes the final directional slope."""
-    if direction not in ("BUY", "SELL") or len(values) < 7:
-        return False
-    recent = [_num(value) for value in values[-7:]]
-    if any(value is None for value in recent):
-        return False
-    slopes = []
-    for left, right in zip(recent, recent[1:]):
-        delta = right - left
-        slopes.append(1 if delta > 0 else -1 if delta < 0 else 0)
-    final_slope = slopes[-1]
-    if direction == "SELL":
-        return final_slope == -1 and 1 in slopes[:-1]
-    return final_slope == 1 and -1 in slopes[:-1]
+def _latest_slope_direction(values):
+    """Return +1 for rising, -1 for falling, and 0 for flat/insufficient data."""
+    clean = [_num(value) for value in values if _num(value) is not None]
+    if len(clean) < 2:
+        return 0
+    delta = clean[-1] - clean[-2]
+    return 1 if delta > 0 else -1 if delta < 0 else 0
 
 
 def _impulse_signal_line(candles):
@@ -965,40 +916,40 @@ def run_engine_cycle(state, tickers=None, shared_basket=None):
     initial_filter_input = len(current)
     stage_data_errors = 0
 
-    # Stage 1: latest two non-zero 15m SQZMOM histogram-tip slopes form a directional pivot.
+    # Stage 1: the standard 15m MACD signal line must slope in the signal direction.
     next_symbols = []
+    expected_slope = 1 if direction == "BUY" else -1
     for symbol in current:
         item = results[symbol]
-        counts["sqzmom_15m"]["entered"] += 1
+        counts["macd_signal_slope_15m"]["entered"] += 1
         error = None
         try:
             candles = sc.fetch_candles(symbol, "15m")
-            histogram = sqzmom_histogram(candles)
-            mode_one = _pivot_pattern(histogram, direction)
-            mode_two = _recent_seven_pivot_pattern(histogram, direction)
-            pattern = mode_one or mode_two
-            slopes = _last_two_nonzero_slopes(histogram)
-            recent_values = histogram[-7:] if len(histogram) >= 7 else histogram[:]
+            signal_line = _macd_signal_line_12_26_9(candles)
+            slope_direction = _latest_slope_direction(signal_line)
+            passed = slope_direction == expected_slope
+            recent_values = signal_line[-3:] if len(signal_line) >= 3 else signal_line[:]
         except Exception as exc:
-            pattern = False
-            mode_one = False
-            mode_two = False
-            slopes = []
+            passed = False
+            slope_direction = 0
             recent_values = []
             error = str(exc)
         if error:
             stage_data_errors += 1
         _stage_record(
-            item, "sqzmom_15m", pattern,
-            latest_nonzero_slopes=slopes, recent_histogram_tips=recent_values,
-            mode_one_pivot=mode_one, mode_two_recent_seven=mode_two,
-            required_slopes=[-1, 1] if direction == "BUY" else [1, -1],
+            item, "macd_signal_slope_15m", passed,
+            latest_signal_line_values=recent_values,
+            slope_direction=slope_direction,
+            required_slope=expected_slope,
             error=error,
         )
-        if pattern:
-            counts["sqzmom_15m"]["passed"] += 1
+        if passed:
+            counts["macd_signal_slope_15m"]["passed"] += 1
             next_symbols.append(symbol)
-    counts["sqzmom_15m"]["rejected"] = counts["sqzmom_15m"]["entered"]-counts["sqzmom_15m"]["passed"]
+    counts["macd_signal_slope_15m"]["rejected"] = (
+        counts["macd_signal_slope_15m"]["entered"]
+        - counts["macd_signal_slope_15m"]["passed"]
+    )
     current = next_symbols
 
     # Stage 2: the asset's own latest closed 5m Impulse cross and signal-line slope must align.
@@ -1119,8 +1070,8 @@ def run_engine_cycle(state, tickers=None, shared_basket=None):
     counts["impulse_pivot_1m"]["rejected"] = counts["impulse_pivot_1m"]["entered"]-counts["impulse_pivot_1m"]["passed"]
 
     chain_valid = (
-        initial_filter_input == counts["sqzmom_15m"]["entered"]
-        and counts["sqzmom_15m"]["passed"] == counts["impulse_signal_slope_5m"]["entered"]
+        initial_filter_input == counts["macd_signal_slope_15m"]["entered"]
+        and counts["macd_signal_slope_15m"]["passed"] == counts["impulse_signal_slope_5m"]["entered"]
         and counts["impulse_signal_slope_5m"]["passed"] == counts["impulse_pivot_1m"]["entered"]
     )
     summary = {
@@ -1146,8 +1097,8 @@ def run_engine_cycle(state, tickers=None, shared_basket=None):
             )
         ),
         "chain_checks": {
-            "basket_to_sqzmom": counts["sqzmom_15m"]["entered"] + already_signaled == len(basket),
-            "sqzmom_to_impulse5m": counts["sqzmom_15m"]["passed"] == counts["impulse_signal_slope_5m"]["entered"],
+            "basket_to_macd15m": counts["macd_signal_slope_15m"]["entered"] + already_signaled == len(basket),
+            "macd15m_to_impulse5m": counts["macd_signal_slope_15m"]["passed"] == counts["impulse_signal_slope_5m"]["entered"],
             "impulse5m_to_impulse1m": counts["impulse_signal_slope_5m"]["passed"] == counts["impulse_pivot_1m"]["entered"],
             "last_stage_to_signals": counts["impulse_pivot_1m"]["passed"] == len(signals),
         },
