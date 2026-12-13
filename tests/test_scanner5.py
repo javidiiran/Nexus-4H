@@ -950,8 +950,8 @@ class Scanner5ReportTests(unittest.TestCase):
                 "final_pass": 0, "chain_valid": True,
             },
         }
-        with patch.object(scanner, "context_text", return_value="market status"), \\
-             patch.object(scanner, "report_indicator_lines", return_value=[]):
+        with (patch.object(scanner, "context_text", return_value="market status"),
+              patch.object(scanner, "report_indicator_lines", return_value=[])):
             report = scanner.build_message([], state, {}, manual=True)
         self.assertIn("BUY | سبد رشد/افت ۶ساعته: 10 | سبد ADX+ER: 10 | اجتماع بدون تکرار: 20", report)
         self.assertIn("SELL | سبد رشد/افت ۶ساعته: 10 | سبد ADX+ER: 10 | اجتماع بدون تکرار: 20", report)
