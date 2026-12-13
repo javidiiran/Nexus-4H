@@ -257,6 +257,48 @@ class Scanner5CompleteDirectionalBasketTests(unittest.TestCase):
                             for item in state["directional_baskets_incomplete"]))
         self.assertFalse(state["six_hour_universe_cache"]["complete"])
 
+    def test_incomplete_24h_snapshot_is_refreshed_before_publishing_daily_baskets(self):
+        hour = 1_800_000_000_000
+        metrics = {}
+        instruments = []
+        fresh_tickers = {}
+        for direction in ("BUY", "SELL"):
+            positive = direction == "BUY"
+            for i in range(10):
+                symbol = f"PF_{direction}_6H_{i}"
+                instruments.append(symbol)
+                metrics[symbol] = {
+                    "six_hour_change": float(i + 1) if positive else -float(i + 1),
+                    "adx": 25.0, "plus_di": 30.0 if positive else 10.0,
+                    "minus_di": 10.0 if positive else 30.0,
+                    "er": 0.5 if positive else -0.5,
+                    "score": 12.5, "direction": direction,
+                }
+                daily_symbol = f"PF_{direction}_24H_{i}"
+                instruments.append(daily_symbol)
+                fresh_tickers[daily_symbol] = {
+                    "change24h": float(i + 1) if positive else -float(i + 1)
+                }
+        cache = {
+            "complete": True, "refresh_bucket_start_ms": hour,
+            "bucket_start_ms": hour, "metrics": metrics,
+            "pending": [], "failed": [],
+        }
+        state = {"six_hour_universe_cache": cache}
+        with patch.object(scanner, "get_instruments", return_value=instruments), \\
+             patch.object(engine1, "_refresh_six_hour_universe", return_value=cache), \\
+             patch.object(scanner, "get_tickers", return_value=fresh_tickers) as refresh:
+            _, ranked = scanner.ensure_shared_directional_baskets(
+                engine1, state, {}, now_ms=hour + 1_000
+            )
+        refresh.assert_called_once()
+        for direction in ("BUY", "SELL"):
+            self.assertEqual(len(ranked[direction]["movers"]), 10)
+            self.assertEqual(len(ranked[direction]["adx_er"]), 10)
+            self.assertEqual(len(ranked[direction]["daily_movers"]), 10)
+        self.assertEqual(state["directional_baskets_incomplete"], [])
+        self.assertTrue(state["six_hour_universe_cache"]["complete"])
+
     def test_each_direction_requires_all_six_complete_top_ten_lists(self):
         hour = 1_800_000_000_000
         state = {
