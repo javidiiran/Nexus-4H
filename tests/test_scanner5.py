@@ -1643,8 +1643,8 @@ class Scanner5WorkflowContinuityTests(unittest.TestCase):
         self.assertIn("group: scanner5-live", scan_job)
         self.assertIn("cancel-in-progress: false", scan_job)
         self.assertIn("group: scanner5-orchestrator", content)
-        self.assertIn("cancel-in-progress: false", content.split("jobs:", 1)[0])
-        self.assertEqual(content.count("Cancelling older Scanner 5 run"), 2)
+        self.assertIn("cancel-in-progress: true", content.split("jobs:", 1)[0])
+        self.assertEqual(content.count("Clean inactive runs"), 0)
         self.assertNotIn("Preserving active Scanner 5 run", content)
         self.assertIn("ref: main", scan_job)
         self.assertNotIn("Queue the next continuous session", scan_job)
@@ -1655,13 +1655,13 @@ class Scanner5WorkflowContinuityTests(unittest.TestCase):
         self.assertIn("Queue the next continuous session even if the scan job times out", continue_job)
         self.assertIn("gh workflow run scanner5-live.yml --ref main", continue_job)
         self.assertIn("validation_retry", content)
-        self.assertEqual(content.count("Preserving completed run"), 2)
+        self.assertEqual(content.count("Preserving completed run"), 0)
         self.assertLessEqual(continuous.SESSION_MINUTES, 340)
         self.assertIn("needs.validate.result == 'failure'", content)
         self.assertIn("inputs.validation_retry != true", content)
         self.assertIn('gh workflow run scanner5-live.yml --ref main --repo "$GITHUB_REPOSITORY" -f validation_retry=true', content)
-        self.assertEqual(content.count('if [[ "$run_id" -lt "$GITHUB_RUN_ID" ]]; then'), 2)
-        self.assertEqual(content.count("Preserving newer run"), 2)
+        self.assertEqual(content.count('if [[ "$run_id" -lt "$GITHUB_RUN_ID" ]]; then'), 0)
+        self.assertEqual(content.count("Preserving newer run"), 0)
 
 
 
