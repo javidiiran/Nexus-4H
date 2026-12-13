@@ -1857,7 +1857,7 @@ def _build_scan_diagnostics(state, cache, directional_baskets, per_engine, ticke
     )
     return {
         "schema_version": 1,
-        "cycle_status": "complete" if all_baskets_complete and all(
+        "cycle_status": "complete" if all_baskets_complete and bool(cache.get("complete")) and all(
             item.get("status") != "error" for item in engines.values()
         ) else "partial",
         "tickers_available": bool(tickers_available),
@@ -1886,7 +1886,7 @@ def _write_scan_diagnostics(payload, now=None):
     record["created_at_tehran"] = now.isoformat()
     target = archive_dir / "scan-diagnostics.json"
     temporary = target.with_suffix(".tmp")
-    temporary.write_text(json.dumps(record, ensure_ascii=False, indent=2) + "\\n", encoding="utf-8")
+    temporary.write_text(json.dumps(record, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     temporary.replace(target)
     LOG.info("Scanner 5 cycle diagnostics archived: %s", target)
     return target
