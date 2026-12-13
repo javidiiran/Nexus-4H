@@ -635,6 +635,34 @@ class Scanner5TelegramBasketRemovalTests(unittest.TestCase):
         )
 
 
+class Scanner5ScopedBasketReplacementTests(unittest.TestCase):
+    def test_scoped_removal_replaces_only_the_selected_source_and_direction(self):
+        cache = {"complete": True, "metrics": {
+            "PF_BUY_A": {"six_hour_change": 9.0, "direction": "BUY", "score": 9.0, "adx": 30.0, "er": 0.3},
+            "PF_BUY_B": {"six_hour_change": 8.0, "direction": "BUY", "score": 8.0, "adx": 29.0, "er": 0.3},
+            "PF_SELL_A": {"six_hour_change": -9.0, "direction": "SELL", "score": 9.0, "adx": 30.0, "er": -0.3},
+            "PF_SELL_B": {"six_hour_change": -8.0, "direction": "SELL", "score": 8.0, "adx": 29.0, "er": -0.3},
+        }}
+        state = {
+            "six_hour_universe_cache": cache,
+            "basket_exclusions": {},
+            "directional_baskets": {
+                "BUY": {"movers": [{"symbol": "PF_BUY_A"}], "adx_er": [{"symbol": "PF_BUY_A"}]},
+                "SELL": {"movers": [{"symbol": "PF_SELL_A"}], "adx_er": [{"symbol": "PF_SELL_A"}]},
+            },
+            "last_baskets": {"direction": "BOTH", "directions": {
+                "BUY": {"movers": [{"symbol": "PF_BUY_A"}], "adx_er": [{"symbol": "PF_BUY_A"}]},
+                "SELL": {"movers": [{"symbol": "PF_SELL_A"}], "adx_er": [{"symbol": "PF_SELL_A"}]},
+            }},
+        }
+        engine1.remove_from_basket(state, "PF_BUY_A", "6H_MOVERS", "BUY")
+        self.assertEqual(state["directional_baskets"]["BUY"]["movers"][0]["symbol"], "PF_BUY_B")
+        self.assertEqual(state["directional_baskets"]["BUY"]["adx_er"][0]["symbol"], "PF_BUY_A")
+        self.assertEqual(state["directional_baskets"]["SELL"]["movers"][0]["symbol"], "PF_SELL_A")
+        self.assertEqual(state["last_baskets"]["directions"]["BUY"]["movers"][0]["symbol"], "PF_BUY_B")
+
+
+
 class Scanner5IndicatorTests(unittest.TestCase):
     def test_signal_price_uses_last_trade_not_mark_price(self):
         self.assertEqual(scanner.last_trade_price({"last":"101","markPrice":"99"}), 101.0)
