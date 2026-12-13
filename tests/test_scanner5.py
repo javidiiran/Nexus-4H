@@ -1597,8 +1597,8 @@ class Scanner5WorkflowContinuityTests(unittest.TestCase):
         self.assertIn("needs.validate.result == 'failure'", content)
         self.assertIn("inputs.validation_retry != true", content)
         self.assertIn('gh workflow run scanner5-live.yml --ref main --repo "$GITHUB_REPOSITORY" -f validation_retry=true', content)
-        self.assertEqual(content.count('if [[ "$run_id" -gt "$GITHUB_RUN_ID" ]]; then'), 2)
-        self.assertEqual(content.count("Preserving newer pending run"), 2)
+        self.assertEqual(content.count('if [[ "$run_id" -lt "$GITHUB_RUN_ID" ]]; then'), 2)
+        self.assertEqual(content.count("Preserving newer run"), 2)
 
 
 
