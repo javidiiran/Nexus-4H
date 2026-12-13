@@ -105,6 +105,7 @@ class TelegramControl:
             [{"text":"📋 MANUAL REPORT — MOTOR 1","callback_data":"s5_manual:1"},
              {"text":"📋 MANUAL REPORT — MOTOR 2","callback_data":"s5_manual:2"}],
             [{"text":"📚 SHOW BOTH DIRECTIONAL BASKETS","callback_data":"s5_baskets"}],
+            [{"text":"🔎 اسکن بی‌پنجره — ۶۰ دقیقه (فقط با بسته بودن پنجره‌ها)","callback_data":"s5_no_window"}],
             [{"text":"🪟 گزارش پنجره‌ها + نمودار BTC و آخرین باکس SMC","callback_data":"s5_windows"}],
             [{"text":"📈 SHOW 6H MOVERS — BUY + SELL","callback_data":"s5_movers"}],
             [{"text":"📅 SHOW 24H MOVERS — BUY + SELL","callback_data":"s5_daily_movers"}],
@@ -282,6 +283,53 @@ class TelegramControl:
             write_control({"scan_enabled":False})
             self.state_dirty.set()
             self.api("sendMessage",{"chat_id":self.chat,"text":"دستور توقف برای هر دو موتور ۱ و ۲ اعمال شد؛ چرخه اسکن متوقف می‌شود."})
+        elif action=="s5_no_window":
+            from scanner import update_state_document
+            now_ms=int(time.time()*1000)
+            outcome={"started":False,"reason":""}
+            def activate_no_window(state):
+                engines=state.get("engines",{})
+                if not isinstance(engines,dict): engines={}
+                active_windows=[]
+                for engine_id,lifecycle_key in (("1","btc_scan_lifecycle"),("2","btc_scan_lifecycle_30m")):
+                    engine=engines.get(engine_id,{})
+                    if not isinstance(engine,dict): engine={}
+                    lifecycle=engine.get(lifecycle_key,{}) or {}
+                    if not lifecycle and isinstance(state.get(lifecycle_key),dict):
+                        lifecycle=state.get(lifecycle_key,{})
+                    if not isinstance(lifecycle,dict): lifecycle={}
+                    lifecycle_status=str(lifecycle.get("status",""))
+                    end_ms=int(lifecycle.get("end_ms",0) or 0)
+                    if lifecycle_status in ("active","start_pending","end_pending") and (
+                        lifecycle_status!="active" or end_ms>now_ms
+                    ):
+                        active_windows.append(f"موتور {engine_id}:{lifecycle_status}")
+                current=state.get("no_window_scan",{})
+                if active_windows:
+                    outcome["reason"]="پنجره عادی باز یا در حال شروع است: "+", ".join(active_windows)
+                elif isinstance(current,dict) and current.get("status")=="active" and int(current.get("end_ms",0) or 0)>now_ms:
+                    outcome["reason"]="اسکن بی‌پنجره از قبل فعال است و زمان آن از نو تنظیم نشد."
+                else:
+                    state["no_window_scan"]={
+                        "status":"active","active":True,
+                        "start_ms":now_ms,"end_ms":now_ms+60*60*1000,
+                        "started_at_utc":datetime.fromtimestamp(now_ms/1000,tz=timezone.utc).isoformat(),
+                        "duration_ms":60*60*1000,
+                    }
+                    outcome["started"]=True
+                return state
+            update_state_document(activate_no_window)
+            if outcome["started"]:
+                self.enabled=True
+                control_state=read_control()
+                control_state["scan_enabled"]=True
+                write_control(control_state)
+                self.status.set()
+                self.state_dirty.set()
+                response="🔎 اسکن بی‌پنجره برای ۶۰ دقیقه فعال شد. موتور ۱ از آخرین تقاطع ۱ساعته BTC و موتور ۲ از آخرین تقاطع ۳۰دقیقه‌ای BTC جهت می‌گیرند؛ هر موتور فقط سبد هم‌جهت خود را اسکن می‌کند."
+            else:
+                response="⛔ اسکن بی‌پنجره شروع نشد: "+outcome["reason"]
+            self.api("sendMessage",{"chat_id":self.chat,"text":response})
         elif action in ("s5_manual:1","s5_manual:2"):
             requested_engine=int(action[-1])
             self.manual_requests.put(requested_engine)
