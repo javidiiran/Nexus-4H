@@ -1,0 +1,38 @@
+# Scanner 5 — Master Source Baseline
+
+This file is the permanent reference for the Scanner 5 source structure and the baseline to compare against before any future edit.
+
+## Frozen baseline
+
+- Repository: `javidiiran/scanner-5`
+- Baseline commit: `92d1cfa24b1b0e9b11671e71d55e527531c43422`
+- Baseline date: 2026-12-13
+- Baseline validation: Regression suite (73 tests) and new-engine smoke tests passed in Actions run #459. The live scan was started by that run.
+- Baseline commit URL: https://github.com/javidiiran/scanner-5/commit/92d1cfa24b1b0e9b11671e71d55e527531c43422
+
+The exact source files at this baseline remain recoverable from the commit above. Their blob IDs are recorded below to identify the precise versions.
+
+## Master source files
+
+| File | Baseline blob SHA | Responsibility |
+|---|---|---|
+| `scanner.py` | `2d92445d2a8d6ddfb087a3908ba40d0fd59a8ed8` | Shared Scanner 5 functions: exchange/API access, candles and indicators, state persistence, shared baskets, parallel engine cycle runner, Telegram messaging, market metrics, technical ratings, market phase, report formatting/numbering, daily packages, and main run entry point. |
+| `scanner5_engine_1.py` | `9b284d7962a03ea61dcc36077dae75a7666f218a` | Scanner 5 Motor 1: basket selection, BTC gate/lifecycle, SMC informational status, four-stage signal pipeline, and basket removal. |
+| `scanner5_engine_2.py` | `a6e65ef78c7ff15f96630587def9d3e7bd27bbd8` | Scanner 5 Motor 2: its own timeframe/gate lifecycle and four-stage signal pipeline, with shared basket architecture. |
+| `scanner5_continuous.py` | `1fa19ae9a7474f17ee05c6cb121a0a1097c81f7e` | Continuous runtime, Telegram control panel, daily report scheduling, state persistence, and session lifecycle. |
+| `.github/workflows/scanner5-live.yml` | `31f32dd2587d2f6dbc528caa518f11cc16758b2d` | The single active live workflow and its latest-run cleanup/serial continuation behavior. |
+| `tests/test_scanner5.py` | baseline commit above | Regression tests for the shared functions, both motors, reports, timing, workflow continuity, and state. |
+
+## Permanent change boundary
+
+1. This baseline is the reference source for Scanner 5. Do not redesign, rewrite, reorganize, or replace its architecture.
+2. Every future request must be implemented only in the exact function/block/file that the requested behavior requires.
+3. Do not alter the other motor, shared basket logic, workflow, reports, state format, filters, or unrelated functions unless the request explicitly requires that exact area.
+4. Before editing, compare the target section with this baseline and the current `main`; preserve all unrelated code.
+5. After editing, inspect the diff and verify that only the requested section changed. Run the relevant tests and the Scanner 5 regression/smoke checks before reporting success.
+6. Keep work on `main`; do not create test branches or duplicate engine/workflow structures.
+7. Preserve the existing one-live-workflow/latest-run cleanup behavior. Do not weaken or rewrite it during unrelated fixes.
+
+## How to restore the exact master source
+
+Use commit `92d1cfa24b1b0e9b11671e71aa0a8f471604222` as the pinned source baseline (canonical full SHA is listed in the Frozen baseline section). Retrieve the required file at that commit; do not restore the whole repository when only one function needs correction.
