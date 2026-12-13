@@ -1210,6 +1210,7 @@ class IndependentEngineCopyTests(unittest.TestCase):
         normalized2 = normalized2.replace('lifecycle_key = "btc_scan_lifecycle_30m"', 'lifecycle_key = BTC_LIFECYCLE')
         normalized1 = normalized1.replace('_btc_gate(state, timeframe="1h", lifecycle_key=None)', '_btc_gate(state, timeframe="BTC_TF", lifecycle_key=None, ALIGNMENT_OPTION)')
         normalized2 = normalized2.replace('_btc_gate(state, timeframe="1h", lifecycle_key=None, require_1h_alignment=False)', '_btc_gate(state, timeframe="BTC_TF", lifecycle_key=None, ALIGNMENT_OPTION)')
+        normalized2 = normalized2.replace('require_1h_alignment=True', 'ALIGNMENT_OPTION')
         for engine_number in (1, 2):
             normalized1 = normalized1.replace(
                 f"scanner5-four-stage-v1-engine-{engine_number}",
@@ -1392,6 +1393,11 @@ class MotorLabelAndReportHeadingTests(unittest.TestCase):
                 else 'def _btc_gate(state=None, timeframe="1h", lifecycle_key=None, require_1h_alignment=False):',
                 'def _btc_gate(state=None, timeframe="BTC_TIMEFRAME", lifecycle_key=None, ALIGNMENT_OPTION):'
             )
+            alignment_marker = "# Motor 1 only:" if engine_id == 1 else "# Motor 2 only:"
+            alignment_start = source.find(alignment_marker)
+            if alignment_start >= 0:
+                alignment_end = source.find('    cross_time_ms = int(cross["time"])', alignment_start)
+                source = source[:alignment_start] + "    # BTC_HIGHER_TIMEFRAME_ALIGNMENT\\n" + source[alignment_end:]
             source = source.replace(
                 f"scanner5-four-stage-v1-engine-{engine_id}",
                 "scanner5-four-stage-v1-engine-ENGINE"
