@@ -186,9 +186,16 @@ class Scanner5CompleteDirectionalBasketTests(unittest.TestCase):
                          "adx_er": [{"symbol": f"PF_SELL_ADX_{i}", "direction": "SELL"} for i in range(10)]},
             },
         }
-        cache, ranked = scanner.ensure_shared_directional_baskets(
-            engine1, state, {}, now_ms=hour + 1_000
-        )
+        active_symbols = [
+            row["symbol"]
+            for side in state["directional_baskets"].values()
+            for source in ("movers", "adx_er")
+            for row in side[source]
+        ]
+        with patch.object(scanner, "get_instruments", return_value=active_symbols):
+            cache, ranked = scanner.ensure_shared_directional_baskets(
+                engine1, state, {}, now_ms=hour + 1_000
+            )
         self.assertEqual(len(ranked["BUY"]["movers"]), 10)
         self.assertEqual(len(ranked["BUY"]["adx_er"]), 10)
         self.assertEqual(len(ranked["SELL"]["movers"]), 10)
