@@ -317,15 +317,15 @@ def save_state(candidate):
             em["daily_signal_history"]=sorted(
                 histories.values(),key=lambda item:int(item.get("signal_time_ms",0) or 0)
             )
-            if clear_at and clear_at>max(
+            em["signal_history_cleared_at_ms"]=max(
+                clear_at,
                 int(ce.get("signal_history_cleared_at_ms",0) or 0),
                 int(le.get("signal_history_cleared_at_ms",0) or 0),
-            ):
-                em["emitted_cross_keys"]=[]
-            else:
-                em["emitted_cross_keys"]=list(dict.fromkeys(
-                    list(le.get("emitted_cross_keys",[]))+list(ce.get("emitted_cross_keys",[]))
-                ))[-5000:]
+            )
+            # Clearing visible signal records must not erase cross deduplication.
+            em["emitted_cross_keys"]=list(dict.fromkeys(
+                list(le.get("emitted_cross_keys",[]))+list(ce.get("emitted_cross_keys",[]))
+            ))[-5000:]
             pending={}
             for item in list(le.get("pending_signal_report",[]))+list(ce.get("pending_signal_report",[])):
                 if isinstance(item,dict):
