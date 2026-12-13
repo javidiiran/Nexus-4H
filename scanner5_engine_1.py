@@ -19,12 +19,11 @@ BTC_CROSS_MAX_AGE_CANDLES = 10
 BTC_WINDOW_CANDLES = 10
 BTC_WINDOW_INTERVAL_MS = (60 if MOTOR_ID == 1 else 30) * 60 * 1000
 BTC_WINDOW_MS = BTC_WINDOW_CANDLES * BTC_WINDOW_INTERVAL_MS
-STAGES = ("macd_1h", "sqzmom_15m", "impulse_signal_slope_5m", "impulse_pivot_1m")
+STAGES = ("sqzmom_15m", "impulse_signal_slope_5m", "impulse_pivot_1m")
 STAGE_LABELS = {
-    "macd_1h": "۱) هم‌جهتی MACD یک‌ساعته خود ارز",
-    "sqzmom_15m": "۲) دو شیب غیرصفر آخر هیستوگرام SQZMOM پانزده‌دقیقه‌ای",
-    "impulse_signal_slope_5m": "۳) هم‌جهتی شیب خط سیگنال Impulse MACD پنج‌دقیقه‌ای",
-    "impulse_pivot_1m": "۴) چرخش خط سیگنال Impulse MACD یک‌دقیقه‌ای در مهلت ۳۰ دقیقه",
+    "sqzmom_15m": "۱) دو شیب غیرصفر آخر هیستوگرام SQZMOM پانزده‌دقیقه‌ای",
+    "impulse_signal_slope_5m": "۲) هم‌جهتی شیب خط سیگنال Impulse MACD پنج‌دقیقه‌ای",
+    "impulse_pivot_1m": "۳) چرخش خط سیگنال Impulse MACD یک‌دقیقه‌ای در مهلت ۳۰ دقیقه",
 }
 
 
@@ -940,29 +939,7 @@ def run_engine_cycle(state, tickers=None, shared_basket=None):
     initial_filter_input = len(current)
     stage_data_errors = 0
 
-    # Stage 1: the asset's own 1h regular MACD direction.
-    next_symbols = []
-    for symbol in current:
-        item = results[symbol]
-        counts["macd_1h"]["entered"] += 1
-        error = None
-        try:
-            candles = sc.fetch_candles(symbol, "1h")
-            actual = _regular_macd_direction(candles)
-        except Exception as exc:
-            actual = None
-            error = str(exc)
-        if error:
-            stage_data_errors += 1
-        passed = actual == direction
-        _stage_record(item, "macd_1h", passed, observed=actual, error=error)
-        if passed:
-            counts["macd_1h"]["passed"] += 1
-            next_symbols.append(symbol)
-    counts["macd_1h"]["rejected"] = counts["macd_1h"]["entered"]-counts["macd_1h"]["passed"]
-    current = next_symbols
-
-    # Stage 2: latest two non-zero 15m SQZMOM histogram-tip slopes form a directional pivot.
+    # Stage 1: latest two non-zero 15m SQZMOM histogram-tip slopes form a directional pivot.
     next_symbols = []
     for symbol in current:
         item = results[symbol]
@@ -993,7 +970,7 @@ def run_engine_cycle(state, tickers=None, shared_basket=None):
     counts["sqzmom_15m"]["rejected"] = counts["sqzmom_15m"]["entered"]-counts["sqzmom_15m"]["passed"]
     current = next_symbols
 
-    # Stage 3: the asset's own latest closed 5m Impulse cross and signal-line slope must align.
+    # Stage 2: the asset's own latest closed 5m Impulse cross and signal-line slope must align.
     next_symbols = []
     expected = 1 if direction == "BUY" else -1
     for symbol in current:
@@ -1029,7 +1006,7 @@ def run_engine_cycle(state, tickers=None, shared_basket=None):
     counts["impulse_signal_slope_5m"]["rejected"] = counts["impulse_signal_slope_5m"]["entered"]-counts["impulse_signal_slope_5m"]["passed"]
     current = next_symbols
 
-    # Stage 4: wait for a 1m Impulse Signal-line pivot. The 30m clock is
+    # Stage 3: wait for a 1m Impulse Signal-line pivot. The 30m clock is
     # checked after candle retrieval, and the signal price is fetched live
     # only when the pivot is confirmed.
     signals = []
@@ -1108,7 +1085,7 @@ def run_engine_cycle(state, tickers=None, shared_basket=None):
     counts["impulse_pivot_1m"]["rejected"] = counts["impulse_pivot_1m"]["entered"]-counts["impulse_pivot_1m"]["passed"]
 
     chain_valid = (
-        counts["macd_1h"]["passed"] == counts["sqzmom_15m"]["entered"]
+        initial_filter_input == counts["sqzmom_15m"]["entered"]
         and counts["sqzmom_15m"]["passed"] == counts["impulse_signal_slope_5m"]["entered"]
         and counts["impulse_signal_slope_5m"]["passed"] == counts["impulse_pivot_1m"]["entered"]
     )
@@ -1128,8 +1105,7 @@ def run_engine_cycle(state, tickers=None, shared_basket=None):
         "final_pass": counts["impulse_pivot_1m"]["passed"],
         "confirmed_signals": len(signals), "chain_valid": chain_valid,
         "chain_checks": {
-            "basket_to_macd": counts["macd_1h"]["entered"] + already_signaled == len(basket),
-            "macd_to_sqzmom": counts["macd_1h"]["passed"] == counts["sqzmom_15m"]["entered"],
+            "basket_to_sqzmom": counts["sqzmom_15m"]["entered"] + already_signaled == len(basket),
             "sqzmom_to_impulse5m": counts["sqzmom_15m"]["passed"] == counts["impulse_signal_slope_5m"]["entered"],
             "impulse5m_to_impulse1m": counts["impulse_signal_slope_5m"]["passed"] == counts["impulse_pivot_1m"]["entered"],
             "last_stage_to_signals": counts["impulse_pivot_1m"]["passed"] == len(signals),
@@ -1142,7 +1118,7 @@ def run_engine_cycle(state, tickers=None, shared_basket=None):
     }
     summary["chain_valid"] = all(summary["chain_checks"].values())
     state["last_filter_report"] = summary
-    state["last_symbols_scanned"] = counts["macd_1h"]["entered"]
+    state["last_symbols_scanned"] = initial_filter_input
     state["last_data_errors"] = len(cache.get("failed", [])) + stage_data_errors
     state["last_signals_count"] = len(signals)
     state["last_cycle_at_ms"] = int(time.time() * 1000)

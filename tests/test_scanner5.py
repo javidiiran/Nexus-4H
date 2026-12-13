@@ -705,7 +705,7 @@ class Scanner5EngineTests(unittest.TestCase):
         self.assertTrue(funnel["market_data_refreshing"])
         self.assertEqual(updated["basket_entries"]["PF_TEST"]["entered_at_ms"], entered)
 
-    def test_first_filter_rejection_never_enters_later_filters(self):
+    def test_removed_asset_macd_filter_does_not_block_first_remaining_filter(self):
         with patch.object(scanner, "fetch_candles", return_value=self.candles), \
              patch.object(scanner, "last_closed_cross", return_value={
                  "direction":"BUY","time":int(time.time()*1000)-2*60*60*1000,
@@ -719,15 +719,13 @@ class Scanner5EngineTests(unittest.TestCase):
                  "metrics":{"PF_TEST":{"six_hour_change":10,"adx":30,"plus_di":20,
                     "minus_di":10,"er":0.5,"score":15,"direction":"BUY"}}
              }), \
-             patch.object(engine, "_regular_macd_direction", return_value="SELL"):
-            _, signals, _, funnel, _ = engine.run_engine_cycle(
+             patch.object(engine, "_regular_macd_direction", return_value="SELL") as removed_filter:
+            _, _, _, funnel, _ = engine.run_engine_cycle(
                 {}, {"PF_TEST":{"last":"110","change24h":10.0}}
             )
-        self.assertEqual(signals, [])
-        self.assertEqual(funnel["funnel"]["macd_1h"]["entered"], 1)
-        self.assertEqual(funnel["funnel"]["macd_1h"]["rejected"], 1)
-        for stage in engine.STAGES[1:]:
-            self.assertEqual(funnel["funnel"][stage]["entered"], 0)
+        removed_filter.assert_not_called()
+        self.assertNotIn("macd_1h", funnel["funnel"])
+        self.assertEqual(funnel["funnel"]["sqzmom_15m"]["entered"], 1)
         self.assertTrue(funnel["chain_valid"])
 
     def test_remove_persists_exclusion_and_entry_timestamp(self):
@@ -1018,7 +1016,6 @@ class Scanner5ReportTests(unittest.TestCase):
              patch.object(scanner, "report_indicator_lines", return_value=[]):
             report = scanner.build_message([], state, {}, manual=True)
         self.assertIn("تعداد سیگنال‌های موتور 1: 0", report)
-        self.assertIn("MACD یک‌ساعته | ⚫ 1 | 🔴 0 | 🟢 1", report)
         self.assertIn("SQZMOM پانزده‌دقیقه‌ای | ⚫ 1 | 🔴 0 | 🟢 1", report)
         self.assertIn("Impulse MACD پنج‌دقیقه‌ای | ⚫ 1 | 🔴 0 | 🟢 1", report)
         self.assertIn("Impulse MACD یک‌دقیقه‌ای | ⚫ 1 | 🔴 1 | 🟢 0", report)
