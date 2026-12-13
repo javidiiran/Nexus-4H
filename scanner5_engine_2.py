@@ -678,7 +678,14 @@ def run_engine_cycle(state, tickers=None, shared_basket=None):
                  "failed": [], "last_batch_errors": 1}
         state["six_hour_universe_cache"] = cache
         gate_report = {**gate_report, "basket_data_error": str(exc)}
-    if not cache.get("complete"):
+    prepared = (shared_basket.get("directional_baskets", {}).get(direction)
+                if isinstance(shared_basket, dict)
+                and isinstance(shared_basket.get("directional_baskets"), dict) else None)
+    prepared_has_members = (
+        isinstance(prepared, dict)
+        and bool(prepared.get("movers") or prepared.get("adx_er"))
+    )
+    if not cache.get("complete") and not prepared_has_members:
         summary = {
             "report_version": f"scanner5-four-stage-v1-engine-2", "gate": gate_report,
             "basket_size": 0, "six_hour_cache_complete": False,
@@ -697,9 +704,6 @@ def run_engine_cycle(state, tickers=None, shared_basket=None):
         state["last_signals_count"] = 0
         return state, [], [], summary, gate_report
 
-    prepared = (shared_basket.get("directional_baskets", {}).get(direction)
-                if isinstance(shared_basket, dict)
-                and isinstance(shared_basket.get("directional_baskets"), dict) else None)
     if isinstance(prepared, dict):
         mover_ranked = prepared.get("movers", [])
         adx_er_ranked = prepared.get("adx_er", [])
