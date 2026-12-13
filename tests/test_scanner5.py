@@ -1117,10 +1117,10 @@ class Scanner5CycleDiagnosticsTests(unittest.TestCase):
                     {"cycle_status": "complete", "engines": {}},
                     now=datetime(2026, 12, 13, 12, 0, tzinfo=scanner.REPORT_TZ),
                 )
-            scanner._write_scan_diagnostics(
-                {"cycle_status": "partial", "engines": {}},
-                now=datetime(2026, 12, 13, 12, 0, tzinfo=scanner.REPORT_TZ),
-            )
+                scanner._write_scan_diagnostics(
+                    {"cycle_status": "partial", "engines": {}},
+                    now=datetime(2026, 12, 13, 12, 0, tzinfo=scanner.REPORT_TZ),
+                )
             saved_records = [
                 json.loads(line) for line in path.read_text(encoding="utf-8").splitlines()
             ]
