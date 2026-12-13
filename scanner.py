@@ -1349,14 +1349,14 @@ def run(manual_report=False,status_report=False,manual_engine=1,daily_report=Fal
     from scanner5_engine_1 import run_engine_cycle as run_engine_cycle_1, ENGINE_VERSION as ENGINE_VERSION_1
     from scanner5_engine_2 import run_engine_cycle as run_engine_cycle_2, ENGINE_VERSION as ENGINE_VERSION_2
 
-    # Advance the common six-hour market-data snapshot exactly once per cycle.
-    # Both engines read the same snapshot; their entry clocks remain private.
+    # Build the shared basket independently of both BTC gates, once per UTC hour.
+    # Ranking is prepared for BUY and SELL before either signal engine is invoked.
     shared_cache = state.get("six_hour_universe_cache")
     now_ms = int(time.time() * 1000)
-    expected_bucket = (now_ms // engine_module_1.SIX_HOUR_MS) * engine_module_1.SIX_HOUR_MS - engine_module_1.SIX_HOUR_MS
+    expected_refresh_bucket = (now_ms // 3_600_000) * 3_600_000
     if (not isinstance(shared_cache, dict)
             or not shared_cache.get("complete")
-            or int(shared_cache.get("bucket_start_ms", 0) or 0) != expected_bucket):
+            or int(shared_cache.get("refresh_bucket_start_ms", 0) or 0) != expected_refresh_bucket):
         basket_builder_state = {"six_hour_universe_cache": shared_cache}
         try:
             shared_cache = engine_module_1._refresh_six_hour_universe(
@@ -1365,13 +1365,38 @@ def run(manual_report=False,status_report=False,manual_engine=1,daily_report=Fal
         except Exception as exc:
             LOG.exception("Shared basket snapshot refresh failed")
             shared_cache = {
-                "complete": False, "bucket_start_ms": expected_bucket,
+                "complete": False, "bucket_start_ms": 0,
+                "refresh_bucket_start_ms": expected_refresh_bucket,
                 "metrics": {}, "pending": [], "failed": [],
                 "last_batch_errors": 1, "refresh_error": str(exc),
             }
         state["six_hour_universe_cache"] = shared_cache
+
+    directional_baskets = {}
+    if isinstance(shared_cache, dict) and shared_cache.get("complete"):
+        excluded_for_baskets = set(state.get("excluded_symbols", []))
+        exclusions_for_baskets = state.get("basket_exclusions", {})
+        for basket_direction in ("BUY", "SELL"):
+            movers, adx_er = engine_module_1._select_allowed_baskets(
+                basket_direction, shared_cache.get("metrics", {}),
+                excluded_for_baskets, exclusions_for_baskets,
+            )
+            directional_baskets[basket_direction] = {
+                "movers": movers, "adx_er": adx_er,
+            }
+        state["directional_baskets"] = {
+            direction: {
+                "movers": engine_module_1._basket_rows(rows, "6H_MOVERS", direction),
+                "adx_er": engine_module_1._basket_rows(adx, "6H_ADX_ER", direction),
+            }
+            for direction, (rows, adx) in (
+                (key, (value["movers"], value["adx_er"]))
+                for key, value in directional_baskets.items()
+            )
+        }
     shared_basket = {
         "six_hour_universe_cache": shared_cache,
+        "directional_baskets": directional_baskets,
         "basket_refresh_done": True,
     }
 
