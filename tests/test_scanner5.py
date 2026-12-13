@@ -291,6 +291,42 @@ class Scanner5EngineTests(unittest.TestCase):
             self.assertIn("BITCOIN", send.call_args.args[0])
             self.assertIn("𝗘𝗡𝗗𝗘𝗗", send.call_args.args[0])
 
+    def test_both_motors_require_full_smc_breakout_continuously_while_window_is_active(self):
+        now_ms = int(time.time() * 1000)
+        aligned_breakout = {
+            "bias": 1, "box_low": 99.0, "box_high": 100.0,
+            "live_price": 100.5, "confirmation_type": "live_price_breakout",
+        }
+        for module, timeframe, lifecycle_key in (
+            (engine1, "1h", "btc_scan_lifecycle"),
+            (engine2, "30m", "btc_scan_lifecycle_30m"),
+        ):
+            state = {lifecycle_key: {
+                "status": "active", "direction": "BUY",
+                "cross_time_ms": now_ms - 3_600_000,
+                "cross_confirmed_ms": now_ms - 3_000_000,
+                "start_ms": now_ms - 60_000,
+                "end_ms": now_ms + 3_600_000,
+                "btc_smc": {"bias": 1},
+            }}
+            with patch.object(module.time, "time", return_value=now_ms / 1000), \\
+                 patch.object(scanner, "fetch_candles", return_value=sample_candles()), \\
+                 patch.object(scanner, "last_closed_cross", return_value=None), \\
+                 patch.object(module, "_btc_smc_confirmation", side_effect=[None, aligned_breakout]) as smc:
+                gate, report = module._btc_gate(
+                    state, timeframe=timeframe, lifecycle_key=lifecycle_key
+                )
+                self.assertIsNone(gate)
+                self.assertFalse(report["active"])
+                self.assertEqual(state[lifecycle_key]["status"], "active")
+                gate, report = module._btc_gate(
+                    state, timeframe=timeframe, lifecycle_key=lifecycle_key
+                )
+                self.assertTrue(gate)
+                self.assertTrue(report["active"])
+                self.assertEqual(gate["btc_smc"]["confirmation_type"], "live_price_breakout")
+                self.assertEqual(smc.call_count, 2)
+
     def test_engine_two_gate_uses_30m_candles_and_its_own_lifecycle(self):
         now_ms = int(time.time() * 1000)
         cross = {
