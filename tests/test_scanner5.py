@@ -112,6 +112,34 @@ class Scanner5DirectionalBasketDisplayTests(unittest.TestCase):
 
 
 
+class Scanner5CompleteDirectionalBasketTests(unittest.TestCase):
+    def test_missing_adx_er_side_is_not_ready_and_scan_must_not_start(self):
+        class FakeEngine:
+            @staticmethod
+            def _refresh_six_hour_universe(state, excluded):
+                return {"complete": True, "refresh_bucket_start_ms": self.hour,
+                        "metrics": {}}
+            @staticmethod
+            def _select_allowed_baskets(direction, metrics, excluded, exclusions):
+                return ([(f"PF_{direction}", 1.0, {"six_hour_change": 1.0})], [])
+            @staticmethod
+            def _basket_rows(ranked, source, direction):
+                return [{"rank": 1, "symbol": ranked[0][0], "direction": direction}] if ranked else []
+        state = {
+            "six_hour_universe_cache": {
+                "complete": True, "refresh_bucket_start_ms": self.hour, "metrics": {},
+            },
+            "directional_baskets_bucket_start_ms": self.hour,
+            "directional_baskets": {
+                "BUY": {"movers": [{"symbol": "PF_BUY"}], "adx_er": []},
+                "SELL": {"movers": [{"symbol": "PF_SELL"}], "adx_er": [{"symbol": "PF_SELL"}]},
+            },
+        }
+        with self.assertRaises(RuntimeError):
+            scanner.ensure_shared_directional_baskets(FakeEngine, state, {}, now_ms=self.now)
+
+
+
 class Scanner5EngineTests(unittest.TestCase):
     def setUp(self):
         self.candles = sample_candles()
