@@ -1136,6 +1136,13 @@ def run_engine_cycle(state, tickers=None, shared_basket=None):
         "funnel": counts,
         "final_pass": counts["impulse_pivot_1m"]["passed"],
         "confirmed_signals": len(signals), "chain_valid": chain_valid,
+        "data_error_symbols": sorted(
+            symbol for symbol, item in results.items()
+            if any(
+                isinstance(stage, dict) and stage.get("error")
+                for stage in (item.get("filter_trace", {}) or {}).values()
+            )
+        ),
         "chain_checks": {
             "basket_to_sqzmom": counts["sqzmom_15m"]["entered"] + already_signaled == len(basket),
             "sqzmom_to_impulse5m": counts["sqzmom_15m"]["passed"] == counts["impulse_signal_slope_5m"]["entered"],
