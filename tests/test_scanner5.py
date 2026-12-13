@@ -1208,6 +1208,8 @@ class IndependentEngineCopyTests(unittest.TestCase):
         normalized2 = normalized2.replace('engine_version = ENGINE_VERSION + "-btc30m"', 'engine_version = ENGINE_VER')
         normalized1 = normalized1.replace('lifecycle_key = "btc_scan_lifecycle"', 'lifecycle_key = BTC_LIFECYCLE')
         normalized2 = normalized2.replace('lifecycle_key = "btc_scan_lifecycle_30m"', 'lifecycle_key = BTC_LIFECYCLE')
+        normalized1 = normalized1.replace('_btc_gate(state, timeframe="1h", lifecycle_key=None)', '_btc_gate(state, timeframe="BTC_TF", lifecycle_key=None, ALIGNMENT_OPTION)')
+        normalized2 = normalized2.replace('_btc_gate(state, timeframe="1h", lifecycle_key=None, require_1h_alignment=False)', '_btc_gate(state, timeframe="BTC_TF", lifecycle_key=None, ALIGNMENT_OPTION)')
         for engine_number in (1, 2):
             normalized1 = normalized1.replace(
                 f"scanner5-four-stage-v1-engine-{engine_number}",
@@ -1355,6 +1357,7 @@ class MotorLabelAndReportHeadingTests(unittest.TestCase):
             cross = {"direction": "BUY", "time": now_ms - interval_ms - 1000}
             with patch.object(module.sc, "fetch_candles", return_value=[]), \
                  patch.object(module.sc, "last_closed_cross", return_value=cross), \
+                 patch.object(module.sc, "impulse", return_value=([1.0], [0.0])), \
                  patch.object(module, "_btc_smc_confirmation", return_value={"bias": 1}), \
                  patch.object(module.sc, "send_text",
                               side_effect=lambda message: notifications.append(message) or True):
@@ -1383,6 +1386,11 @@ class MotorLabelAndReportHeadingTests(unittest.TestCase):
                 'lifecycle_key = "btc_scan_lifecycle"' if engine_id == 1
                 else 'lifecycle_key = "btc_scan_lifecycle_30m"',
                 'lifecycle_key = "btc_scan_lifecycle"'
+            )
+            source = source.replace(
+                'def _btc_gate(state=None, timeframe="1h", lifecycle_key=None):' if engine_id == 1
+                else 'def _btc_gate(state=None, timeframe="1h", lifecycle_key=None, require_1h_alignment=False):',
+                'def _btc_gate(state=None, timeframe="BTC_TIMEFRAME", lifecycle_key=None, ALIGNMENT_OPTION):'
             )
             source = source.replace(
                 f"scanner5-four-stage-v1-engine-{engine_id}",
