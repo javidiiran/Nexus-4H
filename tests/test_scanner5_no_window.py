@@ -121,6 +121,27 @@ class Scanner5WindowReportTests(unittest.TestCase):
         self.assertIn("زمان باقی‌مانده", joined)
         self.assertIn("متوقف موقت", joined)
 
+    def test_expired_no_window_does_not_hide_an_active_normal_window(self):
+        now_ms = 2_000_000_000_000
+        state = {
+            "no_window_scan": {
+                "status": "expired", "start_ms": now_ms - 2 * 60 * 60 * 1000,
+                "end_ms": now_ms - 60 * 60 * 1000,
+            },
+            "btc_scan_lifecycle": {
+                "status": "active", "start_ms": now_ms - 5 * 60 * 1000,
+                "end_ms": now_ms + 55 * 60 * 1000,
+            },
+        }
+        with patch.object(scanner.time, "time", return_value=now_ms / 1000):
+            lines = scanner._window_report_lines(
+                state, 1, {"gate": {"active": True}}
+            )
+        joined = "\n".join(lines)
+        self.assertIn("زمان شروع پنجره", joined)
+        self.assertIn("باز و در حال اسکن", joined)
+        self.assertNotIn("اسکن بی‌پنجره پایان‌یافته", joined)
+
 
 if __name__ == "__main__":
     unittest.main()
