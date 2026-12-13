@@ -36,6 +36,45 @@ def write_control(data):
     tmp.replace(CONTROL)
 
 
+def _basket_detail_lines(symbol, cache):
+    """Return one-line multi-period price changes and six independent TR dots."""
+    if symbol in cache:
+        return cache[symbol]
+    from scanner import fetch_candles, calculate_technical_rating
+
+    def pct(closes, bars):
+        if len(closes) <= bars or not closes[-1-bars]:
+            return "N/A"
+        value = (closes[-1] / closes[-1-bars] - 1.0) * 100.0
+        return f"{value:+.2f}%"
+
+    try:
+        hourly = fetch_candles(symbol, "1h")
+        closes = [float(c.close) for c in hourly]
+        changes = (
+            f"هفتگی {pct(closes,168)} | روزانه {pct(closes,24)} | "
+            f"۶ساعته {pct(closes,6)} | ساعتی {pct(closes,1)}"
+        )
+    except Exception as exc:
+        LOG.warning("Basket price changes unavailable for %s: %s", symbol, exc)
+        changes = "هفتگی N/A | روزانه N/A | ۶ساعته N/A | ساعتی N/A"
+
+    timeframes = ("5m", "15m", "30m", "1h", "4h", "1d")
+    icons = {"BUY": "🟢", "SELL": "🔴", "NEUTRAL": "⚪", "N/A": "⚪"}
+    ratings = []
+    for timeframe in timeframes:
+        try:
+            candles = fetch_candles(symbol, timeframe)
+            rating = calculate_technical_rating(candles) if len(candles) >= 260 else "N/A"
+        except Exception as exc:
+            LOG.warning("Basket Technical Rating unavailable for %s %s: %s", symbol, timeframe, exc)
+            rating = "N/A"
+        ratings.append(f"{timeframe} {icons.get(rating, '⚪')}")
+    result = (changes, "Technical Rating: " + " | ".join(ratings))
+    cache[symbol] = result
+    return result
+
+
 class TelegramControl:
     def __init__(self):
         self.token=os.getenv("TELEGRAM_BOT_TOKEN","").strip()
@@ -177,36 +216,45 @@ class TelegramControl:
                     or (action=="s5_movers" and group[0]=="movers")
                     or (action=="s5_adxer" and group[0]=="adx_er")
                 )
+                detail_cache={}
                 for direction in ("BUY","SELL"):
                     side=directions.get(direction,{})
                     if not isinstance(side,dict): side={}
                     for key,title,sort_note in selected_groups:
                         rows=side.get(key,[])
                         rows=rows if isinstance(rows,list) else []
+                        direction_icon="🟢" if direction=="BUY" else "🔴"
                         lines=[
-                            f"━━ {title} | جهت {direction} ━━",
+                            f"━━ {title} | {direction_icon} {direction} ━━",
                             f"زمان آخرین نوسازی UTC: {refresh_text}",
-                            "این فهرست مستقل از تقاطع BTC آماده است؛ موتور فقط هنگام تقاطع هم‌جهت از آن استفاده می‌کند.",
+                            "رتبه‌ها به ترتیب سبد هستند؛ هر ارز از خط جدید آغاز می‌شود.",
                             sort_note,
                             f"تعداد: {len(rows)}",
+                            "تغییر قیمت: هفتگی | روزانه | ۶ساعته | ساعتی",
+                            "TR مستقل: 5m | 15m | 30m | 1h | 4h | 1d",
+                            "",
                         ]
                         keyboard=[]
                         for position,row in enumerate(rows,1):
                             if not isinstance(row,dict): continue
                             symbol=str(row.get("symbol","N/A")).upper()
-                            change=row.get("six_hour_change")
                             adx=row.get("adx")
                             er=row.get("er")
                             score=row.get("adx_er_score")
                             pdi=row.get("plus_di")
                             mdi=row.get("minus_di")
-                            change_text=f"{float(change):+.2f}%" if change is not None else "N/A"
                             adx_text=f"{float(adx):.1f}" if adx is not None else "N/A"
                             er_text=f"{float(er):+.3f}" if er is not None else "N/A"
                             score_text=f"{float(score):.2f}" if score is not None else "N/A"
                             di_text=f"{float(pdi):.1f}/{float(mdi):.1f}" if pdi is not None and mdi is not None else "N/A"
                             rank=int(row.get("rank",position) or position)
-                            lines.append(f"{rank}. {symbol} | تغییر ۶ساعته {change_text} | ADX {adx_text} | ER {er_text} | امتیاز {score_text} | +DI/-DI {di_text}")
+                            changes,rating_line=_basket_detail_lines(symbol,detail_cache)
+                            lines.append(f"{rank}. {symbol} {direction_icon} {direction}")
+                            lines.append(f"   {changes}")
+                            lines.append(f"   {rating_line}")
+                            if key=="adx_er":
+                                lines.append(f"   ADX {adx_text} | ER {er_text} | امتیاز {score_text} | +DI/-DI {di_text}")
+                            lines.append("")
                             source_id="6H_MOVERS" if key=="movers" else "6H_ADX_ER"
                             keyboard.append([{"text":f"✖ حذف {symbol} از سبد {direction}",
                                               "callback_data":f"s5_remove:{source_id}:{direction}:{symbol}"}])
