@@ -1477,6 +1477,10 @@ def build_message(signals,state,tickers,manual=False,basket=None,engine_id=1):
         if not items:
             lines.append("امروز هنوز سیگنالی ثبت نشده است.")
         for dt,item in items:
+            remaining_ms=item.get("window_remaining_ms")
+            if remaining_ms is not None:
+                remaining_minutes=max(0,int(remaining_ms))//60000
+                lines.append(f"⏳ زمان باقی‌مانده پنجره: {remaining_minutes//60} ساعت و {remaining_minutes%60} دقیقه")
             symbol=item.get("symbol","N/A")
             direction=item.get("direction","")
             try:
@@ -1529,6 +1533,10 @@ def build_message(signals,state,tickers,manual=False,basket=None,engine_id=1):
         if not signals:
             lines.append("در این چرخه سیگنال تأییدشده‌ای وجود ندارد.")
         for item in signals:
+            remaining_ms=item.get("window_remaining_ms")
+            if remaining_ms is not None:
+                remaining_minutes=max(0,int(remaining_ms))//60000
+                lines.append(f"⏳ زمان باقی‌مانده پنجره: {remaining_minutes//60} ساعت و {remaining_minutes%60} دقیقه")
             symbol=item.get("symbol","N/A")
             direction=item.get("direction","")
             direction_icon="🟢" if direction=="BUY" else "🔴" if direction=="SELL" else "⚪"
@@ -1810,14 +1818,18 @@ def run(manual_report=False,status_report=False,manual_engine=1,daily_report=Fal
         history = history if isinstance(history, list) else []
         emitted = set(engine_state.get("emitted_cross_keys", []))
         signals = []
+        gate_report=result.get("gate_report",{}) if isinstance(result.get("gate_report"),dict) else {}
+        scan_ends_ms=int(gate_report.get("scan_ends_ms") or 0)
         for raw in raw_signals:
             engine_version=raw.get("engine_version") or (ENGINE_VERSION_1 if engine_id==1 else ENGINE_VERSION_2)
             identity=f"{engine_id}|{raw['symbol']}|{raw['direction']}|{raw.get('basket_entered_at_ms')}|{raw.get('cross_time_ms')}|{engine_version}"
             if identity in emitted:
                 continue
+            signal_time_ms=int(raw.get("signal_time_ms") or time.time()*1000)
             item={
                 "symbol":raw["symbol"],"direction":raw["direction"],
-                "signal_time_ms":int(raw.get("signal_time_ms") or time.time()*1000),
+                "signal_time_ms":signal_time_ms,
+                "window_remaining_ms":max(0,scan_ends_ms-signal_time_ms) if scan_ends_ms else None,
                 "signal_price":raw.get("signal_price"),"signal_price_last_time":raw.get("signal_price_last_time"),
                 "cross_time_ms":raw.get("cross_time_ms"),"basket_entered_at_ms":raw.get("basket_entered_at_ms"),
                 "btc_cross_confirmed_ms":raw.get("btc_cross_confirmed_ms"),
