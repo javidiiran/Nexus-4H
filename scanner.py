@@ -460,12 +460,15 @@ def ensure_shared_directional_baskets(engine_module, state, tickers, now_ms=None
     previous = state.get("directional_baskets", {})
     previous = previous if isinstance(previous, dict) else {}
 
+    basket_size = int(getattr(engine_module, "BASKET_SIZE", 10))
     def side_has_members(side):
         if not isinstance(side, dict):
             return False
-        # Both basket sources must exist for each direction; a partial side
-        # is not considered ready for either engine to consume.
-        return bool(side.get("movers") or side.get("adx_er"))
+        # Both source lists must be fully populated in both directions.
+        return (
+            len(side.get("movers", [])) >= basket_size
+            and len(side.get("adx_er", [])) >= basket_size
+        )
 
     excluded_global = set(state.get("excluded_symbols", []))
     scoped = state.get("basket_exclusions", {})
@@ -532,21 +535,35 @@ def ensure_shared_directional_baskets(engine_module, state, tickers, now_ms=None
             }
             for direction in ("BUY", "SELL")
         }
-        # Never publish an empty directional basket. Keep the prior valid side
-        # if a refresh has no eligible replacement; first startup uses the
-        # ticker bootstrap in build_shared_directional_baskets.
+        # A published snapshot always has all four complete top-ten lists.
+        # If hourly ranking cannot refill a side, keep its last complete copy.
+        # On first startup, do not start either motor with a partial basket.
+        incomplete = []
         for direction in ("BUY", "SELL"):
-            if not (rows[direction]["movers"] or rows[direction]["adx_er"]):
-                old_side = previous.get(direction, {})
-                if side_has_members(old_side):
-                    rows[direction] = copy.deepcopy(old_side)
-                else:
-                    raise RuntimeError(
-                        f"Unable to build a non-empty {direction} basket; "
-                        "market scan withheld until basket data is available"
-                    )
+            for source in ("movers", "adx_er"):
+                if len(rows[direction][source]) < basket_size:
+                    old_side = previous.get(direction, {})
+                    old_rows = old_side.get(source, []) if isinstance(old_side, dict) else []
+                    if len(old_rows) >= basket_size:
+                        rows[direction][source] = copy.deepcopy(old_rows)
+                    else:
+                        incomplete.append(f"{direction}:{source}={len(rows[direction][source])}/{basket_size}")
+        if incomplete:
+            # Retry failed/unavailable members in the next cycle, not an endless
+            # tight loop in this one. Existing metrics remain cached.
+            failed = list(cache.get("failed", []))
+            pending = list(cache.get("pending", []))
+            cache["pending"] = list(dict.fromkeys(pending + failed))
+            cache["failed"] = []
+            cache["complete"] = False
+            state["six_hour_universe_cache"] = cache
+            raise RuntimeError(
+                "Complete four-list basket unavailable; market scan withheld: "
+                + ", ".join(incomplete)
+            )
         state["directional_baskets"] = rows
         state["directional_baskets_bucket_start_ms"] = hour_bucket
+        state["directional_baskets_snapshot_at_ms"] = int(time.time() * 1000)
         state["six_hour_universe_cache"] = cache
     else:
         ranked = {}
@@ -1601,7 +1618,11 @@ def run(manual_report=False,status_report=False,manual_engine=1,daily_report=Fal
     shared_basket = {
         "six_hour_universe_cache": shared_cache,
         "directional_baskets": directional_baskets,
-        "basket_snapshot_at_ms": int(time.time() * 1000),
+        "basket_snapshot_at_ms": int(
+            state.get("directional_baskets_snapshot_at_ms")
+            or state.get("directional_baskets_bucket_start_ms")
+            or time.time() * 1000
+        ),
         "basket_refresh_done": True,
     }
 
