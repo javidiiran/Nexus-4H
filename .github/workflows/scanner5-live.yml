@@ -21,6 +21,7 @@ concurrency:
 permissions:
   contents: write
   actions: write
+  issues: write
 jobs:
   validate:
     runs-on: ubuntu-latest
@@ -152,6 +153,8 @@ jobs:
         env:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          GH_TOKEN: ${{ github.token }}
+          GITHUB_ISSUE_NUMBER: "20"
           PYTHONUNBUFFERED: "1"
         run: python -u scanner5_continuous.py
 
