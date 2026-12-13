@@ -377,3 +377,61 @@ def send_signal_charts(symbols,signals,archive_dir=None):
                         r=requests.post(f"https://api.telegram.org/bot{token}/sendPhoto",data={"chat_id":chat,"caption":f"Scanner 5 chart | {sym}"},files={"photo":f},timeout=90);r.raise_for_status()
                         if not r.json().get("ok"):raise RuntimeError("Telegram sendPhoto returned ok=false")
             except Exception as e:print(f"Chart skipped {sym}: {e}")
+
+
+def make_btc_window_chart(path):
+    """Render one BTC chart with the newest active 15m SMC order block highlighted."""
+    import matplotlib
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+    from matplotlib.patches import Rectangle
+    from scanner import fetch_candles
+
+    candles = fetch_candles("PF_XBTUSD", "15m")
+    if len(candles) < 202:
+        raise RuntimeError("Insufficient BTC 15m candles for confirmed SMC calculation")
+    boxes = []
+    boxes.extend(_smc_build_order_blocks(candles, SMC_INTERNAL_LENGTH, "internal", return_latest=True))
+    boxes.extend(_smc_build_order_blocks(candles, SMC_SWING_LENGTH, "swing", return_latest=True))
+    latest = max(boxes, key=lambda pair: pair[1].created_index, default=None)
+    view = candles[-100:]
+    fig, ax = plt.subplots(figsize=(15, 8), constrained_layout=True)
+    for i, candle in enumerate(view):
+        color = "#26A69A" if candle.close >= candle.open else "#EF5350"
+        ax.vlines(i, candle.low, candle.high, color=color, linewidth=1.0, zorder=2)
+        bottom = min(candle.open, candle.close)
+        height = max(abs(candle.close-candle.open), abs(candle.close)*0.00002)
+        ax.add_patch(Rectangle((i-0.32, bottom), 0.64, height, facecolor=color, edgecolor=color, zorder=3))
+    if latest:
+        kind, ob = latest
+        lo, hi = _smc_price_bounds(ob)
+        left = max(0, ob.source_index - (len(candles)-len(view)))
+        color = SMC_COLORS.get((kind, ob.bias), "#F59E0B")
+        ax.add_patch(Rectangle((left-0.4, lo), len(view)-left+0.2, hi-lo,
+                               facecolor=color, edgecolor=color, alpha=0.28,
+                               linewidth=2.2, zorder=1))
+        created = candles[ob.created_index].time
+        created_text = datetime.fromtimestamp(created/1000, tz=timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
+        direction = "BULLISH" if ob.bias == 1 else "BEARISH"
+        ax.text(0.02, 0.97, f"LATEST ACTIVE 15m SMC: {kind.upper()} {direction} | {lo:.8g} - {hi:.8g} | {created_text}",
+                transform=ax.transAxes, va="top", color="white",
+                bbox={"facecolor":"#111827","alpha":0.88,"edgecolor":color,"pad":6})
+    else:
+        ax.text(0.02, 0.97, "No active confirmed 15m SMC order block",
+                transform=ax.transAxes, va="top", color="white",
+                bbox={"facecolor":"#111827","alpha":0.88,"pad":6})
+    times = [datetime.fromtimestamp(c.time/1000, tz=timezone.utc).strftime("%m-%d %H:%M") for c in view]
+    ticks = sorted(set(round(i*(len(view)-1)/7) for i in range(8)))
+    ax.set_xticks(ticks)
+    ax.set_xticklabels([times[i] for i in ticks], rotation=25, ha="right")
+    ax.set_title("BITCOIN (PF_XBTUSD) | 15-MINUTE PRICE + LATEST ACTIVE SMC ORDER BLOCK")
+    ax.set_ylabel("Price")
+    ax.grid(True, alpha=0.2)
+    fig.savefig(path, dpi=140, bbox_inches="tight")
+    plt.close(fig)
+    if latest:
+        kind, ob = latest
+        return {"kind":kind,"bias":int(ob.bias),"low":min(ob.bar_high,ob.bar_low),
+                "high":max(ob.bar_high,ob.bar_low),
+                "created_time":int(candles[ob.created_index].time)}
+    return None
