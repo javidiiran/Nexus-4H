@@ -1346,7 +1346,7 @@
             "technical_rating": "NEUTRAL",
             "scan_started_ms": 1797174122059,
             "scan_ends_ms": 1797210122059,
-            "remaining_ms": 18934873
+            "remaining_ms": 18917357
           },
           "basket_size": 0,
           "funnel": {
@@ -1375,7 +1375,7 @@
         "last_signals_count": 0,
         "engine_id": 1,
         "daily_signal_history_date_tehran": "2026-12-13",
-        "last_cycle_at_ms": 1797191187626,
+        "last_cycle_at_ms": 1797191205114,
         "last_gate_report": {
           "active": false,
           "reason": "BTC 4h Technical Rating opposes window direction; cycle paused",
@@ -1383,7 +1383,7 @@
           "technical_rating": "NEUTRAL",
           "scan_started_ms": 1797174122059,
           "scan_ends_ms": 1797210122059,
-          "remaining_ms": 18934873
+          "remaining_ms": 18917357
         },
         "shared_directional_baskets": {
           "BUY": {
@@ -2443,70 +2443,38 @@
             ]
           }
         },
-        "shared_basket_updated_at_ms": 1797191187185,
+        "shared_basket_updated_at_ms": 1797191204702,
         "basket_entries_by_direction": {
           "BUY": {
-            "PF_KAIAUSD": {
-              "entered_at_ms": 1797184845763,
+            "PF_RIVERUSD": {
+              "entered_at_ms": 1797144526061,
               "direction": "BUY"
             },
-            "PF_UNIUSD": {
-              "entered_at_ms": 1797188448240,
+            "FF_XBTUSD_270625": {
+              "entered_at_ms": 1797184845763,
               "direction": "BUY"
             },
             "PF_BCHUSD": {
               "entered_at_ms": 1797184845763,
               "direction": "BUY"
             },
-            "PF_GRASSUSD": {
-              "entered_at_ms": 1797144526061,
-              "direction": "BUY"
-            },
-            "PF_MOGUSD": {
-              "entered_at_ms": 1797184845763,
-              "direction": "BUY"
-            },
-            "PF_LTCUSD": {
-              "entered_at_ms": 1797144526061,
-              "direction": "BUY"
-            },
-            "PF_CFXUSD": {
+            "PF_ENSUSD": {
               "entered_at_ms": 1797163252404,
-              "direction": "BUY"
-            },
-            "PF_CAKEUSD": {
-              "entered_at_ms": 1797184845763,
               "direction": "BUY"
             },
             "PF_ZECUSD": {
               "entered_at_ms": 1797184845763,
               "direction": "BUY"
             },
-            "PF_FARTCOINUSD": {
-              "entered_at_ms": 1797184845763,
-              "direction": "BUY"
-            },
-            "PF_SAGAUSD": {
-              "entered_at_ms": 1797184845763,
+            "PF_PUMPUSD": {
+              "entered_at_ms": 1797188448240,
               "direction": "BUY"
             },
             "PF_ETCUSD": {
               "entered_at_ms": 1797144526061,
               "direction": "BUY"
             },
-            "PF_CSPRUSD": {
-              "entered_at_ms": 1797163252404,
-              "direction": "BUY"
-            },
-            "PF_RIVERUSD": {
-              "entered_at_ms": 1797144526061,
-              "direction": "BUY"
-            },
-            "PF_KASUSD": {
-              "entered_at_ms": 1797163252404,
-              "direction": "BUY"
-            },
-            "PF_PONSUSD": {
+            "PF_FARTCOINUSD": {
               "entered_at_ms": 1797184845763,
               "direction": "BUY"
             },
@@ -2514,50 +2482,74 @@
               "entered_at_ms": 1797188448240,
               "direction": "BUY"
             },
-            "PF_PUMPUSD": {
-              "entered_at_ms": 1797188448240,
-              "direction": "BUY"
-            },
-            "PF_XPLUSD": {
-              "entered_at_ms": 1797184845763,
+            "PF_KASUSD": {
+              "entered_at_ms": 1797163252404,
               "direction": "BUY"
             },
             "PF_TRXUSD": {
               "entered_at_ms": 1797144526061,
               "direction": "BUY"
             },
+            "PF_XPLUSD": {
+              "entered_at_ms": 1797184845763,
+              "direction": "BUY"
+            },
+            "PF_MOGUSD": {
+              "entered_at_ms": 1797184845763,
+              "direction": "BUY"
+            },
+            "PF_SAGAUSD": {
+              "entered_at_ms": 1797184845763,
+              "direction": "BUY"
+            },
+            "PF_CSPRUSD": {
+              "entered_at_ms": 1797163252404,
+              "direction": "BUY"
+            },
+            "PF_PONSUSD": {
+              "entered_at_ms": 1797184845763,
+              "direction": "BUY"
+            },
+            "PF_CFXUSD": {
+              "entered_at_ms": 1797163252404,
+              "direction": "BUY"
+            },
+            "PF_KAIAUSD": {
+              "entered_at_ms": 1797184845763,
+              "direction": "BUY"
+            },
             "PF_MONUSD": {
               "entered_at_ms": 1797184845763,
               "direction": "BUY"
             },
-            "FF_XBTUSD_270625": {
-              "entered_at_ms": 1797184845763,
+            "PF_GRASSUSD": {
+              "entered_at_ms": 1797144526061,
               "direction": "BUY"
             },
-            "PF_ENSUSD": {
-              "entered_at_ms": 1797163252404,
+            "PF_UNIUSD": {
+              "entered_at_ms": 1797188448240,
+              "direction": "BUY"
+            },
+            "PF_LTCUSD": {
+              "entered_at_ms": 1797144526061,
+              "direction": "BUY"
+            },
+            "PF_CAKEUSD": {
+              "entered_at_ms": 1797184845763,
               "direction": "BUY"
             }
           },
           "SELL": {
+            "PF_RIVERUSD": {
+              "entered_at_ms": 1797184845763,
+              "direction": "SELL"
+            },
             "PF_PORTALUSD": {
               "entered_at_ms": 1797163252404,
               "direction": "SELL"
             },
-            "PF_GOATUSD": {
-              "entered_at_ms": 1797184845763,
-              "direction": "SELL"
-            },
-            "PF_GRASSUSD": {
+            "PF_NIGHTUSD": {
               "entered_at_ms": 1797144526061,
-              "direction": "SELL"
-            },
-            "PF_TURBOUSD": {
-              "entered_at_ms": 1797188448240,
-              "direction": "SELL"
-            },
-            "FF_ETHUSD_270326": {
-              "entered_at_ms": 1797184845763,
               "direction": "SELL",
               "impulse_signal_slope_5m": {
                 "checked": true,
@@ -2568,14 +2560,14 @@
                   -1
                 ],
                 "recent_signal_line_values": [
-                  -3.5788752395751544,
-                  -6.427955616705276,
-                  -9.558493261944806,
-                  -12.5238407117713,
-                  -15.410769512924313,
-                  -18.195092983792847,
-                  -20.792688003799768,
-                  -23.21503724815266
+                  -0.00015367039212569846,
+                  -0.00018386942139692438,
+                  -0.00021179357666945627,
+                  -0.00023659180525140695,
+                  -0.000258303798949243,
+                  -0.0002767865050044637,
+                  -0.0002900728584084901,
+                  -0.0002978339762044611
                 ],
                 "required_slopes": [
                   1,
@@ -2586,26 +2578,26 @@
                 "reason": "pivot_not_confirmed"
               }
             },
-            "PF_MOVRUSD": {
+            "PF_WLFIUSD": {
               "entered_at_ms": 1797144526061,
               "direction": "SELL",
               "impulse_signal_slope_5m": {
                 "checked": true,
                 "passed": false,
-                "checked_at_ms": 1797186605961,
+                "checked_at_ms": 1797184846446,
                 "latest_nonzero_slopes": [
                   1,
                   1
                 ],
                 "recent_signal_line_values": [
-                  -0.0005254619107738439,
-                  -7.905083674874463e-05,
-                  0.0001395027412529553,
-                  0.00017884097865710706,
-                  0.00017884097865710706,
-                  0.00017884097865710706,
-                  0.00017884097865710706,
-                  0.00017884097865710706
+                  -6.904976328842007e-05,
+                  -7.309948134479434e-05,
+                  -7.593037110573276e-05,
+                  -7.766477545061802e-05,
+                  -7.834086611598781e-05,
+                  -7.789918192873626e-05,
+                  -7.629496792369711e-05,
+                  -7.35906843053329e-05
                 ],
                 "required_slopes": [
                   1,
@@ -2616,12 +2608,12 @@
                 "reason": "pivot_not_confirmed"
               }
             },
-            "PF_TLMUSD": {
+            "PF_MNTUSD": {
               "entered_at_ms": 1797184845763,
               "direction": "SELL"
             },
-            "PF_CHILLGUYUSD": {
-              "entered_at_ms": 1797163252404,
+            "PF_ONDOUSD": {
+              "entered_at_ms": 1797144526061,
               "direction": "SELL"
             },
             "PF_OPNUSD": {
@@ -2654,7 +2646,7 @@
                 "reason": "pivot_not_confirmed"
               }
             },
-            "PF_NIGHTUSD": {
+            "PF_SUPERUSD": {
               "entered_at_ms": 1797144526061,
               "direction": "SELL",
               "impulse_signal_slope_5m": {
@@ -2666,14 +2658,14 @@
                   -1
                 ],
                 "recent_signal_line_values": [
-                  -0.00015367039212569846,
-                  -0.00018386942139692438,
-                  -0.00021179357666945627,
-                  -0.00023659180525140695,
-                  -0.000258303798949243,
-                  -0.0002767865050044637,
-                  -0.0002900728584084901,
-                  -0.0002978339762044611
+                  -0.0008467807518825553,
+                  -0.0008583639799492199,
+                  -0.0008684112877589581,
+                  -0.0008770398835258644,
+                  -0.0008841515065455953,
+                  -0.0008896948887521208,
+                  -0.0008937900815011369,
+                  -0.0008965493808474889
                 ],
                 "required_slopes": [
                   1,
@@ -2683,108 +2675,6 @@
                 "error": null,
                 "reason": "pivot_not_confirmed"
               }
-            },
-            "PF_IOTXUSD": {
-              "entered_at_ms": 1797184845763,
-              "direction": "SELL"
-            },
-            "PF_MNTUSD": {
-              "entered_at_ms": 1797184845763,
-              "direction": "SELL"
-            },
-            "PF_WLFIUSD": {
-              "entered_at_ms": 1797144526061,
-              "direction": "SELL",
-              "impulse_signal_slope_5m": {
-                "checked": true,
-                "passed": false,
-                "checked_at_ms": 1797184846446,
-                "latest_nonzero_slopes": [
-                  1,
-                  1
-                ],
-                "recent_signal_line_values": [
-                  -6.904976328842007e-05,
-                  -7.309948134479434e-05,
-                  -7.593037110573276e-05,
-                  -7.766477545061802e-05,
-                  -7.834086611598781e-05,
-                  -7.789918192873626e-05,
-                  -7.629496792369711e-05,
-                  -7.35906843053329e-05
-                ],
-                "required_slopes": [
-                  1,
-                  -1
-                ],
-                "check_mode": "single_snapshot_no_deadline",
-                "error": null,
-                "reason": "pivot_not_confirmed"
-              }
-            },
-            "PF_IMXUSD": {
-              "entered_at_ms": 1797184845763,
-              "direction": "SELL",
-              "impulse_signal_slope_5m": {
-                "checked": true,
-                "passed": false,
-                "checked_at_ms": 1797184846446,
-                "latest_nonzero_slopes": [
-                  1,
-                  1
-                ],
-                "recent_signal_line_values": [
-                  -0.0005959594981598183,
-                  -0.0006289642638844301,
-                  -0.0006518701168676548,
-                  -0.0006628654423875727,
-                  -0.000663192887839588,
-                  -0.0006535724540606383,
-                  -0.0006350768883301161,
-                  -0.0006094186477093742
-                ],
-                "required_slopes": [
-                  1,
-                  -1
-                ],
-                "check_mode": "single_snapshot_no_deadline",
-                "error": null,
-                "reason": "pivot_not_confirmed"
-              }
-            },
-            "PF_XTZUSD": {
-              "entered_at_ms": 1797184845763,
-              "direction": "SELL",
-              "impulse_signal_slope_5m": {
-                "checked": true,
-                "passed": false,
-                "checked_at_ms": 1797184846446,
-                "latest_nonzero_slopes": [
-                  -1,
-                  -1
-                ],
-                "recent_signal_line_values": [
-                  -0.00024151699732909919,
-                  -0.0002925653216121081,
-                  -0.00034498151540270235,
-                  -0.0003919365214466854,
-                  -0.00043480466556598357,
-                  -0.00047405373464781995,
-                  -0.0005087577955423836,
-                  -0.0005337042811173506
-                ],
-                "required_slopes": [
-                  1,
-                  -1
-                ],
-                "check_mode": "single_snapshot_no_deadline",
-                "error": null,
-                "reason": "pivot_not_confirmed"
-              }
-            },
-            "PF_RIVERUSD": {
-              "entered_at_ms": 1797184845763,
-              "direction": "SELL"
             },
             "PF_XMRUSD": {
               "entered_at_ms": 1797184845763,
@@ -2816,16 +2706,16 @@
                 "reason": "pivot_not_confirmed"
               }
             },
-            "PF_ONDOUSD": {
-              "entered_at_ms": 1797144526061,
-              "direction": "SELL"
-            },
-            "PF_BOMEUSD": {
+            "PF_MOODENGUSD": {
               "entered_at_ms": 1797184845763,
               "direction": "SELL"
             },
-            "PF_SUPERUSD": {
-              "entered_at_ms": 1797144526061,
+            "PF_INJUSD": {
+              "entered_at_ms": 1797163252404,
+              "direction": "SELL"
+            },
+            "FF_ETHUSD_270326": {
+              "entered_at_ms": 1797184845763,
               "direction": "SELL",
               "impulse_signal_slope_5m": {
                 "checked": true,
@@ -2836,14 +2726,14 @@
                   -1
                 ],
                 "recent_signal_line_values": [
-                  -0.0008467807518825553,
-                  -0.0008583639799492199,
-                  -0.0008684112877589581,
-                  -0.0008770398835258644,
-                  -0.0008841515065455953,
-                  -0.0008896948887521208,
-                  -0.0008937900815011369,
-                  -0.0008965493808474889
+                  -3.5788752395751544,
+                  -6.427955616705276,
+                  -9.558493261944806,
+                  -12.5238407117713,
+                  -15.410769512924313,
+                  -18.195092983792847,
+                  -20.792688003799768,
+                  -23.21503724815266
                 ],
                 "required_slopes": [
                   1,
@@ -2854,15 +2744,125 @@
                 "reason": "pivot_not_confirmed"
               }
             },
-            "PF_MOODENGUSD": {
+            "PF_TLMUSD": {
               "entered_at_ms": 1797184845763,
               "direction": "SELL"
             },
-            "PF_INJUSD": {
+            "PF_MOVRUSD": {
+              "entered_at_ms": 1797144526061,
+              "direction": "SELL",
+              "impulse_signal_slope_5m": {
+                "checked": true,
+                "passed": false,
+                "checked_at_ms": 1797186605961,
+                "latest_nonzero_slopes": [
+                  1,
+                  1
+                ],
+                "recent_signal_line_values": [
+                  -0.0005254619107738439,
+                  -7.905083674874463e-05,
+                  0.0001395027412529553,
+                  0.00017884097865710706,
+                  0.00017884097865710706,
+                  0.00017884097865710706,
+                  0.00017884097865710706,
+                  0.00017884097865710706
+                ],
+                "required_slopes": [
+                  1,
+                  -1
+                ],
+                "check_mode": "single_snapshot_no_deadline",
+                "error": null,
+                "reason": "pivot_not_confirmed"
+              }
+            },
+            "PF_CHILLGUYUSD": {
               "entered_at_ms": 1797163252404,
               "direction": "SELL"
             },
+            "PF_IMXUSD": {
+              "entered_at_ms": 1797184845763,
+              "direction": "SELL",
+              "impulse_signal_slope_5m": {
+                "checked": true,
+                "passed": false,
+                "checked_at_ms": 1797184846446,
+                "latest_nonzero_slopes": [
+                  1,
+                  1
+                ],
+                "recent_signal_line_values": [
+                  -0.0005959594981598183,
+                  -0.0006289642638844301,
+                  -0.0006518701168676548,
+                  -0.0006628654423875727,
+                  -0.000663192887839588,
+                  -0.0006535724540606383,
+                  -0.0006350768883301161,
+                  -0.0006094186477093742
+                ],
+                "required_slopes": [
+                  1,
+                  -1
+                ],
+                "check_mode": "single_snapshot_no_deadline",
+                "error": null,
+                "reason": "pivot_not_confirmed"
+              }
+            },
+            "PF_BOMEUSD": {
+              "entered_at_ms": 1797184845763,
+              "direction": "SELL"
+            },
+            "PF_IOTXUSD": {
+              "entered_at_ms": 1797184845763,
+              "direction": "SELL"
+            },
+            "PF_TURBOUSD": {
+              "entered_at_ms": 1797188448240,
+              "direction": "SELL"
+            },
+            "PF_XTZUSD": {
+              "entered_at_ms": 1797184845763,
+              "direction": "SELL",
+              "impulse_signal_slope_5m": {
+                "checked": true,
+                "passed": false,
+                "checked_at_ms": 1797184846446,
+                "latest_nonzero_slopes": [
+                  -1,
+                  -1
+                ],
+                "recent_signal_line_values": [
+                  -0.00024151699732909919,
+                  -0.0002925653216121081,
+                  -0.00034498151540270235,
+                  -0.0003919365214466854,
+                  -0.00043480466556598357,
+                  -0.00047405373464781995,
+                  -0.0005087577955423836,
+                  -0.0005337042811173506
+                ],
+                "required_slopes": [
+                  1,
+                  -1
+                ],
+                "check_mode": "single_snapshot_no_deadline",
+                "error": null,
+                "reason": "pivot_not_confirmed"
+              }
+            },
+            "PF_GRASSUSD": {
+              "entered_at_ms": 1797144526061,
+              "direction": "SELL"
+            },
             "PF_CROUSD": {
+              "entered_at_ms": 1797184845763,
+              "direction": "SELL"
+            },
+            "PF_GOATUSD": {
               "entered_at_ms": 1797184845763,
               "direction": "SELL"
             }
@@ -5360,7 +5360,7 @@
             "technical_rating": "NEUTRAL",
             "scan_started_ms": 1797174122313,
             "scan_ends_ms": 1797192122313,
-            "remaining_ms": 935126
+            "remaining_ms": 917610
           },
           "basket_size": 0,
           "funnel": {
@@ -5389,7 +5389,7 @@
         "last_signals_count": 0,
         "engine_id": 2,
         "daily_signal_history_date_tehran": "2026-12-13",
-        "last_cycle_at_ms": 1797191187626,
+        "last_cycle_at_ms": 1797191205114,
         "last_gate_report": {
           "active": false,
           "reason": "BTC 4h Technical Rating opposes window direction; cycle paused",
@@ -5397,7 +5397,7 @@
           "technical_rating": "NEUTRAL",
           "scan_started_ms": 1797174122313,
           "scan_ends_ms": 1797192122313,
-          "remaining_ms": 935126
+          "remaining_ms": 917610
         },
         "six_hour_universe_cache": {
           "bucket_start_ms": 1797163200000,
@@ -8916,70 +8916,38 @@
             ]
           }
         },
-        "shared_basket_updated_at_ms": 1797191187187,
+        "shared_basket_updated_at_ms": 1797191204703,
         "basket_entries_by_direction": {
           "BUY": {
-            "PF_KAIAUSD": {
-              "entered_at_ms": 1797184845763,
+            "PF_RIVERUSD": {
+              "entered_at_ms": 1797144836602,
               "direction": "BUY"
             },
-            "PF_UNIUSD": {
-              "entered_at_ms": 1797188448240,
+            "FF_XBTUSD_270625": {
+              "entered_at_ms": 1797184845763,
               "direction": "BUY"
             },
             "PF_BCHUSD": {
               "entered_at_ms": 1797184845763,
               "direction": "BUY"
             },
-            "PF_GRASSUSD": {
-              "entered_at_ms": 1797144836602,
-              "direction": "BUY"
-            },
-            "PF_MOGUSD": {
-              "entered_at_ms": 1797184845763,
-              "direction": "BUY"
-            },
-            "PF_LTCUSD": {
-              "entered_at_ms": 1797144836602,
-              "direction": "BUY"
-            },
-            "PF_CFXUSD": {
+            "PF_ENSUSD": {
               "entered_at_ms": 1797163252404,
-              "direction": "BUY"
-            },
-            "PF_CAKEUSD": {
-              "entered_at_ms": 1797184845763,
               "direction": "BUY"
             },
             "PF_ZECUSD": {
               "entered_at_ms": 1797184845763,
               "direction": "BUY"
             },
-            "PF_FARTCOINUSD": {
-              "entered_at_ms": 1797184845763,
-              "direction": "BUY"
-            },
-            "PF_SAGAUSD": {
-              "entered_at_ms": 1797184845763,
+            "PF_PUMPUSD": {
+              "entered_at_ms": 1797188448240,
               "direction": "BUY"
             },
             "PF_ETCUSD": {
               "entered_at_ms": 1797144836602,
               "direction": "BUY"
             },
-            "PF_CSPRUSD": {
-              "entered_at_ms": 1797163252404,
-              "direction": "BUY"
-            },
-            "PF_RIVERUSD": {
-              "entered_at_ms": 1797144836602,
-              "direction": "BUY"
-            },
-            "PF_KASUSD": {
-              "entered_at_ms": 1797163252404,
-              "direction": "BUY"
-            },
-            "PF_PONSUSD": {
+            "PF_FARTCOINUSD": {
               "entered_at_ms": 1797184845763,
               "direction": "BUY"
             },
@@ -8987,50 +8955,74 @@
               "entered_at_ms": 1797188448240,
               "direction": "BUY"
             },
-            "PF_PUMPUSD": {
-              "entered_at_ms": 1797188448240,
-              "direction": "BUY"
-            },
-            "PF_XPLUSD": {
-              "entered_at_ms": 1797184845763,
+            "PF_KASUSD": {
+              "entered_at_ms": 1797163252404,
               "direction": "BUY"
             },
             "PF_TRXUSD": {
               "entered_at_ms": 1797144836602,
               "direction": "BUY"
             },
+            "PF_XPLUSD": {
+              "entered_at_ms": 1797184845763,
+              "direction": "BUY"
+            },
+            "PF_MOGUSD": {
+              "entered_at_ms": 1797184845763,
+              "direction": "BUY"
+            },
+            "PF_SAGAUSD": {
+              "entered_at_ms": 1797184845763,
+              "direction": "BUY"
+            },
+            "PF_CSPRUSD": {
+              "entered_at_ms": 1797163252404,
+              "direction": "BUY"
+            },
+            "PF_PONSUSD": {
+              "entered_at_ms": 1797184845763,
+              "direction": "BUY"
+            },
+            "PF_CFXUSD": {
+              "entered_at_ms": 1797163252404,
+              "direction": "BUY"
+            },
+            "PF_KAIAUSD": {
+              "entered_at_ms": 1797184845763,
+              "direction": "BUY"
+            },
             "PF_MONUSD": {
               "entered_at_ms": 1797184845763,
               "direction": "BUY"
             },
-            "FF_XBTUSD_270625": {
-              "entered_at_ms": 1797184845763,
+            "PF_GRASSUSD": {
+              "entered_at_ms": 1797144836602,
               "direction": "BUY"
             },
-            "PF_ENSUSD": {
-              "entered_at_ms": 1797163252404,
+            "PF_UNIUSD": {
+              "entered_at_ms": 1797188448240,
+              "direction": "BUY"
+            },
+            "PF_LTCUSD": {
+              "entered_at_ms": 1797144836602,
+              "direction": "BUY"
+            },
+            "PF_CAKEUSD": {
+              "entered_at_ms": 1797184845763,
               "direction": "BUY"
             }
           },
           "SELL": {
+            "PF_RIVERUSD": {
+              "entered_at_ms": 1797184845763,
+              "direction": "SELL"
+            },
             "PF_PORTALUSD": {
               "entered_at_ms": 1797163252404,
               "direction": "SELL"
             },
-            "PF_GOATUSD": {
-              "entered_at_ms": 1797184845763,
-              "direction": "SELL"
-            },
-            "PF_GRASSUSD": {
+            "PF_NIGHTUSD": {
               "entered_at_ms": 1797144836602,
-              "direction": "SELL"
-            },
-            "PF_TURBOUSD": {
-              "entered_at_ms": 1797188448240,
-              "direction": "SELL"
-            },
-            "FF_ETHUSD_270326": {
-              "entered_at_ms": 1797184845763,
               "direction": "SELL",
               "impulse_signal_slope_5m": {
                 "checked": true,
@@ -9041,14 +9033,14 @@
                   -1
                 ],
                 "recent_signal_line_values": [
-                  -3.5788752395751544,
-                  -6.427955616705276,
-                  -9.558493261944806,
-                  -12.5238407117713,
-                  -15.410769512924313,
-                  -18.195092983792847,
-                  -20.792688003799768,
-                  -23.21503724815266
+                  -0.00015367039212569846,
+                  -0.00018386942139692438,
+                  -0.00021179357666945627,
+                  -0.00023659180525140695,
+                  -0.000258303798949243,
+                  -0.0002767865050044637,
+                  -0.0002900728584084901,
+                  -0.0002978339762044611
                 ],
                 "required_slopes": [
                   1,
@@ -9059,26 +9051,26 @@
                 "reason": "pivot_not_confirmed"
               }
             },
-            "PF_MOVRUSD": {
+            "PF_WLFIUSD": {
               "entered_at_ms": 1797144836602,
               "direction": "SELL",
               "impulse_signal_slope_5m": {
                 "checked": true,
                 "passed": false,
-                "checked_at_ms": 1797186606033,
+                "checked_at_ms": 1797184846301,
                 "latest_nonzero_slopes": [
                   1,
                   1
                 ],
                 "recent_signal_line_values": [
-                  -0.0005254619107738439,
-                  -7.905083674874463e-05,
-                  0.0001395027412529553,
-                  0.00017884097865710706,
-                  0.00017884097865710706,
-                  0.00017884097865710706,
-                  0.00017884097865710706,
-                  0.00017884097865710706
+                  -6.904976328842007e-05,
+                  -7.309948134479434e-05,
+                  -7.593037110573276e-05,
+                  -7.766477545061802e-05,
+                  -7.834086611598781e-05,
+                  -7.789918192873626e-05,
+                  -7.629496792369711e-05,
+                  -7.35906843053329e-05
                 ],
                 "required_slopes": [
                   1,
@@ -9089,12 +9081,12 @@
                 "reason": "pivot_not_confirmed"
               }
             },
-            "PF_TLMUSD": {
+            "PF_MNTUSD": {
               "entered_at_ms": 1797184845763,
               "direction": "SELL"
             },
-            "PF_CHILLGUYUSD": {
-              "entered_at_ms": 1797163252404,
+            "PF_ONDOUSD": {
+              "entered_at_ms": 1797144836602,
               "direction": "SELL"
             },
             "PF_OPNUSD": {
@@ -9127,7 +9119,7 @@
                 "reason": "pivot_not_confirmed"
               }
             },
-            "PF_NIGHTUSD": {
+            "PF_SUPERUSD": {
               "entered_at_ms": 1797144836602,
               "direction": "SELL",
               "impulse_signal_slope_5m": {
@@ -9139,14 +9131,14 @@
                   -1
                 ],
                 "recent_signal_line_values": [
-                  -0.00015367039212569846,
-                  -0.00018386942139692438,
-                  -0.00021179357666945627,
-                  -0.00023659180525140695,
-                  -0.000258303798949243,
-                  -0.0002767865050044637,
-                  -0.0002900728584084901,
-                  -0.0002978339762044611
+                  -0.0008467807518825553,
+                  -0.0008583639799492199,
+                  -0.0008684112877589581,
+                  -0.0008770398835258644,
+                  -0.0008841515065455953,
+                  -0.0008896948887521208,
+                  -0.0008937900815011369,
+                  -0.0008965493808474889
                 ],
                 "required_slopes": [
                   1,
@@ -9156,108 +9148,6 @@
                 "error": null,
                 "reason": "pivot_not_confirmed"
               }
-            },
-            "PF_IOTXUSD": {
-              "entered_at_ms": 1797184845763,
-              "direction": "SELL"
-            },
-            "PF_MNTUSD": {
-              "entered_at_ms": 1797184845763,
-              "direction": "SELL"
-            },
-            "PF_WLFIUSD": {
-              "entered_at_ms": 1797144836602,
-              "direction": "SELL",
-              "impulse_signal_slope_5m": {
-                "checked": true,
-                "passed": false,
-                "checked_at_ms": 1797184846301,
-                "latest_nonzero_slopes": [
-                  1,
-                  1
-                ],
-                "recent_signal_line_values": [
-                  -6.904976328842007e-05,
-                  -7.309948134479434e-05,
-                  -7.593037110573276e-05,
-                  -7.766477545061802e-05,
-                  -7.834086611598781e-05,
-                  -7.789918192873626e-05,
-                  -7.629496792369711e-05,
-                  -7.35906843053329e-05
-                ],
-                "required_slopes": [
-                  1,
-                  -1
-                ],
-                "check_mode": "single_snapshot_no_deadline",
-                "error": null,
-                "reason": "pivot_not_confirmed"
-              }
-            },
-            "PF_IMXUSD": {
-              "entered_at_ms": 1797184845763,
-              "direction": "SELL",
-              "impulse_signal_slope_5m": {
-                "checked": true,
-                "passed": false,
-                "checked_at_ms": 1797184846301,
-                "latest_nonzero_slopes": [
-                  1,
-                  1
-                ],
-                "recent_signal_line_values": [
-                  -0.0005959594981598183,
-                  -0.0006289642638844301,
-                  -0.0006518701168676548,
-                  -0.0006628654423875727,
-                  -0.000663192887839588,
-                  -0.0006535724540606383,
-                  -0.0006350768883301161,
-                  -0.0006094186477093742
-                ],
-                "required_slopes": [
-                  1,
-                  -1
-                ],
-                "check_mode": "single_snapshot_no_deadline",
-                "error": null,
-                "reason": "pivot_not_confirmed"
-              }
-            },
-            "PF_XTZUSD": {
-              "entered_at_ms": 1797184845763,
-              "direction": "SELL",
-              "impulse_signal_slope_5m": {
-                "checked": true,
-                "passed": false,
-                "checked_at_ms": 1797184846301,
-                "latest_nonzero_slopes": [
-                  -1,
-                  -1
-                ],
-                "recent_signal_line_values": [
-                  -0.00024151699732909919,
-                  -0.0002925653216121081,
-                  -0.00034498151540270235,
-                  -0.0003919365214466854,
-                  -0.00043480466556598357,
-                  -0.00047405373464781995,
-                  -0.0005087577955423836,
-                  -0.0005337042811173506
-                ],
-                "required_slopes": [
-                  1,
-                  -1
-                ],
-                "check_mode": "single_snapshot_no_deadline",
-                "error": null,
-                "reason": "pivot_not_confirmed"
-              }
-            },
-            "PF_RIVERUSD": {
-              "entered_at_ms": 1797184845763,
-              "direction": "SELL"
             },
             "PF_XMRUSD": {
               "entered_at_ms": 1797184845763,
@@ -9289,16 +9179,16 @@
                 "reason": "pivot_not_confirmed"
               }
             },
-            "PF_ONDOUSD": {
-              "entered_at_ms": 1797144836602,
-              "direction": "SELL"
-            },
-            "PF_BOMEUSD": {
+            "PF_MOODENGUSD": {
               "entered_at_ms": 1797184845763,
               "direction": "SELL"
             },
-            "PF_SUPERUSD": {
-              "entered_at_ms": 1797144836602,
+            "PF_INJUSD": {
+              "entered_at_ms": 1797163252404,
+              "direction": "SELL"
+            },
+            "FF_ETHUSD_270326": {
+              "entered_at_ms": 1797184845763,
               "direction": "SELL",
               "impulse_signal_slope_5m": {
                 "checked": true,
@@ -9309,14 +9199,14 @@
                   -1
                 ],
                 "recent_signal_line_values": [
-                  -0.0008467807518825553,
-                  -0.0008583639799492199,
-                  -0.0008684112877589581,
-                  -0.0008770398835258644,
-                  -0.0008841515065455953,
-                  -0.0008896948887521208,
-                  -0.0008937900815011369,
-                  -0.0008965493808474889
+                  -3.5788752395751544,
+                  -6.427955616705276,
+                  -9.558493261944806,
+                  -12.5238407117713,
+                  -15.410769512924313,
+                  -18.195092983792847,
+                  -20.792688003799768,
+                  -23.21503724815266
                 ],
                 "required_slopes": [
                   1,
@@ -9327,15 +9217,125 @@
                 "reason": "pivot_not_confirmed"
               }
             },
-            "PF_MOODENGUSD": {
+            "PF_TLMUSD": {
               "entered_at_ms": 1797184845763,
               "direction": "SELL"
             },
-            "PF_INJUSD": {
+            "PF_MOVRUSD": {
+              "entered_at_ms": 1797144836602,
+              "direction": "SELL",
+              "impulse_signal_slope_5m": {
+                "checked": true,
+                "passed": false,
+                "checked_at_ms": 1797186606033,
+                "latest_nonzero_slopes": [
+                  1,
+                  1
+                ],
+                "recent_signal_line_values": [
+                  -0.0005254619107738439,
+                  -7.905083674874463e-05,
+                  0.0001395027412529553,
+                  0.00017884097865710706,
+                  0.00017884097865710706,
+                  0.00017884097865710706,
+                  0.00017884097865710706,
+                  0.00017884097865710706
+                ],
+                "required_slopes": [
+                  1,
+                  -1
+                ],
+                "check_mode": "single_snapshot_no_deadline",
+                "error": null,
+                "reason": "pivot_not_confirmed"
+              }
+            },
+            "PF_CHILLGUYUSD": {
               "entered_at_ms": 1797163252404,
               "direction": "SELL"
             },
+            "PF_IMXUSD": {
+              "entered_at_ms": 1797184845763,
+              "direction": "SELL",
+              "impulse_signal_slope_5m": {
+                "checked": true,
+                "passed": false,
+                "checked_at_ms": 1797184846301,
+                "latest_nonzero_slopes": [
+                  1,
+                  1
+                ],
+                "recent_signal_line_values": [
+                  -0.0005959594981598183,
+                  -0.0006289642638844301,
+                  -0.0006518701168676548,
+                  -0.0006628654423875727,
+                  -0.000663192887839588,
+                  -0.0006535724540606383,
+                  -0.0006350768883301161,
+                  -0.0006094186477093742
+                ],
+                "required_slopes": [
+                  1,
+                  -1
+                ],
+                "check_mode": "single_snapshot_no_deadline",
+                "error": null,
+                "reason": "pivot_not_confirmed"
+              }
+            },
+            "PF_BOMEUSD": {
+              "entered_at_ms": 1797184845763,
+              "direction": "SELL"
+            },
+            "PF_IOTXUSD": {
+              "entered_at_ms": 1797184845763,
+              "direction": "SELL"
+            },
+            "PF_TURBOUSD": {
+              "entered_at_ms": 1797188448240,
+              "direction": "SELL"
+            },
+            "PF_XTZUSD": {
+              "entered_at_ms": 1797184845763,
+              "direction": "SELL",
+              "impulse_signal_slope_5m": {
+                "checked": true,
+                "passed": false,
+                "checked_at_ms": 1797184846301,
+                "latest_nonzero_slopes": [
+                  -1,
+                  -1
+                ],
+                "recent_signal_line_values": [
+                  -0.00024151699732909919,
+                  -0.0002925653216121081,
+                  -0.00034498151540270235,
+                  -0.0003919365214466854,
+                  -0.00043480466556598357,
+                  -0.00047405373464781995,
+                  -0.0005087577955423836,
+                  -0.0005337042811173506
+                ],
+                "required_slopes": [
+                  1,
+                  -1
+                ],
+                "check_mode": "single_snapshot_no_deadline",
+                "error": null,
+                "reason": "pivot_not_confirmed"
+              }
+            },
+            "PF_GRASSUSD": {
+              "entered_at_ms": 1797144836602,
+              "direction": "SELL"
+            },
             "PF_CROUSD": {
+              "entered_at_ms": 1797184845763,
+              "direction": "SELL"
+            },
+            "PF_GOATUSD": {
               "entered_at_ms": 1797184845763,
               "direction": "SELL"
             }
@@ -10839,7 +10839,7 @@
     },
     "last_baskets": {
       "direction": "BOTH",
-      "snapshot_at_ms": 1797191187182,
+      "snapshot_at_ms": 1797191204698,
       "refresh_bucket_start_ms": 1797188400000,
       "directions": {
         "BUY": {
