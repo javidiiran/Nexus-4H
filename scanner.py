@@ -1389,6 +1389,24 @@ def run(manual_report=False,status_report=False,manual_engine=1,daily_report=Fal
             )
         else:
             movers, adx_er = [], []
+        # Keep the last published basket while this hour's full ranking is loading.
+        if not movers and not adx_er and isinstance(previous_rows, dict):
+            old_side = previous_rows.get(basket_direction, {})
+            old_movers = old_side.get("movers", []) if isinstance(old_side, dict) else []
+            old_adx = old_side.get("adx_er", []) if isinstance(old_side, dict) else []
+            movers = [
+                (row["symbol"], float(row.get("six_hour_change") or 0.0), row)
+                for row in old_movers if isinstance(row, dict) and row.get("symbol")
+            ]
+            adx_er = [
+                (row["symbol"], float(row.get("adx_er_score") or 0.0), {
+                    **row, "score": row.get("adx_er_score")
+                })
+                for row in old_adx if isinstance(row, dict) and row.get("symbol")
+            ]
+
+        # First-ever startup bootstrap: use live 24h direction until the first
+        # complete 6h ranking is ready. This is replaced by the 6h ranking later.
         if not movers and not adx_er:
             fallback = []
             for symbol, ticker in (tickers or {}).items():
@@ -1410,22 +1428,6 @@ def run(manual_report=False,status_report=False,manual_engine=1,daily_report=Fal
                     }))
             fallback.sort(key=lambda item: item[1], reverse=(basket_direction == "BUY"))
             movers = fallback[:engine_module_1.BASKET_SIZE]
-
-        # A transient empty refresh must never erase the last usable basket.
-        if not movers and not adx_er and isinstance(previous_rows, dict):
-            old_side = previous_rows.get(basket_direction, {})
-            old_movers = old_side.get("movers", []) if isinstance(old_side, dict) else []
-            old_adx = old_side.get("adx_er", []) if isinstance(old_side, dict) else []
-            movers = [
-                (row["symbol"], float(row.get("six_hour_change") or 0.0), row)
-                for row in old_movers if isinstance(row, dict) and row.get("symbol")
-            ]
-            adx_er = [
-                (row["symbol"], float(row.get("adx_er_score") or 0.0), {
-                    **row, "score": row.get("adx_er_score")
-                })
-                for row in old_adx if isinstance(row, dict) and row.get("symbol")
-            ]
         directional_baskets[basket_direction] = {
             "movers": movers, "adx_er": adx_er,
         }
