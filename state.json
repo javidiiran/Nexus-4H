@@ -1016,7 +1016,7 @@
         "last_signals_count": 0,
         "engine_id": 1,
         "daily_signal_history_date_tehran": "2026-12-13",
-        "last_cycle_at_ms": 1797125908377,
+        "last_cycle_at_ms": 1797126212965,
         "last_gate_report": {
           "active": false,
           "reason": "BTC cross already processed",
@@ -1089,7 +1089,7 @@
         "last_signals_count": 0,
         "engine_id": 2,
         "daily_signal_history_date_tehran": "2026-12-13",
-        "last_cycle_at_ms": 1797125908377,
+        "last_cycle_at_ms": 1797126212965,
         "last_gate_report": {
           "active": false,
           "reason": "BTC cross already processed",
