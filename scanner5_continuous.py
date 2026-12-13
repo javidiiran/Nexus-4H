@@ -191,7 +191,7 @@ class TelegramControl:
                                   "در داده‌های بسته‌شده، باکس فعال تأییدشده‌ای پیدا نشد."])
                 caption = "\n".join(lines)
                 if len(caption) > 1000:
-                caption = "\n".join(lines)
+                    caption = caption[:990] + "…"
                 with open(chart_path, "rb") as photo:
                     self.api("sendPhoto", {"chat_id":self.chat, "caption":caption}, files={"photo":photo})
         except Exception as exc:
