@@ -398,17 +398,25 @@ def build_shared_directional_baskets(engine_module, shared_cache, tickers,
             old_side = previous.get(direction, {})
             old_movers = old_side.get("movers", []) if isinstance(old_side, dict) else []
             old_adx = old_side.get("adx_er", []) if isinstance(old_side, dict) else []
+            mover_excluded = excluded | set(
+                exclusions.get("6H_MOVERS", {}).get(direction, [])
+                if isinstance(exclusions.get("6H_MOVERS", {}), dict) else []
+            )
+            adx_excluded = excluded | set(
+                exclusions.get("6H_ADX_ER", {}).get(direction, [])
+                if isinstance(exclusions.get("6H_ADX_ER", {}), dict) else []
+            )
             movers = [
                 (row["symbol"], float(row.get("six_hour_change") or 0.0), row)
                 for row in old_movers if isinstance(row, dict) and row.get("symbol")
-                and row["symbol"] not in excluded
+                and row["symbol"] not in mover_excluded
             ]
             adx_er = [
                 (row["symbol"], float(row.get("adx_er_score") or 0.0), {
                     **row, "score": row.get("adx_er_score")
                 })
                 for row in old_adx if isinstance(row, dict) and row.get("symbol")
-                and row["symbol"] not in excluded
+                and row["symbol"] not in adx_excluded
             ]
 
         if not movers and not adx_er:
@@ -457,8 +465,26 @@ def ensure_shared_directional_baskets(engine_module, state, tickers, now_ms=None
             return False
         return bool(side.get("movers") or side.get("adx_er"))
 
-    both_ready = all(side_has_members(previous.get(direction))
-                     for direction in ("BUY", "SELL"))
+    excluded_global = set(state.get("excluded_symbols", []))
+    scoped = state.get("basket_exclusions", {})
+    scoped = scoped if isinstance(scoped, dict) else {}
+
+    def side_is_current(direction):
+        side = previous.get(direction, {})
+        if not side_has_members(side):
+            return False
+        for source_name, rows_name in (("6H_MOVERS", "movers"), ("6H_ADX_ER", "adx_er")):
+            source_map = scoped.get(source_name, {})
+            source_excluded = set(source_map.get(direction, [])) if isinstance(source_map, dict) else set()
+            blocked = excluded_global | source_excluded
+            if any(
+                isinstance(row, dict) and str(row.get("symbol", "")).upper() in blocked
+                for row in (side.get(rows_name, []) if isinstance(side, dict) else [])
+            ):
+                return False
+        return True
+
+    both_ready = all(side_is_current(direction) for direction in ("BUY", "SELL"))
     published_hour = int(state.get("directional_baskets_bucket_start_ms", 0) or 0)
     refresh_required = (not both_ready or published_hour != hour_bucket)
 
