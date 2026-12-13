@@ -600,22 +600,17 @@ def _btc_gate(state=None, timeframe="1h", lifecycle_key=None, require_1h_alignme
         start_ms = int(lifecycle["start_ms"])
         end_ms = int(lifecycle["end_ms"])
         if now_ms < end_ms:
-            # The full SMC condition is permanent throughout the active scan window:
-            # latest 15m box colour must align AND live BTC price must remain
-            # strictly beyond the directional edge of that box.
+            # SMC is informational only: it never pauses an already-open scan window.
             try:
                 btc_15m = sc.fetch_candles("PF_XBTUSD", "15m")
                 aligned_box = _btc_smc_confirmation(btc_15m, direction)
+                lifecycle["btc_smc_status"] = (
+                    "SMC برقرار است" if aligned_box is not None else "SMC برقرار نیست"
+                )
             except Exception as exc:
-                state[lifecycle_key] = lifecycle
-                return inactive("BTC 15m SMC alignment/live breakout unavailable; market scan paused",
-                                direction=direction, error=str(exc),
-                                scan_started_ms=start_ms, scan_ends_ms=end_ms)
-            if aligned_box is None:
-                state[lifecycle_key] = lifecycle
-                return inactive("BTC 15m SMC condition lost: latest same-colour box and live-price breakout are both required; market scan paused",
-                                direction=direction, btc_smc=lifecycle.get("btc_smc"),
-                                scan_started_ms=start_ms, scan_ends_ms=end_ms)
+                aligned_box = None
+                lifecycle["btc_smc_status"] = "SMC برقرار نیست"
+                lifecycle["btc_smc_error"] = str(exc)
             lifecycle["btc_smc"] = aligned_box
             state[lifecycle_key] = lifecycle
             elapsed = max(0, now_ms-start_ms)
