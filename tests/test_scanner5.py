@@ -881,22 +881,27 @@ class Scanner5HourlyBasketLifecycleTests(unittest.TestCase):
         first = self._complete_cache(hour, "A")
         second = self._complete_cache(hour+3_600_000, "B")
         state = {}
-        active_symbols = list(first["metrics"]) + list(second["metrics"])
+        daily_tickers = {
+            **{f"PF_DAILY_BUY_{i}": {"change24h": float(20-i)} for i in range(10)},
+            **{f"PF_DAILY_SELL_{i}": {"change24h": -float(20-i)} for i in range(10)},
+        }
+        active_symbols = list(first["metrics"]) + list(second["metrics"]) + list(daily_tickers)
         with patch.object(engine1, "_refresh_six_hour_universe",
                           side_effect=[first, second]) as refresh, \
              patch.object(scanner, "get_instruments", return_value=active_symbols):
             cache, first_ranked = scanner.ensure_shared_directional_baskets(
-                engine1, state, {}, now_ms=hour+1_000
+                engine1, state, daily_tickers, now_ms=hour+1_000
             )
             self.assertEqual(refresh.call_count, 1)
             for direction in ("BUY", "SELL"):
                 self.assertEqual(len(first_ranked[direction]["movers"]), 10)
                 self.assertEqual(len(first_ranked[direction]["adx_er"]), 10)
+                self.assertEqual(len(first_ranked[direction]["daily_movers"]), 10)
             first_snapshot = state["directional_baskets_snapshot_at_ms"]
 
             # Same UTC hour: do not rebuild or touch the published baskets.
             _, same_hour = scanner.ensure_shared_directional_baskets(
-                engine1, state, {}, now_ms=hour+2_000
+                engine1, state, daily_tickers, now_ms=hour+2_000
             )
             self.assertEqual(refresh.call_count, 1)
             self.assertEqual(same_hour["BUY"]["movers"][0][0], first_ranked["BUY"]["movers"][0][0])
@@ -904,7 +909,7 @@ class Scanner5HourlyBasketLifecycleTests(unittest.TestCase):
 
             # First cycle after the UTC boundary rebuilds both directions before scan.
             _, next_hour = scanner.ensure_shared_directional_baskets(
-                engine1, state, {}, now_ms=hour+3_600_000+1_000
+                engine1, state, daily_tickers, now_ms=hour+3_600_000+1_000
             )
             self.assertEqual(refresh.call_count, 2)
             self.assertTrue(next_hour["BUY"]["movers"][0][0].startswith("PF_BUY_B_"))
@@ -1013,8 +1018,8 @@ class Scanner5ReportTests(unittest.TestCase):
         with (patch.object(scanner, "context_text", return_value="market status"),
               patch.object(scanner, "report_indicator_lines", return_value=[])):
             report = scanner.build_message([], state, {}, manual=True)
-        self.assertIn("BUY | سبد رشد/افت ۶ساعته: 10 | سبد ADX+ER: 10 | اجتماع بدون تکرار: 20", report)
-        self.assertIn("SELL | سبد رشد/افت ۶ساعته: 10 | سبد ADX+ER: 10 | اجتماع بدون تکرار: 20", report)
+        self.assertIn("BUY | سبد رشد/افت ۶ساعته: 10 | سبد ADX+ER: 10 | سبد تغییر روزانه: 0 | اجتماع بدون تکرار: 20", report)
+        self.assertIn("SELL | سبد رشد/افت ۶ساعته: 10 | سبد ADX+ER: 10 | سبد تغییر روزانه: 0 | اجتماع بدون تکرار: 20", report)
         self.assertNotIn("سبد رشد/افت ۶ساعته: 0", report)
 
     def test_manual_report_renders_real_four_stage_funnel(self):
