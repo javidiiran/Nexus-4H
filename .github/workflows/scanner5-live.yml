@@ -21,9 +21,6 @@ on:
       - "requirements.txt"
   schedule:
     - cron: "0 */6 * * *"
-concurrency:
-  group: scanner5-live-single-run
-  cancel-in-progress: false
 permissions:
   contents: write
   actions: write
@@ -235,7 +232,7 @@ jobs:
 
   continue:
     needs: scan
-    if: always() && needs.scan.result != 'skipped'
+    if: always() && (needs.scan.result == 'success' || needs.scan.result == 'failure')
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
