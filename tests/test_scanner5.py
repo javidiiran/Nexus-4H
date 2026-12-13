@@ -406,6 +406,7 @@ class Scanner5EngineTests(unittest.TestCase):
                 }}
             }),
             patch.object(module, "_regular_macd_direction", return_value="BUY"),
+            patch.object(scanner, "impulse", return_value=([0.0] * 299 + [2.0], [1.0] * 300)),
             patch.object(module, "_macd_signal_line_12_26_9",
                          return_value=[None] * 296 + [4.0, 2.0, 3.0, 5.0]),
             patch.object(module, "_impulse_signal_line",
@@ -611,7 +612,7 @@ class Scanner5EngineTests(unittest.TestCase):
         self.assertNotIn("btc_scan_lifecycle", state)
         self.assertEqual(
             gate["scan_ends_ms"],
-            cross["time"] + 30 * 60 * 1000 + engine2.BTC_WINDOW_MS,
+            now_ms + engine2.BTC_WINDOW_MS,
         )
 
     def test_engine_two_emitted_signal_keeps_distinct_engine_version(self):
@@ -642,7 +643,7 @@ class Scanner5EngineTests(unittest.TestCase):
             self.assertIsNone(gate)
             self.assertEqual(state["btc_scan_lifecycle"]["status"], "pending")
 
-        expired_now = now_ms + 5 * 60 * 60 * 1000
+        expired_now = now_ms + 10 * 60 * 60 * 1000 + 1
         with patch.object(engine.time, "time", return_value=expired_now / 1000), \
              patch.object(scanner, "fetch_candles", return_value=self.candles), \
              patch.object(scanner, "last_closed_cross", return_value=cross), \
@@ -1707,7 +1708,7 @@ class IndependentEngineCopyTests(unittest.TestCase):
                              return_value={"direction": "BUY", "time": now_ms}),
                 patch.object(module, "_macd_signal_line_12_26_9", return_value=[4.0, 2.0, 3.0, 2.0, 5.0]),
                 patch.object(module, "_impulse_signal_line",
-                             side_effect=[[1.0, 2.0, 3.0, 4.0], [4.0, 2.0, 3.0, 2.0, 5.0]]),
+                             side_effect=[[4.0, 2.0, 3.0, 2.0, 5.0], [4.0, 2.0, 3.0, 2.0, 5.0]]),
             ]
             for patcher in patchers:
                 patcher.start()
