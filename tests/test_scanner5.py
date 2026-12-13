@@ -413,10 +413,7 @@ class Scanner5EngineTests(unittest.TestCase):
         self.assertIn(("PF_XBTUSD", "15m"), calls)
         self.assertIn("btc_scan_lifecycle_30m", state)
         self.assertNotIn("btc_scan_lifecycle", state)
-        self.assertEqual(
-            gate["scan_ends_ms"],
-            cross["time"] + 30 * 60 * 1000 + engine.BTC_WINDOW_MS,
-        )
+        self.assertEqual(gate["scan_ends_ms"], gate["scan_started_ms"] + engine.BTC_WINDOW_MS)
 
     def test_engine_two_emitted_signal_keeps_distinct_engine_version(self):
         self.patch_market()
@@ -1591,6 +1588,91 @@ class Scanner5WorkflowContinuityTests(unittest.TestCase):
 
 
 
+
+class Scanner5TenCandleBTCTimingTests(unittest.TestCase):
+    def test_motor_window_lengths_are_ten_candles_on_each_motor_timeframe(self):
+        self.assertEqual(engine1.BTC_CROSS_MAX_AGE_CANDLES, 10)
+        self.assertEqual(engine2.BTC_CROSS_MAX_AGE_CANDLES, 10)
+        self.assertEqual(engine1.BTC_WINDOW_MS, 10 * 60 * 60 * 1000)
+        self.assertEqual(engine2.BTC_WINDOW_MS, 10 * 30 * 60 * 1000)
+
+    def test_both_motors_accept_initial_confirmation_inside_tenth_candle(self):
+        now_ms = int(time.time() * 1000)
+        candles = sample_candles()
+        for module, timeframe, lifecycle_key, interval in (
+            (engine1, "1h", "btc_scan_lifecycle", 60 * 60 * 1000),
+            (engine2, "30m", "btc_scan_lifecycle_30m", 30 * 60 * 1000),
+        ):
+            cross = {
+                "direction": "BUY",
+                "time": now_ms - 9 * interval,
+                "index": len(candles) - 10,
+            }
+            with patch.object(module.time, "time", return_value=now_ms / 1000), \
+                 patch.object(scanner, "fetch_candles", return_value=candles), \
+                 patch.object(scanner, "last_closed_cross", return_value=cross), \
+                 patch.object(scanner, "calculate_technical_rating", return_value="BUY"), \
+                 patch.object(scanner, "impulse", return_value=([2.0], [1.0])), \
+                 patch.object(module, "_btc_smc_confirmation", return_value={"bias": 1}), \
+                 patch.object(scanner, "send_text", return_value=True):
+                gate, report = module._btc_gate(
+                    {}, timeframe=timeframe, lifecycle_key=lifecycle_key,
+                    require_1h_alignment=(module is engine2),
+                )
+            self.assertTrue(report["active"], (module.MOTOR_ID, report))
+            self.assertEqual(gate["direction"], "BUY")
+            self.assertEqual(gate["scan_ends_ms"], gate["scan_started_ms"] + module.BTC_WINDOW_MS)
+
+    def test_both_motors_expire_initial_confirmation_after_tenth_candle_deadline(self):
+        now_ms = int(time.time() * 1000)
+        candles = sample_candles()
+        for module, timeframe, lifecycle_key, interval in (
+            (engine1, "1h", "btc_scan_lifecycle", 60 * 60 * 1000),
+            (engine2, "30m", "btc_scan_lifecycle_30m", 30 * 60 * 1000),
+        ):
+            cross = {
+                "direction": "BUY",
+                "time": now_ms - 12 * interval,
+                "index": len(candles) - 13,
+            }
+            state = {}
+            with patch.object(module.time, "time", return_value=now_ms / 1000), \
+                 patch.object(scanner, "fetch_candles", return_value=candles), \
+                 patch.object(scanner, "last_closed_cross", return_value=cross):
+                gate, report = module._btc_gate(
+                    state, timeframe=timeframe, lifecycle_key=lifecycle_key,
+                    require_1h_alignment=(module is engine2),
+                )
+            self.assertIsNone(gate)
+            self.assertIn("expired after 10 closed candles", report["reason"])
+            self.assertEqual(state[lifecycle_key]["status"], "expired")
+
+    def test_pending_candidate_checks_opposite_cross_each_cycle_for_both_motors(self):
+        now_ms = int(time.time() * 1000)
+        candles = sample_candles()
+        for module, timeframe, lifecycle_key, interval in (
+            (engine1, "1h", "btc_scan_lifecycle", 60 * 60 * 1000),
+            (engine2, "30m", "btc_scan_lifecycle_30m", 30 * 60 * 1000),
+        ):
+            state = {lifecycle_key: {
+                "status": "pending", "direction": "BUY",
+                "cross_time_ms": now_ms - interval,
+                "cross_confirmed_ms": now_ms,
+            }}
+            reversal = {"direction": "SELL", "time": now_ms - interval // 2, "index": 10}
+            with patch.object(module.time, "time", return_value=now_ms / 1000), \
+                 patch.object(scanner, "fetch_candles", return_value=candles), \
+                 patch.object(module, "_newest_reversal_cross", return_value=reversal) as check, \
+                 patch.object(scanner, "last_closed_cross", return_value=reversal):
+                module._btc_gate(
+                    state, timeframe=timeframe, lifecycle_key=lifecycle_key,
+                    require_1h_alignment=(module is engine2),
+                )
+            check.assert_called_once()
+            self.assertEqual(state[lifecycle_key]["direction"], "SELL")
+            self.assertEqual(state[lifecycle_key]["cross_time_ms"], reversal["time"])
+
+
 class Scanner5MotorAlignmentAndDailyMaintenanceTests(unittest.TestCase):
     def test_motor1_requires_btc_4h_technical_rating_to_match_recent_1h_cross(self):
         now_ms = int(time.time() * 1000)
@@ -1619,16 +1701,16 @@ class Scanner5MotorAlignmentAndDailyMaintenanceTests(unittest.TestCase):
         self.assertTrue(report["active"])
         self.assertEqual(gate["direction"], "BUY")
 
-    def test_motor1_rejects_1h_cross_older_than_five_closed_candles(self):
+    def test_motor1_rejects_1h_cross_older_than_ten_closed_candles(self):
         now_ms = int(time.time() * 1000)
         candles = sample_candles()
-        cross = {"direction": "BUY", "time": now_ms - 7 * 60 * 60 * 1000,
-                 "index": len(candles) - 6}
+        cross = {"direction": "BUY", "time": now_ms - 12 * 60 * 60 * 1000,
+                 "index": len(candles) - 12}
         with patch.object(scanner, "fetch_candles", return_value=candles), \
              patch.object(scanner, "last_closed_cross", return_value=cross):
             gate, report = engine1._btc_gate({}, timeframe="1h")
         self.assertIsNone(gate)
-        self.assertIn("older than five closed candles", report["reason"])
+        self.assertIn("expired after 10 closed candles", report["reason"])
     
     def test_both_motors_use_live_price_breakout_not_closed_candle_breakout(self):
         import scanner5_display as display
