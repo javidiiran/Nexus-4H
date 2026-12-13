@@ -1098,10 +1098,18 @@ class Scanner5CycleDiagnosticsTests(unittest.TestCase):
                     {"cycle_status": "complete", "engines": {}},
                     now=datetime(2026, 12, 13, 12, 0, tzinfo=scanner.REPORT_TZ),
                 )
-            saved = json.loads(path.read_text(encoding="utf-8"))
-            self.assertEqual(saved["cycle_status"], "complete")
-            self.assertIn("cycle_id", saved)
-            self.assertIn("created_at_tehran", saved)
+            scanner._write_scan_diagnostics(
+                {"cycle_status": "partial", "engines": {}},
+                now=datetime(2026, 12, 13, 12, 0, tzinfo=scanner.REPORT_TZ),
+            )
+            saved_records = [
+                json.loads(line) for line in path.read_text(encoding="utf-8").splitlines()
+            ]
+            self.assertEqual(len(saved_records), 2)
+            self.assertEqual(saved_records[0]["cycle_status"], "complete")
+            self.assertEqual(saved_records[1]["cycle_status"], "partial")
+            self.assertIn("cycle_id", saved_records[0])
+            self.assertIn("created_at_tehran", saved_records[0])
 
 
 class Scanner5ReportTests(unittest.TestCase):
