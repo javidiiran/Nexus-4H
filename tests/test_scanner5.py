@@ -166,14 +166,14 @@ class Scanner5DirectionalBasketDisplayTests(unittest.TestCase):
             "directional_baskets_bucket_start_ms": hour,
             "directional_baskets": {
                 "BUY": {
-                    "movers": [{"rank": i + 1, "symbol": f"PF_BUY_{i}", "direction": "BUY", "six_hour_change": 1.0} for i in range(10)],
-                    "adx_er": [{"rank": i + 1, "symbol": f"PF_BUY_ADX_{i}", "direction": "BUY", "adx": 25.0, "plus_di": 30.0, "minus_di": 10.0, "er": 0.5, "adx_er_score": 12.5} for i in range(10)],
-                    "daily_movers": [{"rank": i + 1, "symbol": f"PF_BUY_DAILY_{i}", "direction": "BUY", "daily_change": 1.0} for i in range(10)],
+                    "movers": [{"rank": i + 1, "symbol": f"PF_BUY_{i}", "direction": "BUY"} for i in range(10)],
+                    "adx_er": [{"rank": i + 1, "symbol": f"PF_BUY_ADX_{i}", "direction": "BUY"} for i in range(10)],
+                    "daily_movers": [{"rank": i + 1, "symbol": f"PF_BUY_DAILY_{i}", "direction": "BUY"} for i in range(10)],
                 },
                 "SELL": {
-                    "movers": [{"rank": i + 1, "symbol": f"PF_SELL_{i}", "direction": "SELL", "six_hour_change": -1.0} for i in range(10)],
-                    "adx_er": [{"rank": i + 1, "symbol": f"PF_SELL_ADX_{i}", "direction": "SELL", "adx": 25.0, "plus_di": 10.0, "minus_di": 30.0, "er": -0.5, "adx_er_score": 12.5} for i in range(10)],
-                    "daily_movers": [{"rank": i + 1, "symbol": f"PF_SELL_DAILY_{i}", "direction": "SELL", "daily_change": -1.0} for i in range(10)],
+                    "movers": [{"rank": i + 1, "symbol": f"PF_SELL_{i}", "direction": "SELL"} for i in range(10)],
+                    "adx_er": [{"rank": i + 1, "symbol": f"PF_SELL_ADX_{i}", "direction": "SELL"} for i in range(10)],
+                    "daily_movers": [{"rank": i + 1, "symbol": f"PF_SELL_DAILY_{i}", "direction": "SELL"} for i in range(10)],
                 },
             },
         }
