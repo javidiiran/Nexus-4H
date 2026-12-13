@@ -1906,7 +1906,7 @@ class Scanner5WorkflowContinuityTests(unittest.TestCase):
         self.assertIn("group: scanner5-live", scan_job)
         self.assertIn("cancel-in-progress: false", scan_job)
         self.assertIn("group: scanner5-orchestrator", content)
-        self.assertIn("cancel-in-progress: true", content.split("jobs:", 1)[0])
+        self.assertIn("cancel-in-progress: false", content.split("jobs:", 1)[0])
         self.assertEqual(content.count("Clean inactive runs"), 0)
         self.assertNotIn("Preserving active Scanner 5 run", content)
         self.assertIn("ref: main", scan_job)
