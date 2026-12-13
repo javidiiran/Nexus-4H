@@ -199,16 +199,18 @@ class TelegramControl:
             self.api("sendMessage", {"chat_id":self.chat,
                 "text":"گزارش پنجره‌ها ساخته شد، اما دریافت/ارسال نمودار BTC یا محاسبه SMC ناموفق بود: " + str(exc)[:700]})
     def clear_history(self):
-        """Clear every recorded signal for both motors, including pending reports."""
+        """Clear all registered signal history for both motors, without changing scanner operation."""
         from scanner import update_state_document
         now_ms = int(time.time() * 1000)
         count_box = {"count": 0}
 
-        def count_items(items):
-            return sum(1 for item in items if isinstance(item, dict)) if isinstance(items, list) else 0
+        def clear_list(items):
+            if not isinstance(items, list):
+                return []
+            count_box["count"] += sum(1 for item in items if isinstance(item, dict))
+            return []
 
         def mutate(state):
-            total = 0
             engines = state.get("engines", {})
             if not isinstance(engines, dict):
                 engines = {}
@@ -216,31 +218,23 @@ class TelegramControl:
                 engine_state = engines.get(engine_id, {})
                 if not isinstance(engine_state, dict):
                     engine_state = {}
-                total += count_items(engine_state.get("daily_signal_history", []))
-                total += count_items(engine_state.get("pending_signal_report", []))
-                engine_state["daily_signal_history"] = []
+                engine_state["daily_signal_history"] = clear_list(
+                    engine_state.get("daily_signal_history", [])
+                )
                 engine_state.pop("pending_signal_report", None)
-                # Keep emitted_cross_keys so clearing the visible history does not
-                # cause old market crosses to be emitted again as duplicate signals.
+                engine_state["signal_history_cleared_at_ms"] = now_ms
+                # Keep emitted_cross_keys: this button clears history, not signal deduplication.
                 engines[engine_id] = engine_state
             state["engines"] = engines
-
-            total += count_items(state.get("daily_signal_history", []))
-            total += count_items(state.get("pending_signal_report", []))
-            state["daily_signal_history"] = []
+            state["daily_signal_history"] = clear_list(state.get("daily_signal_history", []))
             state.pop("pending_signal_report", None)
-
-            # Global timestamp makes this clear survive stale in-flight scan saves.
-            state["signal_history_cleared_at_ms"] = max(
-                int(state.get("signal_history_cleared_at_ms", 0) or 0), now_ms
-            )
-            count_box["count"] = total
+            state["signal_history_cleared_at_ms"] = now_ms
             return state
 
         update_state_document(mutate)
         self.state_dirty.set()
         self.api("sendMessage", {"chat_id": self.chat,
-            "text": f"تمام سیگنال‌های ثبت‌شدهٔ هر دو موتور پاک شد: {count_box['count']} مورد. تاریخچه و گزارش‌های در انتظار هر دو موتور خالی شدند؛ سبدها، پنجره‌ها، وضعیت موتورها و کلیدهای جلوگیری از سیگنال تکراری حفظ شدند."})
+            "text": f"تمام سیگنال‌های ثبت‌شده و در انتظار ارسال هر دو موتور پاک شدند: {count_box['count']} مورد. کلیدهای جلوگیری از تکرار، سبدهای مشترک، وضعیت پنجره‌ها و منطق موتورها حفظ شدند."})
 
     def handle(self,update):
         callback=update.get("callback_query") or {}
