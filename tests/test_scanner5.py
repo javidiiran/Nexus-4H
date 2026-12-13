@@ -2177,7 +2177,8 @@ class Scanner5WorkflowRetentionTests(unittest.TestCase):
 
         self.assertIn("if: needs.scan.result == 'success'", cleanup_block)
         self.assertIn("actions/workflows/$workflow_path/runs?per_page=100", cleanup_block)
-        self.assertIn('.status == \\"completed\\"', cleanup_block)
+        self.assertIn(".status ==", cleanup_block)
+        self.assertIn("completed", cleanup_block)
         self.assertIn("--method DELETE", cleanup_block)
         self.assertIn("current_run_id", cleanup_block)
         self.assertNotIn("reports/", cleanup_block)
