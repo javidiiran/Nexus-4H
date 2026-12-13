@@ -76,7 +76,7 @@ class Scanner5CryptoUniverseTests(unittest.TestCase):
             "AAPLX": {"aclass": "tokenized_asset", "altname": "AAPLx"},
             "ZEUR": {"aclass": "currency", "altname": "EUR"},
         }
-        with patch.object(scanner, "api", side_effect=[instruments, {"result": assets}]):
+        with patch.object(scanner, "api", return_value=instruments) as futures_api:
             self.assertEqual(
                 scanner.get_instruments(),
                 ["FF_SOLUSD_270326", "PF_XBTUSD"],
@@ -99,7 +99,7 @@ class Scanner5CryptoUniverseTests(unittest.TestCase):
             "XXBT": {"aclass": "currency", "altname": "XBT"},
             "ETH": {"aclass": "currency", "altname": "ETH"},
         }
-        with patch.object(scanner, "api", side_effect=[instruments, {"result": assets}]):
+        with patch.object(scanner, "api", return_value=instruments) as futures_api:
             self.assertEqual(scanner.get_instruments(), ["PF_ETHUSD", "PF_XBTUSD"])
             futures_api.assert_called_once_with(scanner.INSTRUMENTS)
 
