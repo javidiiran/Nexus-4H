@@ -15,7 +15,10 @@ SIX_HOUR_MS = 6 * 60 * 60 * 1000
 SIX_HOUR_BATCH_SIZE = 6
 SIX_HOUR_CACHE_RETRIES = 3
 FINAL_WINDOW_MS = 30 * 60 * 1000
-BTC_WINDOW_MS = 5 * 60 * 60 * 1000
+BTC_CROSS_MAX_AGE_CANDLES = 10
+BTC_WINDOW_CANDLES = 10
+BTC_WINDOW_INTERVAL_MS = (60 if MOTOR_ID == 1 else 30) * 60 * 1000
+BTC_WINDOW_MS = BTC_WINDOW_CANDLES * BTC_WINDOW_INTERVAL_MS
 STAGES = ("macd_1h", "sqzmom_15m", "impulse_signal_slope_5m", "impulse_pivot_1m")
 STAGE_LABELS = {
     "macd_1h": "۱) هم‌جهتی MACD یک‌ساعته خود ارز",
@@ -534,8 +537,29 @@ def _btc_gate(state=None, timeframe="1h", lifecycle_key=None, require_1h_alignme
         window_number = int(lifecycle.get("window_number", 0) or 0)
         return f"BTC ENDED | MOTOR {MOTOR_ID} | WINDOW {window_number}\n{circle} BITCOIN — {direction}"
 
-    # Reversal of the motor's own BTC trigger closes the active window.
+    # Check opposite closed-candle crosses on every cycle, including while
+    # waiting for the initial BTC confirmations. A pending candidate is replaced
+    # immediately; an active window is closed by the active-window path below.
     status = lifecycle.get("status")
+    if status in ("pending", "start_pending") and lifecycle.get("cross_time_ms"):
+        try:
+            pending_candles = sc.fetch_candles("PF_XBTUSD", timeframe)
+            pending_reversal = _newest_reversal_cross(
+                pending_candles, lifecycle.get("cross_time_ms", 0), lifecycle.get("direction"))
+        except Exception as exc:
+            state[lifecycle_key] = lifecycle
+            return inactive("unable to check BTC reversal while waiting for initial confirmations", error=str(exc))
+        if pending_reversal:
+            lifecycle = {
+                "status": "pending", "direction": pending_reversal["direction"],
+                "cross_time_ms": int(pending_reversal["time"]),
+                "cross_confirmed_ms": int(pending_reversal["time"]) + interval_ms,
+                "replaced_by_reversal": True,
+            }
+            state[lifecycle_key] = lifecycle
+            status = "pending"
+
+    # Reversal of the motor's own BTC trigger closes the active window.
     if status == "active":
         try:
             active_candles = sc.fetch_candles("PF_XBTUSD", timeframe)
@@ -613,8 +637,7 @@ def _btc_gate(state=None, timeframe="1h", lifecycle_key=None, require_1h_alignme
             state[lifecycle_key] = lifecycle
         if sc.send_text(start_message(direction, int(lifecycle["window_number"]))):
             started_ms = int(time.time()*1000)
-            end_ms = (started_ms + BTC_WINDOW_MS if timeframe == "1h"
-                      else ((started_ms // interval_ms) + 5) * interval_ms)
+            end_ms = started_ms + BTC_WINDOW_MS
             lifecycle.update({"status":"active", "start_ms":started_ms, "end_ms":end_ms})
             state[lifecycle_key] = lifecycle
             gate = {"direction":direction,
@@ -652,13 +675,17 @@ def _btc_gate(state=None, timeframe="1h", lifecycle_key=None, require_1h_alignme
     direction = lifecycle["direction"]
     cross_confirmed_ms = int(lifecycle["cross_confirmed_ms"])
 
+    # The opening cross has ten timeframe candles to collect all remaining
+    # initial BTC conditions. This clock is independent from the scan window.
+    cross_deadline_ms = cross_confirmed_ms + BTC_CROSS_MAX_AGE_CANDLES * interval_ms
+    if now_ms > cross_deadline_ms:
+        lifecycle["status"] = "expired"
+        lifecycle["expired_at_ms"] = now_ms
+        state[lifecycle_key] = lifecycle
+        return inactive(f"BTC {timeframe} cross expired after {BTC_CROSS_MAX_AGE_CANDLES} closed candles",
+                        direction=direction, cross_deadline_ms=cross_deadline_ms)
+
     if timeframe == "1h":
-        # Motor 1: the trigger must still be within five completed 1h bars;
-        # this is an eligibility rule, not the five-hour scan-window clock.
-        if int(cross.get("index",-999999)) < max(0,len(btc_trigger)-5):
-            state[lifecycle_key] = lifecycle
-            return inactive("BTC 1h cross is older than five closed candles",
-                            cross_direction=direction, cross_index=cross.get("index"))
         try:
             btc_4h = sc.fetch_candles("PF_XBTUSD","4h")
             rating = sc.calculate_technical_rating(btc_4h)
@@ -713,8 +740,7 @@ def _btc_gate(state=None, timeframe="1h", lifecycle_key=None, require_1h_alignme
         return inactive("BTC START notification delivery pending",direction=direction)
 
     started_ms = int(time.time()*1000)
-    end_ms = (started_ms + BTC_WINDOW_MS if timeframe == "1h"
-              else ((started_ms // interval_ms) + 5) * interval_ms)
+    end_ms = started_ms + BTC_WINDOW_MS
     lifecycle.update({"status":"active","start_ms":started_ms,"end_ms":end_ms})
     state[lifecycle_key] = lifecycle
     gate = {"direction":direction,
