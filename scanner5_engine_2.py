@@ -494,7 +494,7 @@ def _assign_window_number(state, lifecycle, now_ms):
     return number
 
 
-def _btc_gate(state=None, timeframe="1h", lifecycle_key=None, require_1h_alignment=False):
+def _btc_gate(state=None, timeframe="1h", lifecycle_key=None, require_1h_alignment=False, no_window_scan=None):
     """BTC initial conditions open a fresh scan window; window clocks start at START delivery."""
     state = state if isinstance(state, dict) else {}
     if timeframe not in ("1h", "30m"):
@@ -508,6 +508,62 @@ def _btc_gate(state=None, timeframe="1h", lifecycle_key=None, require_1h_alignme
 
     def inactive(reason, **details):
         return None, {"active": False, "reason": reason, **details}
+
+    # The explicit one-hour no-window mode bypasses only the BTC window lifecycle.
+    # It still requires a current BTC cross and matching BTC 4h Technical Rating.
+    if isinstance(no_window_scan, dict) and no_window_scan.get("active"):
+        no_window_start_ms = int(no_window_scan.get("start_ms", 0) or 0)
+        no_window_end_ms = int(no_window_scan.get("end_ms", 0) or 0)
+        if not no_window_start_ms or not no_window_end_ms or now_ms >= no_window_end_ms:
+            return inactive("no-window scan expired", mode="no_window",
+                            scan_started_ms=no_window_start_ms or None,
+                            scan_ends_ms=no_window_end_ms or None)
+        try:
+            no_window_candles = sc.fetch_candles("PF_XBTUSD", timeframe)
+            no_window_cross = sc.last_closed_cross(no_window_candles)
+        except Exception as exc:
+            return inactive(f"BTC {timeframe} latest cross unavailable in no-window mode",
+                            mode="no_window", error=str(exc),
+                            scan_started_ms=no_window_start_ms, scan_ends_ms=no_window_end_ms)
+        if not no_window_cross:
+            return inactive(f"BTC {timeframe} latest Impulse MACD cross not found in no-window mode",
+                            mode="no_window", scan_started_ms=no_window_start_ms,
+                            scan_ends_ms=no_window_end_ms)
+        no_window_direction = str(no_window_cross.get("direction", "")).upper()
+        if no_window_direction not in ("BUY", "SELL"):
+            return inactive("BTC latest cross direction is invalid in no-window mode",
+                            mode="no_window", scan_started_ms=no_window_start_ms,
+                            scan_ends_ms=no_window_end_ms)
+        try:
+            btc_4h = sc.fetch_candles("PF_XBTUSD", "4h")
+            rating = sc.calculate_technical_rating(btc_4h)
+        except Exception as exc:
+            return inactive("BTC 4h Technical Rating unavailable in no-window mode",
+                            mode="no_window", direction=no_window_direction, error=str(exc),
+                            scan_started_ms=no_window_start_ms, scan_ends_ms=no_window_end_ms)
+        if rating != no_window_direction:
+            return inactive("waiting for BTC 4h Technical Rating alignment in no-window mode",
+                            mode="no_window", direction=no_window_direction,
+                            technical_rating=rating,
+                            scan_started_ms=no_window_start_ms, scan_ends_ms=no_window_end_ms)
+        cross_time = int(no_window_cross["time"])
+        elapsed = max(0, now_ms - no_window_start_ms)
+        gate = {
+            "direction": no_window_direction,
+            "cross": {"direction": no_window_direction, "time": cross_time},
+            "cross_confirmed_ms": cross_time + interval_ms,
+            "scan_started_ms": no_window_start_ms,
+            "scan_ends_ms": no_window_end_ms,
+            "scan_elapsed_ms": elapsed,
+            "no_window": True,
+        }
+        return gate, {
+            "active": True, "mode": "no_window", "no_window": True,
+            "direction": no_window_direction, "cross_time_ms": cross_time,
+            "elapsed_ms": elapsed, "remaining_ms": max(0, no_window_end_ms-now_ms),
+            "scan_started_ms": no_window_start_ms, "scan_ends_ms": no_window_end_ms,
+            "technical_rating": rating,
+        }
 
     def start_message(direction, window_number):
         circle = "🟢" if direction == "BUY" else "🔴"
@@ -588,6 +644,23 @@ def _btc_gate(state=None, timeframe="1h", lifecycle_key=None, require_1h_alignme
         start_ms = int(lifecycle["start_ms"])
         end_ms = int(lifecycle["end_ms"])
         if now_ms < end_ms:
+            # Recheck BTC 4h Technical Rating at the beginning of every cycle.
+            # An opposing/neutral rating pauses this cycle but does not close the window.
+            try:
+                btc_4h = sc.fetch_candles("PF_XBTUSD", "4h")
+                current_rating = sc.calculate_technical_rating(btc_4h)
+            except Exception as exc:
+                state[lifecycle_key] = lifecycle
+                return inactive("BTC 4h Technical Rating unavailable; cycle paused",
+                                direction=direction, error=str(exc),
+                                scan_started_ms=start_ms, scan_ends_ms=end_ms,
+                                remaining_ms=max(0, end_ms-now_ms))
+            if current_rating != direction:
+                state[lifecycle_key] = lifecycle
+                return inactive("BTC 4h Technical Rating opposes window direction; cycle paused",
+                                direction=direction, technical_rating=current_rating,
+                                scan_started_ms=start_ms, scan_ends_ms=end_ms,
+                                remaining_ms=max(0, end_ms-now_ms))
             # SMC is informational only: it never pauses an already-open scan window.
             try:
                 btc_15m = sc.fetch_candles("PF_XBTUSD", "15m")
@@ -758,6 +831,8 @@ def run_engine_cycle(state, tickers=None, shared_basket=None):
     # Basket lifecycle is independent from BTC confirmation and signal scanning.
     if isinstance(shared_basket, dict):
         state["shared_directional_baskets"] = shared_basket.get("directional_baskets", {})
+        if isinstance(shared_basket.get("no_window_scan"), dict):
+            state["no_window_scan"] = dict(shared_basket["no_window_scan"])
         state["shared_basket_updated_at_ms"] = int(time.time() * 1000)
         # Start each symbol's 30m final-filter clock at basket entry, even
         # while this motor's BTC gate is inactive.
@@ -799,7 +874,7 @@ def run_engine_cycle(state, tickers=None, shared_basket=None):
     gate_timeframe = "30m"
     engine_version = ENGINE_VERSION + "-btc30m"
     lifecycle_key = "btc_scan_lifecycle_30m"
-    gate, gate_report = _btc_gate(state, timeframe=gate_timeframe, lifecycle_key=lifecycle_key, require_1h_alignment=True)
+    gate, gate_report = _btc_gate(state, timeframe=gate_timeframe, lifecycle_key=lifecycle_key, require_1h_alignment=True, no_window_scan=shared_basket.get("no_window_scan") if isinstance(shared_basket, dict) else None)
     if gate is None:
         summary = {
             "report_version": f"scanner5-four-stage-v1-engine-2", "gate": gate_report,
