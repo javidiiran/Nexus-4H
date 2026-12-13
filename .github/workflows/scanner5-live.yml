@@ -121,8 +121,8 @@ jobs:
                       "score":16.0,"direction":"BUY"}}
               }
               engine._regular_macd_direction = lambda cs: "BUY"
-              engine.sqzmom_histogram = lambda cs: [None]*(len(cs)-4)+[4.0,2.0,3.0,5.0]
-              engine._impulse_signal_line = lambda cs: [4.0,2.0,3.0,5.0]
+              engine.sqzmom_histogram = lambda cs: [None]*(len(cs)-5)+[4.0,2.0,3.0,2.0,5.0]
+              engine._impulse_signal_line = lambda cs: [4.0,2.0,3.0,2.0,5.0]
               tickers = {"PF_TEST":{"last":"110","open24h":"100"}}
               state1, signals1, basket1, funnel1, gate1 = engine.run_engine_cycle({}, tickers)
               assert gate1["active"] and len(basket1)==1 and len(signals1)==1
