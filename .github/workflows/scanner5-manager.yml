@@ -43,7 +43,7 @@ jobs:
           now_epoch="$(date -u +%s)"
 
           # The live process updates this dedicated issue every 60 seconds.
-          heartbeat_body="$(gh api "repos/$repo/issues/$heartbeat_issue" --jq '.body // "{}' || echo '{}')"
+          heartbeat_body="$(gh api "repos/$repo/issues/$heartbeat_issue" --jq '.body // "{}"' || echo '{}')"
           heartbeat_run="$(jq -r '.run_id // ""' <<< "$heartbeat_body" 2>/dev/null || echo "")"
           heartbeat_epoch="$(jq -r '.heartbeat_epoch // 0' <<< "$heartbeat_body" 2>/dev/null || echo 0)"
 
