@@ -182,8 +182,8 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - name: Delete older completed workflow runs after a successful scan
-        if: needs.scan.result == 'success'
+      - name: Delete older completed workflow runs after each finished scan session
+        if: always() && (needs.scan.result == 'success' || needs.scan.result == 'failure')
         env:
           GH_TOKEN: ${{ github.token }}
         shell: bash
