@@ -423,6 +423,40 @@ def _btc_smc_confirmation(candles_15m, direction, cross_confirmed_ms=None):
     }
 
 
+
+def _btc_latest_box_alignment(candles_15m, direction):
+    """Return the latest BTC 15m SMC box only when its colour matches the window direction."""
+    if len(candles_15m) < 2:
+        return None
+    from scanner5_display import (
+        _smc_build_order_blocks, _smc_price_bounds,
+        SMC_INTERNAL_LENGTH, SMC_SWING_LENGTH,
+    )
+    boxes = []
+    boxes.extend(_smc_build_order_blocks(
+        candles_15m, SMC_INTERNAL_LENGTH, "internal", return_latest=True
+    ))
+    boxes.extend(_smc_build_order_blocks(
+        candles_15m, SMC_SWING_LENGTH, "swing", return_latest=True
+    ))
+    active = [(kind, ob) for kind, ob in boxes if ob is not None
+              and 0 <= ob.created_index < len(candles_15m)]
+    if not active:
+        return None
+    kind, ob = max(active, key=lambda pair: pair[1].created_index)
+    expected_bias = 1 if direction == "BUY" else -1
+    if int(ob.bias) != expected_bias:
+        return None
+    box_low, box_high = _smc_price_bounds(ob)
+    created_time = int(candles_15m[ob.created_index].time)
+    return {
+        "bias": int(ob.bias), "kind": kind,
+        "created_time": created_time,
+        "box_confirmed_ms": created_time + 15 * 60 * 1000,
+        "box_low": float(box_low), "box_high": float(box_high),
+        "confirmation_type": "latest_box_colour_alignment",
+    }
+
 def _btc_gate(state=None, timeframe="1h", lifecycle_key=None, require_1h_alignment=False):
     """BTC initial conditions open a fresh scan window; window clocks start at START delivery."""
     state = state if isinstance(state, dict) else {}
@@ -473,17 +507,34 @@ def _btc_gate(state=None, timeframe="1h", lifecycle_key=None, require_1h_alignme
         start_ms = int(lifecycle["start_ms"])
         end_ms = int(lifecycle["end_ms"])
         if now_ms < end_ms:
+            # During every open-window cycle, only the colour of the latest
+            # closed 15m BTC SMC box is checked; no price breakout is required.
+            try:
+                btc_15m = sc.fetch_candles("PF_XBTUSD", "15m")
+                aligned_box = _btc_latest_box_alignment(btc_15m, direction)
+            except Exception as exc:
+                state[lifecycle_key] = lifecycle
+                return inactive("BTC 15m SMC box colour unavailable; market scan paused",
+                                direction=direction, error=str(exc),
+                                scan_started_ms=start_ms, scan_ends_ms=end_ms)
+            if aligned_box is None:
+                state[lifecycle_key] = lifecycle
+                return inactive("latest BTC 15m SMC box colour opposes or cannot confirm window direction; market scan paused",
+                                direction=direction, btc_smc=lifecycle.get("btc_smc"),
+                                scan_started_ms=start_ms, scan_ends_ms=end_ms)
+            lifecycle["btc_smc"] = aligned_box
+            state[lifecycle_key] = lifecycle
             elapsed = max(0, now_ms-start_ms)
             gate = {"direction": direction,
                     "cross": {"direction": direction, "time": int(lifecycle["cross_time_ms"])},
                     "cross_confirmed_ms": int(lifecycle["cross_confirmed_ms"]),
                     "elapsed_ms": max(0, now_ms-int(lifecycle["cross_confirmed_ms"])),
-                    "btc_smc": lifecycle.get("btc_smc"),
+                    "btc_smc": aligned_box,
                     "scan_started_ms": start_ms, "scan_ends_ms": end_ms,
                     "scan_elapsed_ms": elapsed}
             return gate, {"active": True, "direction": direction, "elapsed_ms": elapsed,
                           "remaining_ms": max(0,end_ms-now_ms), "scan_started_ms": start_ms,
-                          "scan_ends_ms": end_ms, "btc_smc": lifecycle.get("btc_smc")}
+                          "scan_ends_ms": end_ms, "btc_smc": aligned_box}
         lifecycle.update({"status":"end_pending", "ended_at_ms":end_ms})
         state[lifecycle_key] = lifecycle
         status = "end_pending"
