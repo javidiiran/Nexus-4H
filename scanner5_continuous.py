@@ -107,6 +107,7 @@ class TelegramControl:
             [{"text":"📚 SHOW BOTH DIRECTIONAL BASKETS","callback_data":"s5_baskets"}],
             [{"text":"🪟 گزارش پنجره‌ها + نمودار BTC و آخرین باکس SMC","callback_data":"s5_windows"}],
             [{"text":"📈 SHOW 6H MOVERS — BUY + SELL","callback_data":"s5_movers"}],
+            [{"text":"📅 SHOW 24H MOVERS — BUY + SELL","callback_data":"s5_daily_movers"}],
             [{"text":"📊 SHOW 6H ADX+ER — BUY + SELL","callback_data":"s5_adxer"}],
             [{"text":"🗑 CLEAR ALL SIGNALS","callback_data":"s5_clear"}]
         ]}
@@ -253,7 +254,7 @@ class TelegramControl:
                 basket_source=basket_source.strip().upper()
                 direction=direction.strip().upper()
                 symbol=symbol.strip().upper()
-                if (basket_source in ("6H_MOVERS","6H_ADX_ER")
+                if (basket_source in ("6H_MOVERS","6H_ADX_ER","24H_MOVERS")
                         and direction in ("BUY","SELL") and symbol):
                     from scanner import update_state_document
                     from scanner5_engine import remove_from_basket
@@ -288,7 +289,7 @@ class TelegramControl:
             self.api("sendMessage",{"chat_id":self.chat,"text":f"گزارش دستی موتور {requested_engine} در صف قرار گرفت."})
         elif action=="s5_windows":
             self.send_window_report()
-        elif action in ("s5_baskets","s5_movers","s5_adxer"):
+        elif action in ("s5_baskets","s5_movers","s5_adxer","s5_daily_movers"):
             from scanner import read_state_document
             document=read_state_document()
             state=document.get(KEY,{}) if isinstance(document,dict) else {}
@@ -304,12 +305,14 @@ class TelegramControl:
                               if refresh_ms else "نامشخص")
                 groups=(
                     ("movers","سبد رشد/افت شش‌ساعته","مرتب‌سازی: BUY از بیشترین رشد، SELL از بیشترین افت"),
+                    ("daily_movers","سبد رشد/افت روزانه ۲۴ساعته","مرتب‌سازی: BUY از بیشترین رشد روزانه، SELL از بیشترین افت روزانه"),
                     ("adx_er","سبد ADX+ER شش‌ساعته","مرتب‌سازی: امتیاز ADX × |ER| از بیشترین به کمترین"),
                 )
                 selected_groups=tuple(
                     group for group in groups
                     if action=="s5_baskets"
                     or (action=="s5_movers" and group[0]=="movers")
+                    or (action=="s5_daily_movers" and group[0]=="daily_movers")
                     or (action=="s5_adxer" and group[0]=="adx_er")
                 )
                 detail_cache={}
@@ -348,10 +351,15 @@ class TelegramControl:
                             lines.append(f"{rank}. {symbol} {direction_icon} {direction}")
                             lines.append(f"   {changes}")
                             lines.append(f"   {rating_line}")
+                            if key=="daily_movers":
+                                daily_change=row.get("daily_change")
+                                daily_text=f"{float(daily_change):+.2f}%" if daily_change is not None else "N/A"
+                                lines.append(f"   تغییر ۲۴ساعته: {daily_text}")
                             if key=="adx_er":
                                 lines.append(f"   ADX {adx_text} | ER {er_text} | امتیاز {score_text} | +DI/-DI {di_text}")
                             lines.append("")
-                            source_id="6H_MOVERS" if key=="movers" else "6H_ADX_ER"
+                            source_id={"movers":"6H_MOVERS","adx_er":"6H_ADX_ER",
+                                       "daily_movers":"24H_MOVERS"}[key]
                             keyboard.append([{"text":f"✖ حذف {symbol} از سبد {direction}",
                                               "callback_data":f"s5_remove:{source_id}:{direction}:{symbol}"}])
                         if not rows:
