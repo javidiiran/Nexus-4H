@@ -3,6 +3,7 @@
 from __future__ import annotations
 import math
 import time
+from datetime import datetime
 from typing import Any
 
 import scanner as sc
@@ -469,6 +470,41 @@ def _btc_latest_box_alignment(candles_15m, direction):
         "confirmation_type": "latest_box_colour_alignment",
     }
 
+def _newest_reversal_cross(candles, original_time_ms, original_direction):
+    """Return the newest closed opposite BTC cross after the window-opening cross."""
+    md, signal = sc.impulse(candles)
+    found = None
+    for i in range(1, len(candles)):
+        stamp = int(candles[i].time)
+        if stamp <= int(original_time_ms):
+            continue
+        if None in (md[i - 1], signal[i - 1], md[i], signal[i]):
+            continue
+        previous = float(md[i - 1]) - float(signal[i - 1])
+        current = float(md[i]) - float(signal[i])
+        direction = ("BUY" if previous <= 0 < current else
+                     "SELL" if previous >= 0 > current else None)
+        if direction and direction != original_direction:
+            found = {"direction": direction, "time": stamp, "index": i}
+    return found
+
+
+def _assign_window_number(state, lifecycle, now_ms):
+    """Allocate a per-motor window number, resetting at Tehran midnight."""
+    key = f"window_sequence_motor_{MOTOR_ID}"
+    today = datetime.fromtimestamp(now_ms / 1000, sc.REPORT_TZ).date().isoformat()
+    sequence = state.get(key)
+    sequence = sequence if isinstance(sequence, dict) else {}
+    if sequence.get("date_tehran") != today:
+        number = 1
+    else:
+        number = int(sequence.get("number", 0) or 0) + 1
+    state[key] = {"date_tehran": today, "number": number}
+    lifecycle["window_number"] = number
+    lifecycle["window_number_date_tehran"] = today
+    return number
+
+
 def _btc_gate(state=None, timeframe="1h", lifecycle_key=None, require_1h_alignment=False):
     """BTC initial conditions open a fresh scan window; window clocks start at START delivery."""
     state = state if isinstance(state, dict) else {}
@@ -484,26 +520,29 @@ def _btc_gate(state=None, timeframe="1h", lifecycle_key=None, require_1h_alignme
     def inactive(reason, **details):
         return None, {"active": False, "reason": reason, **details}
 
-    def start_message(direction):
+    def start_message(direction, window_number):
         circle = "🟢" if direction == "BUY" else "🔴"
         bold_direction = "𝗕𝗨𝗬" if direction == "BUY" else "𝗦𝗘𝗟𝗟"
         motor_number = "𝟭" if MOTOR_ID == 1 else "𝟮"
         return (
             f"{circle}{circle} 𝗕𝗜𝗧𝗖𝗢𝗜𝗡 — {bold_direction} {circle}{circle}\n"
             f"🟦🟦 𝗦𝗧𝗔𝗥𝗧 𝗢𝗙 𝗪𝗜𝗡𝗗𝗢𝗪 | 𝗠𝗢𝗧𝗢𝗥 {motor_number} 🟦🟦\n"
-            f"BTC STARTED | MOTOR {MOTOR_ID}"
+            f"🔢 𝗪𝗜𝗡𝗗𝗢𝗪 #{window_number:02d}\n"
+            f"BTC STARTED | MOTOR {MOTOR_ID} | WINDOW {window_number}"
         )
 
     def end_message(direction):
         circle = "🟢" if direction == "BUY" else "🔴"
-        return f"BTC ENDED | MOTOR {MOTOR_ID}\n{circle} BITCOIN — {direction}"
+        window_number = int(lifecycle.get("window_number", 0) or 0)
+        return f"BTC ENDED | MOTOR {MOTOR_ID} | WINDOW {window_number}\n{circle} BITCOIN — {direction}"
 
     # Reversal of the motor's own BTC trigger closes the active window.
     status = lifecycle.get("status")
     if status == "active":
         try:
             active_candles = sc.fetch_candles("PF_XBTUSD", timeframe)
-            newest_cross = sc.last_closed_cross(active_candles)
+            newest_cross = _newest_reversal_cross(
+                active_candles, lifecycle.get("cross_time_ms", 0), lifecycle.get("direction"))
         except Exception as exc:
             return inactive("unable to check BTC reversal while window is active", error=str(exc))
         if (newest_cross
@@ -571,7 +610,10 @@ def _btc_gate(state=None, timeframe="1h", lifecycle_key=None, require_1h_alignme
 
     if status == "start_pending":
         direction = lifecycle["direction"]
-        if sc.send_text(start_message(direction)):
+        if "window_number" not in lifecycle:
+            _assign_window_number(state, lifecycle, now_ms)
+            state[lifecycle_key] = lifecycle
+        if sc.send_text(start_message(direction, int(lifecycle["window_number"]))):
             started_ms = int(time.time()*1000)
             end_ms = (started_ms + BTC_WINDOW_MS if timeframe == "1h"
                       else ((started_ms // interval_ms) + 5) * interval_ms)
@@ -667,8 +709,9 @@ def _btc_gate(state=None, timeframe="1h", lifecycle_key=None, require_1h_alignme
     lifecycle["btc_smc"] = btc_box
 
     lifecycle["status"] = "start_pending"
+    _assign_window_number(state, lifecycle, now_ms)
     state[lifecycle_key] = lifecycle
-    if not sc.send_text(start_message(direction)):
+    if not sc.send_text(start_message(direction, int(lifecycle["window_number"]))):
         return inactive("BTC START notification delivery pending",direction=direction)
 
     started_ms = int(time.time()*1000)
