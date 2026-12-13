@@ -18,7 +18,7 @@ BTC_WINDOW_MS = 5 * 60 * 60 * 1000
 STAGES = ("macd_1h", "sqzmom_15m", "impulse_signal_slope_5m", "impulse_pivot_1m")
 STAGE_LABELS = {
     "macd_1h": "۱) هم‌جهتی MACD یک‌ساعته خود ارز",
-    "sqzmom_15m": "۲) الگوی قله/دره چهار میله آخر SQZMOM پانزده‌دقیقه‌ای",
+    "sqzmom_15m": "۲) دو شیب غیرصفر آخر هیستوگرام SQZMOM پانزده‌دقیقه‌ای",
     "impulse_signal_slope_5m": "۳) هم‌جهتی شیب خط سیگنال Impulse MACD پنج‌دقیقه‌ای",
     "impulse_pivot_1m": "۴) چرخش خط سیگنال Impulse MACD یک‌دقیقه‌ای در مهلت ۳۰ دقیقه",
 }
@@ -347,14 +347,35 @@ def sqzmom_histogram(candles, length=20):
     return out
 
 
+def _last_two_nonzero_slopes(values):
+    """Return the two latest non-zero consecutive-point slopes, oldest first."""
+    slopes = []
+    clean = []
+    for value in values:
+        number = _num(value)
+        if number is None:
+            clean.append(None)
+        else:
+            clean.append(number)
+    for left, right in zip(clean, clean[1:]):
+        if left is None or right is None:
+            continue
+        delta = right - left
+        if delta > 0:
+            slopes.append(1)
+        elif delta < 0:
+            slopes.append(-1)
+        # A zero slope is deliberately ignored.
+    return slopes[-2:] if len(slopes) >= 2 else []
+
+
 def _pivot_pattern(values, direction):
-    """Four closed values: a clear pivot then two consecutive bars away from it."""
-    if len(values) != 4 or any(v is None for v in values):
+    """Use the latest two non-zero slopes: BUY down/up, SELL up/down."""
+    slopes = _last_two_nonzero_slopes(values)
+    if len(slopes) != 2 or direction not in ("BUY", "SELL"):
         return False
-    a, b, c, d = [float(v) for v in values]
-    if direction == "BUY":
-        return b < a and c > b and d > c
-    return b > a and c < b and d < c
+    expected = [-1, 1] if direction == "BUY" else [1, -1]
+    return slopes == expected
 
 
 def _impulse_signal_line(candles):
@@ -858,7 +879,7 @@ def run_engine_cycle(state, tickers=None, shared_basket=None):
     counts["macd_1h"]["rejected"] = counts["macd_1h"]["entered"]-counts["macd_1h"]["passed"]
     current = next_symbols
 
-    # Stage 2: the last four SQZMOM histogram tips must form the requested pivot.
+    # Stage 2: latest two non-zero 15m SQZMOM histogram-tip slopes form a directional pivot.
     next_symbols = []
     for symbol in current:
         item = results[symbol]
@@ -867,22 +888,29 @@ def run_engine_cycle(state, tickers=None, shared_basket=None):
         try:
             candles = sc.fetch_candles(symbol, "15m")
             histogram = sqzmom_histogram(candles)
-            pattern = _pivot_pattern(histogram[-4:], direction)
-            last_four = histogram[-4:] if len(histogram) >= 4 else []
+            pattern = _pivot_pattern(histogram, direction)
+            slopes = _last_two_nonzero_slopes(histogram)
+            recent_values = histogram[-8:] if len(histogram) >= 8 else histogram[:]
         except Exception as exc:
             pattern = False
-            last_four = []
+            slopes = []
+            recent_values = []
             error = str(exc)
         if error:
             stage_data_errors += 1
-        _stage_record(item, "sqzmom_15m", pattern, last_four=last_four, error=error)
+        _stage_record(
+            item, "sqzmom_15m", pattern,
+            latest_nonzero_slopes=slopes, recent_histogram_tips=recent_values,
+            required_slopes=[-1, 1] if direction == "BUY" else [1, -1],
+            error=error,
+        )
         if pattern:
             counts["sqzmom_15m"]["passed"] += 1
             next_symbols.append(symbol)
     counts["sqzmom_15m"]["rejected"] = counts["sqzmom_15m"]["entered"]-counts["sqzmom_15m"]["passed"]
     current = next_symbols
 
-    # Stage 3: 5m Impulse MACD Signal line slope aligns with the BTC direction.
+    # Stage 3: the asset's own 5m Impulse MACD cross and signal-line slope must align.
     next_symbols = []
     expected = 1 if direction == "BUY" else -1
     for symbol in current:
@@ -919,12 +947,14 @@ def run_engine_cycle(state, tickers=None, shared_basket=None):
         try:
             candles = sc.fetch_candles(symbol, "1m")
             line = _impulse_signal_line(candles)
-            pattern = _pivot_pattern(line[-4:], direction)
-            last_four = line[-4:] if len(line) >= 4 else []
+            pattern = _pivot_pattern(line, direction)
+            slopes = _last_two_nonzero_slopes(line)
+            recent_values = line[-8:] if len(line) >= 8 else line[:]
         except Exception as exc:
             candles = []
             pattern = False
-            last_four = []
+            slopes = []
+            recent_values = []
             error = str(exc)
         confirmation_time_ms = int(time.time() * 1000)
         elapsed = max(0, confirmation_time_ms-entered_at_ms)
@@ -954,7 +984,9 @@ def run_engine_cycle(state, tickers=None, shared_basket=None):
             item, "impulse_pivot_1m", passed,
             elapsed_ms=elapsed,
             remaining_ms=max(0, FINAL_WINDOW_MS-elapsed),
-            last_four=last_four,
+            latest_nonzero_slopes=slopes,
+            recent_signal_line_values=recent_values,
+            required_slopes=[-1, 1] if direction == "BUY" else [1, -1],
             error=error or price_error,
             reason=(
                 "expired" if not within_window else
