@@ -1251,6 +1251,26 @@ def signal_timeframe_rating(symbol, signal_time_ms):
             output[label]="N/A"
     return output
 
+def motor_initial_macd_direction_line(engine_id):
+    """Report the latest closed BTC Impulse MACD direction for this motor initial timeframe."""
+    timeframe = "1h" if int(engine_id) == 1 else "30m"
+    try:
+        candles = fetch_candles("PF_XBTUSD", timeframe)
+        macd_line, signal_line = impulse(candles)
+        if not macd_line or not signal_line or macd_line[-1] is None or signal_line[-1] is None:
+            direction = "نامشخص"
+        elif macd_line[-1] > signal_line[-1]:
+            direction = "صعودی (BUY)"
+        elif macd_line[-1] < signal_line[-1]:
+            direction = "نزولی (SELL)"
+        else:
+            direction = "خنثی"
+    except Exception as exc:
+        LOG.warning("Motor %s initial BTC Impulse MACD direction unavailable: %s", engine_id, exc)
+        direction = "در دسترس نیست"
+    return f"جهت آخرین Impulse MACD بیت‌کوین در تایم‌فریم مبنای موتور ({timeframe}): {direction}"
+
+
 def report_indicator_lines(symbol):
     timeframes=("5m","15m","30m","1h","4h","1d")
     ratings={};macd={}
@@ -1293,6 +1313,7 @@ def build_message(signals,state,tickers,manual=False,basket=None,engine_id=1):
     title_prefix="🟡 دروازه BTC فعال | " if gate_active else ""
     lines=[f"{title_prefix}🔷 Scanner 5 | MOTOR {int(engine_id)} | Kraken Futures | {datetime.now(REPORT_TZ):%Y-%m-%d %H:%M:%S} Tehran",
            "","━━ BTC STATUS ━━"]
+    lines.append(motor_initial_macd_direction_line(engine_id))
     for sym in ("PF_XBTUSD","PF_XAUTUSD"):
         try:txt=context_text(sym,tickers.get(sym,{}))
         except Exception as exc:txt=f"{sym}: وضعیت بازار در دسترس نیست ({exc})"
