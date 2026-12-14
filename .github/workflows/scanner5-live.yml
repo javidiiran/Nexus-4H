@@ -99,7 +99,7 @@ jobs:
                       "score":16.0,"direction":"BUY"}}
               }
               engine._regular_macd_direction = lambda cs: "BUY"
-              engine._macd_signal_line_12_26_9 = lambda cs: [0.0,1.0,0.0,1.0,0.0,1.0,0.0,1.0,0.0,1.0]
+              engine._macd_signal_line_12_26_9 = lambda cs: [0.0,1.0,0.0,1.0,0.0,1.0,0.0,1.0,0.0,1.0,2.0]
               tickers = {"PF_TEST":{"last":"110","open24h":"100"}}
               state1, signals1, basket1, funnel1, gate1 = engine.run_engine_cycle({}, tickers)
               assert gate1["active"] and len(basket1)==1 and len(signals1)==1
