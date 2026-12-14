@@ -2215,9 +2215,9 @@ def run_live_status_report():
             if shared_key in state:
                 report_state[shared_key]=state[shared_key]
         report=build_message([],report_state,tickers,False,engine_id=engine_id)
-        heading=(f"📊 گزارش لحظه‌ای دو موتور | موتور {engine_id}\\n"
-                 f"زمان: {datetime.now(REPORT_TZ):%Y-%m-%d %H:%M:%S} تهران\\n"
-                 "این گزارش مستقل از شروط صدور سیگنال و بدون تغییر وضعیت موتور است.\\n")
+        heading=(f"📊 گزارش لحظه‌ای دو موتور | موتور {engine_id}\n"
+                 f"زمان: {datetime.now(REPORT_TZ):%Y-%m-%d %H:%M:%S} تهران\n"
+                 "این گزارش مستقل از شروط صدور سیگنال و بدون تغییر وضعیت موتور است.\n")
         delivered=send_text(heading+report) and delivered
     return 0 if delivered else 1
 
