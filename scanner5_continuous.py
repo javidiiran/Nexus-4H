@@ -179,8 +179,7 @@ class TelegramControl:
             [{"text":"🪟 گزارش پنجره‌ها + نمودار BTC و آخرین باکس SMC","callback_data":"s5_windows"}],
             [{"text":"📈 SHOW 6H MOVERS — BUY + SELL","callback_data":"s5_movers"}],
             [{"text":"📅 SHOW 24H MOVERS — BUY + SELL","callback_data":"s5_daily_movers"}],
-            [{"text":"📊 SHOW 6H ADX+ER — BUY + SELL","callback_data":"s5_adxer"}],
-            [{"text":"🗑 CLEAR ALL SIGNALS","callback_data":"s5_clear"}]
+            [{"text":"📊 SHOW 6H ADX+ER — BUY + SELL","callback_data":"s5_adxer"}]
         ]}
         self.api("sendMessage",{"chat_id":self.chat,
             "text":f"Scanner 5 control panel — scan status: {'ENABLED' if self.enabled else 'DISABLED'}",
@@ -295,45 +294,7 @@ class TelegramControl:
             LOG.exception("Window report/chart failed")
             self.api("sendMessage", {"chat_id":self.chat,
                 "text":"گزارش پنجره‌ها ساخته شد، اما دریافت/ارسال نمودار BTC یا محاسبه SMC ناموفق بود: " + str(exc)[:700]})
-    def clear_history(self):
-        """Clear all registered signal history for both motors, without changing scanner operation."""
-        from scanner import update_state_document
-        now_ms = int(time.time() * 1000)
-        count_box = {"count": 0}
-
-        def clear_list(items):
-            if not isinstance(items, list):
-                return []
-            count_box["count"] += sum(1 for item in items if isinstance(item, dict))
-            return []
-
-        def mutate(state):
-            engines = state.get("engines", {})
-            if not isinstance(engines, dict):
-                engines = {}
-            for engine_id in ("1", "2"):
-                engine_state = engines.get(engine_id, {})
-                if not isinstance(engine_state, dict):
-                    engine_state = {}
-                engine_state["daily_signal_history"] = clear_list(
-                    engine_state.get("daily_signal_history", [])
-                )
-                count_box["count"] += sum(1 for item in engine_state.get("pending_signal_report", []) if isinstance(item, dict))
-                engine_state.pop("pending_signal_report", None)
-                engine_state["signal_history_cleared_at_ms"] = now_ms
-                # Keep emitted_cross_keys: this button clears history, not signal deduplication.
-                engines[engine_id] = engine_state
-            state["engines"] = engines
-            state["daily_signal_history"] = clear_list(state.get("daily_signal_history", []))
-            count_box["count"] += sum(1 for item in state.get("pending_signal_report", []) if isinstance(item, dict))
-            state.pop("pending_signal_report", None)
-            state["signal_history_cleared_at_ms"] = now_ms
-            return state
-
-        update_state_document(mutate)
-        self.state_dirty.set()
-        self.api("sendMessage", {"chat_id": self.chat,
-            "text": f"تمام سیگنال‌های ثبت‌شده و در انتظار ارسال هر دو موتور پاک شدند: {count_box['count']} مورد. کلیدهای جلوگیری از تکرار، سبدهای مشترک، وضعیت پنجره‌ها و منطق موتورها حفظ شدند."})
+    # Signal history is permanent; no Telegram action can delete it.
 
     def handle(self,update):
         callback=update.get("callback_query") or {}
@@ -511,8 +472,7 @@ class TelegramControl:
                         if keyboard:
                             payload["reply_markup"]=json.dumps({"inline_keyboard":keyboard},ensure_ascii=False)
                         self.api("sendMessage",payload)
-        elif action=="s5_clear":
-            self.clear_history()
+        # Signal-history deletion callbacks are intentionally unsupported.
         if callback.get("id"):
             try:self.api("answerCallbackQuery",{"callback_query_id":callback["id"]})
             except Exception:pass
