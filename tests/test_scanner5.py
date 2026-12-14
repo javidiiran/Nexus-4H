@@ -1327,7 +1327,7 @@ class Scanner5ReportTests(unittest.TestCase):
         ):
             report = scanner.build_message([], state, {"PF_ENGINE2":{"last":"20"}}, manual=True, engine_id=2)
         self.assertIn("PF_ENGINE2", report)
-        self.assertIn("سبد: ۶ساعته ADX+ER", report)
+        self.assertIn("PF_ENGINE2 SELL | روزانه +2.50% | ساعتی +0.80%", report)
         self.assertNotIn("PF_ENGINE1", report)
         self.assertIn("کل سیگنال‌های ثبت‌شده موتور 2: 1", report)
         self.assertIn("ورودی ⚫ 0 | ردشده 🔴 0 | خروجی 🟢 0", report)
@@ -1405,7 +1405,7 @@ class Scanner5ReportTests(unittest.TestCase):
         with (patch.object(scanner, "context_text", return_value="market status"),
               patch.object(scanner, "report_indicator_lines", return_value=[]),
               patch.object(scanner, "ticker_price", return_value=110.0),
-              patch.object(scanner, "market_metrics_text", return_value="metrics")):
+              patch.object(scanner, "market_metrics", return_value={"daily_change": 2.5, "hourly_change": 0.8})):
             report = scanner.build_message([], state, {"PF_BUY": {}, "PF_SELL": {}}, manual=False, engine_id=1)
         self.assertIn("آرشیو همه سیگنال‌های موتور 1", report)
         self.assertIn("کل سیگنال‌های ثبت‌شده موتور 1: 2", report)
@@ -2011,7 +2011,7 @@ class Scanner5WorkflowRetentionTests(unittest.TestCase):
         manager = manager_path.read_text(encoding="utf-8")
         self.assertIn('cron: "*/5 * * * *"', manager)
         self.assertIn("workflow_run:", manager)
-        self.assertIn("types: [completed]", manager)
+        self.assertIn("types: [requested, in_progress, completed]", manager)
         self.assertIn("workflow_dispatch:", manager)
         self.assertIn("actions: write", manager)
         self.assertIn('live_runs_api="repos/$repo/actions/workflows/$live_workflow/runs?per_page=100"', manager)
