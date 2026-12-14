@@ -922,7 +922,28 @@ def run_engine_cycles_concurrently(engine_runners, engine_states, tickers, share
     return results
 
 
+def report_control_keyboard():
+    """Attach the persistent Scanner 5 control actions to every report message."""
+    return {"inline_keyboard": [
+        [{"text": "▶ START BOTH MOTORS", "callback_data": "s5_start"},
+         {"text": "■ STOP BOTH MOTORS", "callback_data": "s5_stop"}],
+        [{"text": "📋 MANUAL REPORT — MOTOR 1", "callback_data": "s5_manual:1"},
+         {"text": "📋 MANUAL REPORT — MOTOR 2", "callback_data": "s5_manual:2"}],
+        [{"text": "📚 SHOW BOTH DIRECTIONAL BASKETS", "callback_data": "s5_baskets"}],
+        [{"text": "🔎 اسکن بی‌پنجره — ۶۰ دقیقه (فقط با بسته بودن پنجره‌ها)", "callback_data": "s5_no_window"}],
+        [{"text": "🪟 گزارش پنجره‌ها + نمودار BTC و آخرین باکس SMC", "callback_data": "s5_windows"}],
+        [{"text": "📈 SHOW 6H MOVERS — BUY + SELL", "callback_data": "s5_movers"}],
+        [{"text": "📅 SHOW 24H MOVERS — BUY + SELL", "callback_data": "s5_daily_movers"}],
+        [{"text": "📊 SHOW 6H ADX+ER — BUY + SELL", "callback_data": "s5_adxer"}],
+        [{"text": "🗑 CLEAR ALL SIGNALS", "callback_data": "s5_clear"}],
+    ]}
+
+
 def send_text(message, reply_markup=None):
+    # Reports and scanner notifications keep the same inline controls as the
+    # dedicated control panel; callers may still pass an explicit markup.
+    if reply_markup is None:
+        reply_markup = report_control_keyboard()
     token=os.getenv("TELEGRAM_BOT_TOKEN","").strip();chat=os.getenv("TELEGRAM_CHAT_ID","").strip()
     if not token or not chat:
         LOG.warning("Telegram credentials are missing");return False
