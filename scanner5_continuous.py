@@ -787,6 +787,7 @@ def run_session():
         control.stop.set()
         if control.thread:
             control.thread.join(timeout=3)
+        control.callback_pool.shutdown(wait=False,cancel_futures=True)
         persist_runtime_state(force=True)
         heartbeat.update(status="session_ended",scan_process="stopped",scan_pid=None)
         heartbeat.close()
