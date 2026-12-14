@@ -291,21 +291,13 @@ def save_state(candidate):
             for basket_name,directions in basket_exclusions.items()
         }
 
-        # A removal callback racing the end of a scan must suppress any signal
-        # emitted after that symbol was explicitly removed from the basket.
-        history=merged.get("daily_signal_history",[])
-        if isinstance(history,list):
-            kept=[]
-            for item in history:
-                try:
-                    removed_at=int(exclusion_times.get(str(item.get("symbol","")).upper(),0) or 0)
-                    signal_at=int(item.get("signal_time_ms",0) or 0)
-                    if removed_at and signal_at>=removed_at:
-                        continue
-                except Exception:
-                    pass
-                kept.append(item)
-            merged["daily_signal_history"]=kept
+        # Signal history is append-only; basket exclusions never delete past signals.
+        root_history={}
+        for item in list(latest.get("daily_signal_history",[]))+list(candidate.get("daily_signal_history",[])):
+            if isinstance(item,dict):
+                identity=(item.get("engine_id",1),item.get("signal_time_ms"),item.get("symbol"),item.get("direction"),item.get("signal_price"))
+                root_history[identity]=item
+        merged["daily_signal_history"]=sorted(root_history.values(),key=lambda item:int(item.get("signal_time_ms",0) or 0))
         pending=merged.get("pending_signal_report",[])
         if isinstance(pending,list):
             merged["pending_signal_report"]=[
@@ -353,13 +345,7 @@ def save_state(candidate):
             except Exception:
                 return True
 
-        history=merged.get("daily_signal_history",[])
-        if isinstance(history,list):
-            merged["daily_signal_history"]=[
-                item for item in history
-                if before_or_after_day_clear(item)
-                and int(item.get("signal_time_ms",0) or 0)>signal_history_cleared_at_ms
-            ]
+        # No date-based or timestamp-based pruning: the signal archive is permanent.
         pending=merged.get("pending_signal_report",[])
         if isinstance(pending,list):
             kept_pending=[
@@ -391,13 +377,7 @@ def save_state(candidate):
                     continue
                 try:
                     stamp=int(item.get("signal_time_ms",0) or 0)
-                    if clear_at and stamp<=clear_at:
-                        continue
-                    removed_at=int(exclusion_times.get(str(item.get("symbol","")).upper(),0) or 0)
-                    if removed_at and stamp>=removed_at:
-                        continue
-                    if not before_or_after_day_clear(item):
-                        continue
+                    # Historical signals remain immutable across date and basket changes.
                     identity=(item.get("engine_id",engine_key),stamp,item.get("symbol"),
                               item.get("direction"),item.get("signal_price"))
                     histories[identity]=item
@@ -1783,21 +1763,21 @@ def build_message(signals,state,tickers,manual=False,basket=None,engine_id=1):
                 lines.append(f"زمان تقاطع مبنا: {cross_dt:%Y-%m-%d %H:%M:%S} تهران")
             except Exception:
                 pass
-        lines.extend(["",f"━━ سیگنال‌های روزانه موتور {int(engine_id)} ━━"])
-        today=datetime.now(REPORT_TZ).date()
+        lines.extend(["",f"━━ آرشیو همه سیگنال‌های موتور {int(engine_id)} ━━"])
         items=[]
-        for item in state.get("daily_signal_history",[]):
+        history=state.get("daily_signal_history",[])
+        for item in history if isinstance(history,list) else []:
             try:
-                if int(item.get("engine_id",1)) != int(engine_id):
+                if int(item.get("engine_id",1) or 1) != int(engine_id):
                     continue
                 dt=datetime.fromtimestamp(int(item["signal_time_ms"])/1000,tz=timezone.utc).astimezone(REPORT_TZ)
-                if dt.date()==today:items.append((dt,item))
+                items.append((dt,item))
             except Exception:
                 continue
         items.sort(key=lambda pair:pair[0])
-        lines.append(f"تعداد سیگنال‌های موتور {engine_id}: {len(items)}")
+        lines.append(f"کل سیگنال‌های ثبت‌شده موتور {engine_id}: {len(items)}")
         if not items:
-            lines.append("امروز هنوز سیگنالی ثبت نشده است.")
+            lines.append("هنوز سیگنالی برای این موتور ثبت نشده است.")
         for dt,item in items:
             active_ms=item.get("window_active_ms")
             if active_ms is not None:
@@ -1858,24 +1838,47 @@ def build_message(signals,state,tickers,manual=False,basket=None,engine_id=1):
         else:
             lines.append("گزارش زنجیره‌ای معتبر برای آخرین چرخه موجود نیست.")
     else:
-        lines.extend(["","━━ NEW SIGNALS ━━"])
+        lines.extend(["","━━ NEW SIGNALS THIS CYCLE ━━"])
         if not signals:
             lines.append("در این چرخه سیگنال تأییدشده‌ای وجود ندارد.")
         for item in signals:
-            active_ms=item.get("window_active_ms")
-            if active_ms is not None:
-                active_minutes=max(0,int(active_ms))//60000
-                lines.append(f"⏱ مدت فعالیت پنجره تا صدور سیگنال: {active_minutes//60} ساعت و {active_minutes%60} دقیقه")
-            remaining_ms=item.get("window_remaining_ms")
-            if remaining_ms is not None:
-                remaining_minutes=max(0,int(remaining_ms))//60000
-                lines.append(f"⏳ زمان باقی‌مانده پنجره: {remaining_minutes//60} ساعت و {remaining_minutes%60} دقیقه")
             symbol=item.get("symbol","N/A")
             direction=item.get("direction","")
             direction_icon="🟢" if direction=="BUY" else "🔴" if direction=="SELL" else "⚪"
             source_text = basket_sources_text(item.get("basket_sources", []))
             lines.append(f"🔵 {symbol} {direction_icon} {direction} | سبد: {source_text} | قیمت صدور {fmt_price(item.get('signal_price'))}")
             lines.extend(report_indicator_lines(symbol))
+        lines.extend(["",f"━━ آرشیو همه سیگنال‌های موتور {int(engine_id)} ━━"])
+        history=state.get("daily_signal_history",[])
+        items=[]
+        for item in history if isinstance(history,list) else []:
+            try:
+                if int(item.get("engine_id",1) or 1)!=int(engine_id):
+                    continue
+                dt=datetime.fromtimestamp(int(item["signal_time_ms"])/1000,tz=timezone.utc).astimezone(REPORT_TZ)
+                items.append((dt,item))
+            except Exception:
+                continue
+        items.sort(key=lambda pair:pair[0])
+        lines.append(f"کل سیگنال‌های ثبت‌شده موتور {engine_id}: {len(items)}")
+        if not items:
+            lines.append("هنوز سیگنالی برای این موتور ثبت نشده است.")
+        for dt,item in items:
+            symbol=item.get("symbol","N/A")
+            direction=item.get("direction","")
+            try:
+                current=ticker_price(tickers.get(symbol,{}))
+                entry=float(item["signal_price"])
+                if current is None or entry<=0:
+                    movement=None;mark="⚪"
+                else:
+                    movement=(current-entry)/entry*100*(1 if direction=="BUY" else -1)
+                    mark="🟢" if movement>0 else "🔴" if movement<0 else "⚪"
+            except Exception:
+                current=None;movement=None;mark="⚪"
+            movement_text=fmt_change(movement) if movement is not None else "N/A"
+            direction_icon="🟢" if direction=="BUY" else "🔴" if direction=="SELL" else "⚪"
+            lines.append(f"{dt:%Y-%m-%d %H:%M:%S} | {symbol} {direction_icon} {direction} | قیمت سیگنال {fmt_price(item.get('signal_price'))} | قیمت الان {fmt_price(current)} | نتیجه حرکت {mark} {movement_text}")
     return "\n".join(lines)
 
 def next_auto_report_number(now=None):
