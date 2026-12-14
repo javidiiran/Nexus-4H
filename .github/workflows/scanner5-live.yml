@@ -115,8 +115,8 @@ jobs:
               state2, signals2, basket2, funnel2, gate2 = engine.run_engine_cycle(expired_state, tickers)
               assert not signals2
               assert funnel2["funnel"]["macd_signal_slope_1m"]["entered"]==1
-              assert funnel2["funnel"]["impulse_pivot_1m"]["passed"]==0
-              assert funnel2["funnel"]["impulse_pivot_1m"]["rejected"]==1
+              assert funnel2["funnel"]["macd_signal_slope_1m"]["passed"]==0
+              assert funnel2["funnel"]["macd_signal_slope_1m"]["rejected"]==1
           finally:
               scanner.fetch_candles = saved["fetch_candles"]
               scanner.last_closed_cross = saved["last_closed_cross"]
