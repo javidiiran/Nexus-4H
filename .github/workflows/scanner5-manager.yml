@@ -42,6 +42,31 @@ jobs:
           live_runs_api="repos/$repo/actions/workflows/$live_workflow/runs?per_page=100"
           now_epoch="$(date -u +%s)"
 
+          # Keep exactly the newest queued/running Scanner 5 live run by created_at.
+          live_run_ids="$(gh api --paginate "$live_runs_api" --jq '.workflow_runs[] | select(.status == "in_progress" or .status == "queued" or .status == "requested" or .status == "waiting" or .status == "pending") | [.created_at,.id] | @tsv' | sort -r | cut -f2)"
+          newest_live_id="$(printf '%s\n' "$live_run_ids" | head -n 1)"
+          if [ -n "$newest_live_id" ]; then
+            echo "Keeping newest Scanner 5 live run: $newest_live_id"
+            printf '%s\n' "$live_run_ids" | tail -n +2 | while IFS= read -r old_run_id; do
+              [ -n "$old_run_id" ] || continue
+              echo "Cancelling older Scanner 5 run $old_run_id"
+              gh api --method POST "repos/$repo/actions/runs/$old_run_id/cancel" || true
+              for attempt in $(seq 1 30); do
+                old_status="$(gh api "repos/$repo/actions/runs/$old_run_id" --jq '.status' 2>/dev/null || echo unknown)"
+                [ "$old_status" = "completed" ] && break
+                sleep 2
+              done
+              old_status="$(gh api "repos/$repo/actions/runs/$old_run_id" --jq '.status' 2>/dev/null || echo unknown)"
+              if [ "$old_status" = "completed" ]; then
+                gh api --method DELETE "repos/$repo/actions/runs/$old_run_id" || echo "Could not delete old run $old_run_id"
+              else
+                echo "::error::Older run $old_run_id did not stop; it remains visible for manual review."
+              fi
+            done
+          else
+            echo "No queued or running Scanner 5 live run exists."
+          fi
+
           # The live process updates this dedicated issue every 60 seconds.
           heartbeat_body="$(gh api "repos/$repo/issues/$heartbeat_issue" --jq '.body // "{}"' || echo '{}')"
           heartbeat_run="$(jq -r '.run_id // ""' <<< "$heartbeat_body" 2>/dev/null || echo "")"
@@ -126,7 +151,7 @@ jobs:
           for workflow in "$live_workflow" "$manager_workflow"; do
             mapfile -t old_runs < <(
               gh api --paginate "repos/$repo/actions/workflows/$workflow/runs?per_page=100" \
-                --jq '.workflow_runs[] | select(.status == "completed") | [.created_at,.id] | @tsv' | sort -r | tail -n +3 | cut -f2
+                --jq '.workflow_runs[] | select(.status == "completed") | [.created_at,.id] | @tsv' | sort -r | tail -n +2 | cut -f2
             )
             for run_id in "${old_runs[@]}"; do
               [ -n "$run_id" ] || continue
