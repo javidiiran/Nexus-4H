@@ -916,7 +916,7 @@ def report_control_keyboard():
         [{"text": "📅 SHOW 24H MOVERS — BUY + SELL", "callback_data": "s5_daily_movers"}],
         [{"text": "📊 SHOW 6H ADX+ER — BUY + SELL", "callback_data": "s5_adxer"}],
         [{"text": "📚 گزارش دستی همه ارزهای پیشنهادی گذشته", "callback_data": "s5_recs"}],
-        [{"text": "🗑 CLEAR ALL SIGNALS", "callback_data": "s5_clear"}],
+        [{"text": "📊 گزارش لحظه‌ای دو موتور", "callback_data": "s5_live_status"}],
     ]}
 
 
