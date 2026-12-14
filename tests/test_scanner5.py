@@ -1323,7 +1323,7 @@ class Scanner5ReportTests(unittest.TestCase):
         with (
             patch.object(scanner, "context_text", return_value="market status"),
             patch.object(scanner, "report_indicator_lines", return_value=[]),
-              patch.object(scanner, "market_metrics", return_value={"daily_change": 2.5, "hourly_change": 0.8})):
+              patch.object(scanner, "market_metrics", return_value={"daily_change": 2.5, "hourly_change": 0.8})
         ):
             report = scanner.build_message([], state, {"PF_ENGINE2":{"last":"20"}}, manual=True, engine_id=2)
         self.assertIn("PF_ENGINE2", report)
