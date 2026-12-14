@@ -2129,6 +2129,10 @@ def build_recommendation_history_report(tickers, now=None, archive_root=None, ca
         return None
     def fmt(value):
         return "N/A" if value is None else f"{value:+.2f}%"
+    def alignment_square(value,direction):
+        if value is None or value==0 or direction not in ("BUY","SELL"):
+            return "⬜"
+        return "🟩" if ((direction=="BUY" and value>0) or (direction=="SELL" and value<0)) else "🟥"
     current_rows=[]
     for symbol in symbols:
         ticker=tickers.get(symbol,{}) if isinstance(tickers,dict) else {}
@@ -2162,15 +2166,16 @@ def build_recommendation_history_report(tickers, now=None, archive_root=None, ca
         discovery=row.get("price")
         current,daily,hourly=market.get(symbol,(None,None,None))
         since=pct(current,discovery)
-        aligned=(since is not None and ((direction=="BUY" and since>0) or (direction=="SELL" and since<0)))
-        square="🟩" if aligned else ("🟥" if since is not None and direction in ("BUY","SELL") and since!=0 else "⬜")
+        square=alignment_square(since,direction)
         try: discovery_text=f"{float(discovery):.10g}"
         except (TypeError,ValueError,OverflowError): discovery_text="N/A"
         try: current_text=f"{float(current):.10g}" if current is not None else "N/A"
         except (TypeError,ValueError,OverflowError): current_text="N/A"
         lines.append(
             f"{square} {symbol} | {direction} | کشف {stamp} | قیمت کشف {discovery_text} | "
-            f"قیمت فعلی {current_text} | از کشف {fmt(since)} | روزانه {fmt(daily)} | ساعتی {fmt(hourly)}"
+            f"قیمت فعلی {current_text} | از کشف {alignment_square(since,direction)} {fmt(since)} | "
+            f"روزانه {alignment_square(daily,direction)} {fmt(daily)} | "
+            f"ساعتی {alignment_square(hourly,direction)} {fmt(hourly)}"
         )
     report="\n".join(lines)
     report_dir=(Path(output_root) if output_root is not None else
