@@ -2024,7 +2024,8 @@ class Scanner5WorkflowRetentionTests(unittest.TestCase):
         self.assertIn("A stale runner is cancelled before a replacement is dispatched", manager)
         self.assertIn("Keep only one queued replacement", manager)
         self.assertIn("Remove every completed run record", manager)
-        self.assertIn("sort -r | tail -n +3", manager)
+        self.assertIn("Never cancel an in-progress live run", manager)
+        self.assertNotIn("sort -r | tail -n +3", manager)
         self.assertNotIn("--slurp", manager)
         self.assertNotIn("scanner5_engine", manager)
 
