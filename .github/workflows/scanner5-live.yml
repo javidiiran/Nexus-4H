@@ -130,7 +130,7 @@ jobs:
           print("Scanner 5 new engine smoke tests passed")
           PY
       - name: Guardian Telegram alert when validation fails
-        if: failure()
+        if: ${{ failure() }}
         env:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
@@ -169,7 +169,7 @@ jobs:
           PYTHONUNBUFFERED: "1"
         run: python -u scanner5_continuous.py
       - name: Guardian Telegram alert when scan fails
-        if: failure()
+        if: ${{ failure() }}
         env:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
