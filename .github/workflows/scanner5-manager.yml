@@ -32,9 +32,36 @@ jobs:
       - name: Check heartbeat, recover stalled runner, and prune old history
         env:
           GH_TOKEN: ${{ github.token }}
+          EVENT_NAME: ${{ github.event_name }}
+          SOURCE_RUN_ID: ${{ github.event.workflow_run.id }}
+          SOURCE_RUN_CONCLUSION: ${{ github.event.workflow_run.conclusion }}
+          SOURCE_RUN_URL: ${{ github.event.workflow_run.html_url }}
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
         shell: bash
         run: |
           set -euo pipefail
+          if [ "$EVENT_NAME" = "workflow_run" ] && [ "$SOURCE_RUN_CONCLUSION" = "failure" ]; then
+            source_jobs="$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$SOURCE_RUN_ID/jobs?per_page=100")"
+            validate_status="$(jq -r '[.jobs[] | select(.name == "validate")][0].conclusion // "unknown"' <<< "$source_jobs")"
+            scan_status="$(jq -r '[.jobs[] | select(.name == "scan")][0].conclusion // "not_run"' <<< "$source_jobs")"
+            failed_jobs="$(jq -r '[.jobs[] | select(.conclusion == "failure") | .name] | join(", ")' <<< "$source_jobs")"
+            message="🚨 هشدار نگهبان Scanner 5
+
+اعتبارسنجی: $validate_status
+مرحله اسکن: $scan_status
+مرحله‌های ناموفق: ${failed_jobs:-نامشخص}
+
+گزارش کامل:
+$SOURCE_RUN_URL"
+            if [ -z "${TELEGRAM_BOT_TOKEN:-}" ] || [ -z "${TELEGRAM_CHAT_ID:-}" ]; then
+              echo "::error::Telegram credentials are missing; failure report cannot be delivered."
+              exit 1
+            fi
+            response="$(curl -fsS -X POST "https://api.telegram.org/bot$TELEGRAM_BOT_TOKEN/sendMessage" --data-urlencode "chat_id=$TELEGRAM_CHAT_ID" --data-urlencode "text=$message")"
+            jq -e '.ok == true' <<< "$response" >/dev/null
+            echo "Guardian Telegram failure report delivered for source run $SOURCE_RUN_ID."
+          fi
           repo="$GITHUB_REPOSITORY"
           live_workflow="scanner5-live.yml"
           manager_workflow="scanner5-manager.yml"
