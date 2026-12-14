@@ -423,6 +423,12 @@ class Scanner5EngineTests(unittest.TestCase):
             patch.object(scanner, "impulse", return_value=([0.0] * 299 + [2.0], [1.0] * 300)),
             patch.object(module, "_macd_signal_line_12_26_9",
                          return_value=[None] * 296 + [4.0, 2.0, 3.0, 5.0]),
+            patch.object(module, "_mixed_slope_pattern", return_value=(True, {
+                "slopes_last_10_candles": [1, -1] * 5,
+                "signal_line_values": [float(i % 2) for i in range(11)],
+                "has_positive_slope": True, "has_negative_slope": True,
+                "latest_slope_direction": 1, "required_latest_slope": 1,
+            })),
         ]
         for item in stack:
             item.start()
@@ -1006,7 +1012,6 @@ class Scanner5EngineTests(unittest.TestCase):
                      "PF_TEST": {"last": "110", "lastTime": "2026-12-13T16:00:00.000Z"}
                  }), \
                  patch.object(motor, "_macd_signal_line_12_26_9", return_value=[4.0, 2.0, 3.0, 5.0]), \
-                 patch.object(motor, "_impulse_signal_line", return_value=[4.0, 2.0, 3.0, 5.0]), \
                  patch.object(motor, "_regular_macd_direction", return_value="SELL") as removed_filter:
                 _, _, _, funnel, _ = motor.run_engine_cycle(
                     {}, {"PF_TEST": {"last": "110", "change24h": 10.0}}
@@ -1784,9 +1789,7 @@ class IndependentEngineCopyTests(unittest.TestCase):
                 patch.object(module.sc, "last_closed_cross",
                              return_value={"direction": "BUY", "time": now_ms}),
                 patch.object(module, "_macd_signal_line_12_26_9", return_value=[4.0, 2.0, 3.0, 2.0, 5.0]),
-                patch.object(module, "_impulse_signal_line",
-                             side_effect=[[4.0, 2.0, 3.0, 2.0, 5.0], [4.0, 2.0, 3.0, 2.0, 5.0]]),
-            ]
+                ]
             for patcher in patchers:
                 patcher.start()
                 self.addCleanup(patcher.stop)
