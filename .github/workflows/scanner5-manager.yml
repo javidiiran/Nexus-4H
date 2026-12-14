@@ -66,6 +66,43 @@ jobs:
             exit 1
           }
 
+          # A GitHub run is not recovered until the scan job and Python engine heartbeat are healthy.
+          wait_for_healthy_scan() {
+            local label="$1"
+            for attempt in $(seq 1 16); do
+              local current_runs active_id jobs_json scan_status hb hb_run hb_epoch hb_age proc last_exit last_finished cycle_started cycle_age
+              current_runs="$(gh api --paginate "$live_runs_api")"
+              active_id="$(jq -r '[.workflow_runs[] | select(.status == "in_progress")] | sort_by(.run_started_at // .created_at) | reverse | .[0].id // ""' <<< "$current_runs")"
+              if [ -n "$active_id" ]; then
+                jobs_json="$(gh api "repos/$repo/actions/runs/$active_id/jobs?per_page=100")"
+                scan_status="$(jq -r '[.jobs[] | select(.name == "scan")][0].status // "not_started"' <<< "$jobs_json")"
+                hb="$(gh api "repos/$repo/issues/$heartbeat_issue" --jq '.body // "{}"' 2>/dev/null || echo '{}')"
+                hb_run="$(jq -r '.run_id // ""' <<< "$hb" 2>/dev/null || echo '')"
+                hb_epoch="$(jq -r '.heartbeat_epoch // 0' <<< "$hb" 2>/dev/null || echo 0)"
+                hb_age=$(( $(date -u +%s) - hb_epoch ))
+                proc="$(jq -r '.scan_process // "unknown"' <<< "$hb" 2>/dev/null || echo unknown)"
+                last_exit="$(jq -r '.last_cycle_exit // -999' <<< "$hb" 2>/dev/null || echo -999)"
+                last_finished="$(jq -r '.last_cycle_finished_epoch // 0' <<< "$hb" 2>/dev/null || echo 0)"
+                cycle_started="$(jq -r '.scan_started_epoch // 0' <<< "$hb" 2>/dev/null || echo 0)"
+                cycle_age=999999
+                if [ "$cycle_started" -gt 0 ]; then cycle_age=$(( $(date -u +%s) - cycle_started )); fi
+                if [ "$hb_run" = "$active_id" ] && [ "$hb_age" -ge 0 ] && [ "$hb_age" -le 180 ] && [ "$scan_status" = "in_progress" ]; then
+                  if [ "$proc" = "running" ] && [ "$cycle_age" -le 1200 ]; then
+                    echo "Recovery verified: $label; run=$active_id; scan process running; heartbeat age=\${hb_age}s."
+                    return 0
+                  fi
+                  if [ "$proc" = "idle" ] && [ "$last_exit" = "0" ] && [ "$last_finished" -gt 0 ] && [ $(( $(date -u +%s) - last_finished )) -le 240 ]; then
+                    echo "Recovery verified: $label; run=$active_id; latest scan cycle completed successfully; heartbeat age=\${hb_age}s."
+                    return 0
+                  fi
+                fi
+              fi
+              echo "Waiting for real scan-engine heartbeat ($label), verification attempt $attempt/16."
+              sleep 15
+            done
+            return 1
+          }
+
           heartbeat_body="$(gh api "repos/$repo/issues/$heartbeat_issue" --jq '.body // "{}"' || echo '{}')"
           heartbeat_run="$(jq -r '.run_id // ""' <<< "$heartbeat_body" 2>/dev/null || echo "")"
           heartbeat_epoch="$(jq -r '.heartbeat_epoch // 0' <<< "$heartbeat_body" 2>/dev/null || echo 0)"
@@ -170,25 +207,33 @@ jobs:
             fi
           fi
 
-          if [ -z "$active_id" ] && [ "${#queued_runs[@]}" -eq 0 ]; then
-            echo "No live Scanner 5 action remains; dispatching the newest main action."
-            if ! gh workflow run "$live_workflow" --ref main --repo "$repo"; then
-              fail_recovery "ارسال اجرای جایگزین به GitHub ناموفق بود."
-            fi
-            dispatched=false
-            for attempt in $(seq 1 15); do
-              sleep 2
-              check="$(gh api --paginate "$live_runs_api")"
-              if jq -e --argjson since "$now_epoch" '
-                any(.workflow_runs[]; (.created_at | fromdateiso8601) >= $since
-                  and (.status == "queued" or .status == "requested" or .status == "waiting" or .status == "pending" or .status == "in_progress"))
-              ' <<< "$check" >/dev/null; then
-                dispatched=true
-                break
+          if [ -z "$active_id" ]; then
+            if [ "${#queued_runs[@]}" -gt 0 ]; then
+              echo "A replacement action is queued; waiting for its scan engine to become healthy."
+              if wait_for_healthy_scan "queued replacement"; then
+                echo "Queued replacement is healthy; no duplicate action will be dispatched."
+              else
+                echo "Queued replacement failed to prove scan-engine health; retiring it before one clean retry."
+                for run_id in "${queued_runs[@]}"; do
+                  gh api --method POST "repos/$repo/actions/runs/$run_id/cancel" || true
+                done
+                runs_json="$(gh api --paginate "$live_runs_api")"
+                mapfile -t active_now < <(jq -r '[.workflow_runs[] | select(.status == "in_progress" or .status == "queued" or .status == "requested" or .status == "waiting" or .status == "pending")] | .[].id' <<< "$runs_json")
+                for run_id in "${active_now[@]}"; do
+                  gh api --method POST "repos/$repo/actions/runs/$run_id/cancel" || true
+                done
+                if ! gh workflow run "$live_workflow" --ref main --repo "$repo"; then
+                  fail_recovery "اجرای جایگزین دوم پس از ناسالم‌بودن اجرای صف‌شده ارسال نشد."
+                fi
+                wait_for_healthy_scan "second recovery attempt" || fail_recovery "اجرای جایگزین نیز موتور اسکن را فعال نکرد؛ اکشن جدید ایجاد شد اما Heartbeat و چرخه موفق موتور تأیید نشد."
               fi
-            done
-            [ "$dispatched" = true ] || fail_recovery "اجرای جایگزین پس از dispatch در GitHub ظاهر نشد."
-            echo "Replacement Scanner 5 action was accepted by GitHub."
+            else
+              echo "No active or queued live action remains; dispatching the newest main action."
+              if ! gh workflow run "$live_workflow" --ref main --repo "$repo"; then
+                fail_recovery "ارسال اجرای جایگزین به GitHub ناموفق بود."
+              fi
+              wait_for_healthy_scan "first recovery attempt" || fail_recovery "اجرای جایگزین در GitHub ایجاد شد اما موتور اسکن سالم نشد؛ Heartbeat و چرخه موفق تأیید نشد."
+            fi
           else
             echo "Continuity maintained: newest active=$active_id queued_count=${#queued_runs[@]}."
           fi
