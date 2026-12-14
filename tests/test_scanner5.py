@@ -1375,9 +1375,9 @@ class Scanner5ReportTests(unittest.TestCase):
              patch.object(scanner, "report_indicator_lines", return_value=[]):
             report = scanner.build_message([], state, {}, manual=True)
         self.assertIn("تعداد سیگنال‌های موتور 1: 0", report)
-        self.assertIn("شیب خط سیگنال MACD پانزده‌دقیقه‌ای | ⚫ 1 | 🔴 0 | 🟢 1", report)
-        self.assertIn("Impulse MACD پنج‌دقیقه‌ای | ⚫ 1 | 🔴 0 | 🟢 1", report)
-        self.assertIn("Impulse MACD یک‌دقیقه‌ای | ⚫ 1 | 🔴 1 | 🟢 0", report)
+        self.assertIn("شیب خط سیگنال MACD پانزده‌دقیقه‌ای | ورودی ⚫ 1 | ردشده 🔴 0 | خروجی 🟢 1", report)
+        self.assertIn("MACD معمولی پنج‌دقیقه‌ای؛ شیب مختلط | ورودی ⚫ 1 | ردشده 🔴 0 | خروجی 🟢 1", report)
+        self.assertIn("MACD معمولی یک‌دقیقه‌ای؛ شیب مختلط | ورودی ⚫ 1 | ردشده 🔴 1 | خروجی 🟢 0", report)
         self.assertIn("⚫ 1 | 🔴 0 | 🟢 1", report)
         self.assertNotIn("ورودی این فیلتر = خروجی فیلتر قبل", report)
 
