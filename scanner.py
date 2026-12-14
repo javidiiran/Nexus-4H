@@ -1018,11 +1018,23 @@ def market_metrics(symbol,ticker):
 def fmt_change(value):
     return f"{float(value):+.2f}%" if value is not None and math.isfinite(float(value)) else "N/A"
 
-def market_metrics_text(symbol,ticker):
+def signal_report_line(item,ticker):
+    """Return only signal direction, daily/hourly changes and directional price performance."""
+    symbol=item.get("symbol","N/A")
+    direction=str(item.get("direction","")).upper()
     metrics=market_metrics(symbol,ticker)
-    rsi_text=f"{metrics['rsi_1h']:.1f}" if metrics["rsi_1h"] is not None else "N/A"
-    return (f"روزانه {fmt_change(metrics['daily_change'])} | "
-            f"ساعتی {fmt_change(metrics['hourly_change'])} | RSI 1H {rsi_text}")
+    try:
+        entry=float(item.get("signal_price"))
+        current=ticker_price(ticker)
+        movement=((float(current)-entry)/entry*100*(1 if direction=="BUY" else -1)
+                  if current is not None and entry>0 else None)
+    except (TypeError,ValueError,OverflowError):
+        movement=None
+    performance=fmt_change(movement) if movement is not None else "N/A"
+    marker="🟩" if movement is not None and movement>0 else "🟥" if movement is not None and movement<0 else "⬜"
+    return (f"{symbol} {direction} | روزانه {fmt_change(metrics.get('daily_change'))} | "
+            f"ساعتی {fmt_change(metrics.get('hourly_change'))} | {marker}{performance}")
+
 
 def context_text(symbol,ticker):
     metrics=market_metrics(symbol,ticker)
@@ -1779,40 +1791,8 @@ def build_message(signals,state,tickers,manual=False,basket=None,engine_id=1):
         if not items:
             lines.append("هنوز سیگنالی برای این موتور ثبت نشده است.")
         for dt,item in items:
-            active_ms=item.get("window_active_ms")
-            if active_ms is not None:
-                active_minutes=max(0,int(active_ms))//60000
-                lines.append(f"⏱ مدت فعالیت پنجره تا صدور سیگنال: {active_minutes//60} ساعت و {active_minutes%60} دقیقه")
-            remaining_ms=item.get("window_remaining_ms")
-            if remaining_ms is not None:
-                remaining_minutes=max(0,int(remaining_ms))//60000
-                lines.append(f"⏳ زمان باقی‌مانده پنجره: {remaining_minutes//60} ساعت و {remaining_minutes%60} دقیقه")
             symbol=item.get("symbol","N/A")
-            direction=item.get("direction","")
-            try:
-                current=ticker_price(tickers.get(symbol,{}))
-                entry=float(item["signal_price"])
-                if current is None or entry<=0:
-                    movement=None;mark="⚪"
-                else:
-                    movement=(current-entry)/entry*100*(1 if direction=="BUY" else -1)
-                    mark="🟩" if movement>0 else "🟥" if movement<0 else "⬜"
-            except Exception:
-                current=None;movement=None;mark="⚪"
-            metrics=market_metrics_text(symbol,tickers.get(symbol,{}))
-            movement_text=fmt_change(movement) if movement is not None else "N/A"
-            direction_icon="🟢" if direction=="BUY" else "🔴" if direction=="SELL" else "⚪"
-            ratings=item.get("technical_rating_4h_at_signal",{})
-            if not isinstance(ratings,dict): ratings={}
-            rating_icons={"BUY":"🟢","SELL":"🔴","NEUTRAL":"⚪","N/A":"⚪"}
-            rating_text=(f"TR 4H ارز {rating_icons.get(ratings.get('asset','N/A'),'⚪')} {ratings.get('asset','N/A')} | "
-                         f"BTC {rating_icons.get(ratings.get('btc','N/A'),'⚪')} {ratings.get('btc','N/A')}")
-            source_text = basket_sources_text(item.get("basket_sources", []))
-            lines.append(
-                f"{dt:%H:%M:%S} | {symbol} {direction_icon} {direction} | سبد: {source_text} | {metrics} | {rating_text} | "
-                f"قیمت سیگنال {fmt_price(item.get('signal_price'))} | "
-                f"قیمت الان {fmt_price(current)} | نتیجه حرکت {mark}{movement_text}"
-            )
+            lines.append(signal_report_line(item,tickers.get(symbol,{})))
         # The final section of the manual report is always the last completed
         # scan's sequential filter funnel and per-stage rejections.
         lines.extend(["","━━ LAST CYCLE FILTER RESULTS ━━"])
@@ -1843,11 +1823,7 @@ def build_message(signals,state,tickers,manual=False,basket=None,engine_id=1):
             lines.append("در این چرخه سیگنال تأییدشده‌ای وجود ندارد.")
         for item in signals:
             symbol=item.get("symbol","N/A")
-            direction=item.get("direction","")
-            direction_icon="🟢" if direction=="BUY" else "🔴" if direction=="SELL" else "⚪"
-            source_text = basket_sources_text(item.get("basket_sources", []))
-            lines.append(f"🔵 {symbol} {direction_icon} {direction} | سبد: {source_text} | قیمت صدور {fmt_price(item.get('signal_price'))}")
-            lines.extend(report_indicator_lines(symbol))
+            lines.append(signal_report_line(item,tickers.get(symbol,{})))
         lines.extend(["",f"━━ آرشیو همه سیگنال‌های موتور {int(engine_id)} ━━"])
         history=state.get("daily_signal_history",[])
         items=[]
@@ -1865,20 +1841,7 @@ def build_message(signals,state,tickers,manual=False,basket=None,engine_id=1):
             lines.append("هنوز سیگنالی برای این موتور ثبت نشده است.")
         for dt,item in items:
             symbol=item.get("symbol","N/A")
-            direction=item.get("direction","")
-            try:
-                current=ticker_price(tickers.get(symbol,{}))
-                entry=float(item["signal_price"])
-                if current is None or entry<=0:
-                    movement=None;mark="⚪"
-                else:
-                    movement=(current-entry)/entry*100*(1 if direction=="BUY" else -1)
-                    mark="🟩" if movement>0 else "🟥" if movement<0 else "⬜"
-            except Exception:
-                current=None;movement=None;mark="⚪"
-            movement_text=fmt_change(movement) if movement is not None else "N/A"
-            direction_icon="🟢" if direction=="BUY" else "🔴" if direction=="SELL" else "⚪"
-            lines.append(f"{dt:%Y-%m-%d %H:%M:%S} | {symbol} {direction_icon} {direction} | قیمت سیگنال {fmt_price(item.get('signal_price'))} | قیمت الان {fmt_price(current)} | نتیجه حرکت {mark}{movement_text}")
+            lines.append(signal_report_line(item,tickers.get(symbol,{})))
     return "\n".join(lines)
 
 def next_auto_report_number(now=None):
