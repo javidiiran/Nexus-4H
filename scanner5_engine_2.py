@@ -892,13 +892,7 @@ def run_engine_cycle(state, tickers=None, shared_basket=None):
                         previous.get(symbol, {}).get("entered_at_ms") or snapshot_at_ms
                     ),
                     "direction": basket_direction,
-                    **(
-                        {"macd_signal_slope_5m": previous[symbol]["macd_signal_slope_5m"]}
-                        if isinstance(previous.get(symbol), dict)
-                        and isinstance(previous[symbol].get("macd_signal_slope_5m"), dict)
-                        and previous[symbol]["macd_signal_slope_5m"].get("checked")
-                        else {}
-                    ),
+
                 }
                 for symbol in symbols
             }
@@ -1016,9 +1010,6 @@ def run_engine_cycle(state, tickers=None, shared_basket=None):
         previous_final_entry = previous.get("final_filter_entered_at_ms")
         if previous_final_entry:
             entry_state["final_filter_entered_at_ms"] = int(previous_final_entry)
-        cached_5m = previous.get("macd_signal_slope_5m")
-        if isinstance(cached_5m, dict) and cached_5m.get("checked"):
-            entry_state["macd_signal_slope_5m"] = cached_5m
         new_entries[symbol] = entry_state
         entry = {
             "symbol": symbol,
@@ -1098,21 +1089,8 @@ def run_engine_cycle(state, tickers=None, shared_basket=None):
     for symbol in current:
         item = results[symbol]
         counts["macd_signal_slope_5m"]["entered"] += 1
-        cached_5m = new_entries[symbol].get("macd_signal_slope_5m")
-        if isinstance(cached_5m, dict) and cached_5m.get("checked"):
-            passed = bool(cached_5m.get("passed"))
-            if passed:
-                counts["macd_signal_slope_5m"]["passed"] += 1
-                final_entered_at = int(new_entries[symbol].get("final_filter_entered_at_ms") or time.time() * 1000)
-                new_entries[symbol]["final_filter_entered_at_ms"] = final_entered_at
-                item["final_filter_entered_at_ms"] = final_entered_at
-                next_symbols.append(symbol)
-            _stage_record(
-                item, "macd_signal_slope_5m", passed,
-                **{key: value for key, value in cached_5m.items() if key not in ("checked", "passed", "check_mode")},
-                check_mode="cached_single_snapshot",
-            )
-            continue
+        # Re-evaluate the 5m filter on every scan cycle. The next stage receives
+        # only symbols that pass this cycle's fresh closed-candle calculation.
         error = None
         try:
             candles = sc.fetch_candles(symbol, "5m")
@@ -1135,12 +1113,9 @@ def run_engine_cycle(state, tickers=None, shared_basket=None):
             "latest_nonzero_slopes": slopes,
             "recent_signal_line_values": recent_values,
             **pattern_details,
-            "check_mode": "single_snapshot_no_deadline",
+            "check_mode": "rechecked_each_scan_cycle",
             "error": error,
             "reason": "data_error" if error else "confirmed" if pattern else "mixed_slopes_not_confirmed",
-        }
-        new_entries[symbol]["macd_signal_slope_5m"] = {
-            "checked": True, **check_details
         }
         _stage_record(
             item, "macd_signal_slope_5m", passed,
@@ -1152,6 +1127,10 @@ def run_engine_cycle(state, tickers=None, shared_basket=None):
             new_entries[symbol]["final_filter_entered_at_ms"] = final_entered_at
             item["final_filter_entered_at_ms"] = final_entered_at
             next_symbols.append(symbol)
+        else:
+            # Leaving the 5m-passed set resets the 1m deadline. If it passes
+            # again later, its 30m clock starts at that new transition.
+            new_entries[symbol].pop("final_filter_entered_at_ms", None)
     counts["macd_signal_slope_5m"]["rejected"] = counts["macd_signal_slope_5m"]["entered"]-counts["macd_signal_slope_5m"]["passed"]
     current = next_symbols
 
