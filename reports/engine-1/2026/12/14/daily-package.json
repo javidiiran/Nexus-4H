@@ -1,7 +1,7 @@
 {
   "date_tehran": "2026-12-14",
-  "updated_at_tehran": "2026-12-14T13:52:37.389248+03:30",
-  "signal_count": 2,
+  "updated_at_tehran": "2026-12-14T14:00:38.100582+03:30",
+  "signal_count": 3,
   "signals": [
     {
       "symbol": "PF_MOVRUSD",
@@ -338,6 +338,174 @@
       "basket_sources": [
         "24H_MOVERS"
       ]
+    },
+    {
+      "symbol": "PF_RIVERUSD",
+      "direction": "SELL",
+      "signal_time_ms": 1797244222417,
+      "window_remaining_ms": 34657411,
+      "window_active_ms": 5422417,
+      "signal_price": 0.8205,
+      "signal_price_last_time": "2026-12-14T10:30:18.870567481Z",
+      "cross_time_ms": 1797235200000,
+      "basket_entered_at_ms": 1797184845763,
+      "btc_cross_confirmed_ms": 1797238800000,
+      "filter_trace": {
+        "macd_signal_slope_15m": {
+          "entered": true,
+          "passed": true,
+          "latest_signal_line_values": [
+            -0.033931097058383757,
+            -0.03375353055090055,
+            -0.03378879245204489
+          ],
+          "slope_direction": -1,
+          "required_slope": -1,
+          "error": null
+        },
+        "macd_signal_slope_5m": {
+          "entered": true,
+          "passed": true,
+          "checked_at_ms": 1797244215555,
+          "latest_nonzero_slopes": [
+            1,
+            1,
+            1,
+            1,
+            1,
+            1,
+            1,
+            1,
+            1,
+            -1
+          ],
+          "recent_signal_line_values": [
+            -0.011784577052507506,
+            -0.011347819360918058,
+            -0.010758291751223918,
+            -0.010069821955302882,
+            -0.00942820317280287,
+            -0.008976471700879467,
+            -0.008608688633655595,
+            -0.008310731511058182,
+            -0.0080101405812379,
+            -0.007726140315391037,
+            -0.00784070027379895
+          ],
+          "lookback_candles": 10,
+          "required_signal_line_values": 11,
+          "signal_line_values": [
+            -0.011784577052507506,
+            -0.011347819360918058,
+            -0.010758291751223918,
+            -0.010069821955302882,
+            -0.00942820317280287,
+            -0.008976471700879467,
+            -0.008608688633655595,
+            -0.008310731511058182,
+            -0.0080101405812379,
+            -0.007726140315391037,
+            -0.00784070027379895
+          ],
+          "slopes_last_10_candles": [
+            1,
+            1,
+            1,
+            1,
+            1,
+            1,
+            1,
+            1,
+            1,
+            -1
+          ],
+          "has_positive_slope": true,
+          "has_negative_slope": true,
+          "latest_slope_direction": -1,
+          "required_latest_slope": -1,
+          "check_mode": "once_per_basket_entry",
+          "error": null,
+          "reason": "confirmed"
+        },
+        "macd_signal_slope_1m": {
+          "entered": true,
+          "passed": true,
+          "elapsed_ms": 6862,
+          "remaining_ms": 1793138,
+          "latest_nonzero_slopes": [
+            1,
+            1,
+            -1,
+            -1,
+            -1,
+            1,
+            1,
+            -1,
+            -1,
+            -1
+          ],
+          "recent_signal_line_values": [
+            -0.0010927125921025155,
+            -0.0009926101554445955,
+            -0.0009571805108889243,
+            -0.0009842983743492415,
+            -0.0010469548257764146,
+            -0.0010496342025193167,
+            -0.0010121883247761105,
+            -0.0009444623829409176,
+            -0.0012755654249324198,
+            -0.0017486332194290338,
+            -0.002348905833175888
+          ],
+          "lookback_candles": 10,
+          "required_signal_line_values": 11,
+          "signal_line_values": [
+            -0.0010927125921025155,
+            -0.0009926101554445955,
+            -0.0009571805108889243,
+            -0.0009842983743492415,
+            -0.0010469548257764146,
+            -0.0010496342025193167,
+            -0.0010121883247761105,
+            -0.0009444623829409176,
+            -0.0012755654249324198,
+            -0.0017486332194290338,
+            -0.002348905833175888
+          ],
+          "slopes_last_10_candles": [
+            1,
+            1,
+            -1,
+            -1,
+            -1,
+            1,
+            1,
+            -1,
+            -1,
+            -1
+          ],
+          "has_positive_slope": true,
+          "has_negative_slope": true,
+          "latest_slope_direction": -1,
+          "required_latest_slope": -1,
+          "error": null,
+          "reason": "confirmed"
+        }
+      },
+      "technical_rating_4h_at_signal": {
+        "asset": "NEUTRAL",
+        "btc": "SELL"
+      },
+      "engine_id": 1,
+      "engine_version": "scanner5-standard-macd-mixed-slope-v1",
+      "six_hour_change": -7.575608314451765,
+      "adx": 51.022601192254626,
+      "er": 0.20970873786407762,
+      "adx_er_score": null,
+      "basket_sources": [
+        "6H_MOVERS",
+        "24H_MOVERS"
+      ]
     }
   ],
   "reports": [
@@ -412,6 +580,18 @@
         "20261214T135221_861423-3148-engine-1/charts/PF_GOATUSD.png",
         "20261214T135221_861423-3148-engine-1/charts/PF_XAUTUSD.png",
         "20261214T135221_861423-3148-engine-1/charts/PF_XBTUSD.png"
+      ]
+    },
+    {
+      "cycle_id": "20261214T140023_180851-3852-engine-1",
+      "report_type": "automatic",
+      "created_at_tehran": "2026-12-14T14:00:38.099244+03:30",
+      "report_file": "20261214T140023_180851-3852-engine-1/automatic-report.txt",
+      "metadata_file": "20261214T140023_180851-3852-engine-1/metadata.json",
+      "charts": [
+        "20261214T140023_180851-3852-engine-1/charts/PF_RIVERUSD.png",
+        "20261214T140023_180851-3852-engine-1/charts/PF_XAUTUSD.png",
+        "20261214T140023_180851-3852-engine-1/charts/PF_XBTUSD.png"
       ]
     }
   ]
