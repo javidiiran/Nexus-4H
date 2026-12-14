@@ -1558,7 +1558,7 @@ class Scanner5StateTests(unittest.TestCase):
                 scanner.STATE_PATH = original_path
                 scanner.STATE_LOCK_PATH = original_lock
 
-    def test_save_state_merges_concurrent_removal_and_history_clear(self):
+    def test_save_state_preserves_all_history_during_concurrent_basket_removal(self):
         with tempfile.TemporaryDirectory() as temp:
             path = Path(temp) / "state.json"
             original_path, original_lock = scanner.STATE_PATH, scanner.STATE_LOCK_PATH
@@ -1592,7 +1592,7 @@ class Scanner5StateTests(unittest.TestCase):
                 self.assertIn("PF_REMOVE", merged["excluded_symbols"])
                 self.assertNotIn("PF_REMOVE", merged["basket_entries"])
                 self.assertEqual([x["symbol"] for x in merged["last_basket"]], ["PF_KEEP"])
-                self.assertEqual([x["symbol"] for x in merged["daily_signal_history"]], ["PF_NEW"])
+                self.assertEqual([x["symbol"] for x in merged["daily_signal_history"]], ["PF_OLD", "PF_NEW"])
             finally:
                 scanner.STATE_PATH = original_path
                 scanner.STATE_LOCK_PATH = original_lock
