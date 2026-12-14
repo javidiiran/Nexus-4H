@@ -1410,8 +1410,8 @@ class Scanner5ReportTests(unittest.TestCase):
             report = scanner.build_message([], state, {"PF_BUY": {}, "PF_SELL": {}}, manual=False, engine_id=1)
         self.assertIn("آرشیو همه سیگنال‌های موتور 1", report)
         self.assertIn("کل سیگنال‌های ثبت‌شده موتور 1: 2", report)
-        self.assertIn("🟢 +10.00%", report)
-        self.assertIn("🔴 -10.00%", report)
+        self.assertIn("🟩+10.00%", report)
+        self.assertIn("🟥-10.00%", report)
 
 
 class Scanner5ArchiveTests(unittest.TestCase):
