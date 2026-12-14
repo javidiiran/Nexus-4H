@@ -157,7 +157,14 @@ jobs:
                 fi
               fi
             else
-              echo "Newest live action $active_id is validating/starting; heartbeat check deferred."
+              run_created_at="$(gh api "repos/$repo/actions/runs/$active_id" --jq '.created_at')"
+              run_age=$((now_epoch-$(date -u -d "$run_created_at" +%s)))
+              if [ "$run_age" -gt 600 ]; then
+                stale=true
+                echo "Newest live action $active_id is stuck before scan startup (age=$run_age s)."
+              else
+                echo "Newest live action $active_id is validating/starting within startup grace (age=$run_age s)."
+              fi
             fi
           fi
 
