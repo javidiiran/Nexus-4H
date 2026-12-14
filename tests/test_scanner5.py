@@ -439,6 +439,35 @@ class Scanner5EngineTests(unittest.TestCase):
             self.assertEqual(motor._latest_slope_direction([1.0, 2.0]), 1)
             self.assertNotEqual(motor._latest_slope_direction([2.0, 1.0]), 1)
 
+    def test_5m_and_1m_mixed_slope_filters_use_ten_slopes_from_eleven_values(self):
+        buy_values = [10, 9, 10, 9, 10, 9, 10, 9, 10, 9, 10]
+        sell_values = [10, 11, 10, 11, 10, 11, 10, 11, 10, 11, 10]
+        for motor in (engine1, engine2):
+            passed, details = motor._mixed_slope_pattern(buy_values, "BUY", lookback=10)
+            self.assertTrue(passed)
+            self.assertEqual(len(details["signal_line_values"]), 11)
+            self.assertEqual(len(details["slopes_last_10_candles"]), 10)
+            self.assertTrue(details["has_positive_slope"])
+            self.assertTrue(details["has_negative_slope"])
+            self.assertEqual(details["latest_slope_direction"], 1)
+
+            passed, details = motor._mixed_slope_pattern(sell_values, "SELL", lookback=10)
+            self.assertTrue(passed)
+            self.assertEqual(len(details["slopes_last_10_candles"]), 10)
+            self.assertEqual(details["latest_slope_direction"], -1)
+
+            passed, details = motor._mixed_slope_pattern(buy_values[-10:], "BUY", lookback=10)
+            self.assertFalse(passed)
+            self.assertEqual(details["required_signal_line_values"], 11)
+
+    def test_manual_report_uses_real_standard_macd_funnel_keys(self):
+        import inspect
+        source = inspect.getsource(scanner.build_message)
+        self.assertIn('("macd_signal_slope_5m","MACD معمولی پنج‌دقیقه‌ای؛ ۱۰ شیب مختلط")', source)
+        self.assertIn('("macd_signal_slope_1m","MACD معمولی یک‌دقیقه‌ای؛ ۱۰ شیب مختلط")', source)
+        self.assertNotIn('"impulse_signal_slope_5m"', source)
+        self.assertNotIn('"impulse_pivot_1m"', source)
+
     def test_btc_smc_requires_latest_aligned_box_and_live_price_outside_directional_edge(self):
         import scanner5_display as display
         candles = [
