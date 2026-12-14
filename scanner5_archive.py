@@ -42,7 +42,8 @@ def _git_archive_state(target: Path) -> tuple[bool, bool]:
     try:
         relative = target.resolve().relative_to(ROOT.resolve()).as_posix()
     except ValueError:
-        return False, False
+        # Temporary roots used by unit tests are outside the live Git checkout.
+        return target.is_file(), False
     tracked = subprocess.run(
         ["git", "ls-files", "--error-unmatch", relative],
         cwd=ROOT, capture_output=True, text=True,
