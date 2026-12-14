@@ -29,6 +29,50 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
+      - name: Alert Telegram when a completed run failed or never reached scanning
+        if: github.event_name == 'workflow_run'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          RUN_ID: ${{ github.event.workflow_run.id }}
+          RUN_CONCLUSION: ${{ github.event.workflow_run.conclusion }}
+          RUN_URL: ${{ github.event.workflow_run.html_url }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          jobs_json="$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RUN_ID/jobs?per_page=100")"
+          scan_status="$(jq -r '[.jobs[] | select(.name == "scan")][0].conclusion // "not_run"' <<< "$jobs_json")"
+          validate_status="$(jq -r '[.jobs[] | select(.name == "validate")][0].conclusion // "unknown"' <<< "$jobs_json")"
+          failed_jobs="$(jq -r '[.jobs[] | select(.conclusion == "failure") | .name] | join(", ")' <<< "$jobs_json")"
+
+          if [ "$RUN_CONCLUSION" = "failure" ] || [ "$scan_status" = "skipped" ] || [ "$scan_status" = "not_run" ]; then
+            if [ "$scan_status" = "skipped" ] || [ "$scan_status" = "not_run" ]; then
+              reason="مرحله اسکن اجرا نشد"
+            else
+              reason="اجرای اسکنر با خطا متوقف شد"
+            fi
+            message="🚨 هشدار Scanner 5
+
+$reason
+نتیجه اعتبارسنجی: $validate_status
+نتیجه مرحله اسکن: $scan_status
+مرحله‌های خطادار: ${failed_jobs:-نامشخص}
+
+جزئیات اجرا:
+$RUN_URL"
+            if [ -z "${TELEGRAM_BOT_TOKEN:-}" ] || [ -z "${TELEGRAM_CHAT_ID:-}" ]; then
+              echo "::error::Telegram credentials are not configured; cannot deliver Scanner 5 failure alert."
+              exit 1
+            fi
+            response="$(curl -fsS -X POST "https://api.telegram.org/bot$TELEGRAM_BOT_TOKEN/sendMessage" \
+              --data-urlencode "chat_id=$TELEGRAM_CHAT_ID" \
+              --data-urlencode "text=$message")"
+            jq -e '.ok == true' <<< "$response" >/dev/null
+            echo "Telegram failure/no-scan alert delivered for run $RUN_ID."
+          else
+            echo "Run $RUN_ID completed without a failed or skipped scan stage; no alert required."
+          fi
       - name: Check heartbeat, recover stalled runner, and prune old history
         env:
           GH_TOKEN: ${{ github.token }}
