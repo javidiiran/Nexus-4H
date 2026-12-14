@@ -8,12 +8,6 @@ on:
     workflows:
       - "Scanner 5 Live Continuous Runner"
     types: [completed]
-  push:
-    branches: [main]
-    paths:
-      - ".github/workflows/scanner5-live.yml"
-      - ".github/workflows/scanner5-manager.yml"
-      - "scanner5_continuous.py"
 
 permissions:
   contents: read
