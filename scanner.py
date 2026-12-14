@@ -915,6 +915,7 @@ def report_control_keyboard():
         [{"text": "📈 SHOW 6H MOVERS — BUY + SELL", "callback_data": "s5_movers"}],
         [{"text": "📅 SHOW 24H MOVERS — BUY + SELL", "callback_data": "s5_daily_movers"}],
         [{"text": "📊 SHOW 6H ADX+ER — BUY + SELL", "callback_data": "s5_adxer"}],
+        [{"text": "📚 گزارش دستی همه ارزهای پیشنهادی گذشته", "callback_data": "s5_recs"}],
         [{"text": "🗑 CLEAR ALL SIGNALS", "callback_data": "s5_clear"}],
     ]}
 
@@ -2081,12 +2082,118 @@ def _write_scan_diagnostics(payload, now=None):
     return target
 
 
-def run(manual_report=False,status_report=False,manual_engine=1,daily_report=False):
+def build_recommendation_history_report(tickers, now=None):
+    """Render every archived recommendation against live, daily and hourly prices."""
+    import gzip
+    archive_root=Path(__file__).resolve().parent/"reports"/"recommended-hourly"
+    records=[]
+    if archive_root.exists():
+        for path in sorted(archive_root.rglob("*.json.gz")):
+            try:
+                with gzip.open(path,"rt",encoding="utf-8") as handle:
+                    payload=json.load(handle)
+                if isinstance(payload,list):
+                    records.extend(row for row in payload if isinstance(row,dict))
+            except Exception as exc:
+                LOG.warning("Recommendation archive unreadable %s: %s",path,exc)
+    if not records:
+        return "📚 تاریخچه ارزهای پیشنهادی Scanner 5\nهنوز آرشیو معتبر پیشنهادی ثبت نشده است."
+
+    symbols=sorted({str(row.get("symbol","")).upper() for row in records if row.get("symbol")})
+    hourly_changes={}
+    def hourly_change(symbol):
+        try:
+            candles=fetch_candles(symbol,"1h")
+            if len(candles)>=2 and candles[-2].close>0:
+                return symbol,(None)
+            if candles and candles[-1].open>0:
+                return symbol,(candles[-1].open)
+        except Exception as exc:
+            LOG.warning("Hourly recommendation change unavailable for %s: %s",symbol,exc)
+        return symbol,None
+    with ThreadPoolExecutor(max_workers=10,thread_name_prefix="recommendation-hourly") as pool:
+        futures=[pool.submit(hourly_change,symbol) for symbol in symbols]
+        for future in as_completed(futures):
+            try:
+                symbol,value=future.result()
+                hourly_changes[symbol]=value
+            except Exception:
+                continue
+
+    def pct(current,base):
+        try:
+            current=float(current);base=float(base)
+            if math.isfinite(current) and math.isfinite(base) and base>0:
+                return (current/base-1.0)*100.0
+        except (TypeError,ValueError,OverflowError):
+            pass
+        return None
+    def fmt(value):
+        return "N/A" if value is None else f"{value:+.2f}%"
+    current_rows=[]
+    for symbol in symbols:
+        ticker=tickers.get(symbol,{}) if isinstance(tickers,dict) else {}
+        try:
+            current=float(ticker.get("last") or ticker.get("lastPrice"))
+            if not math.isfinite(current) or current<=0: current=None
+        except (TypeError,ValueError,OverflowError):
+            current=None
+        try:
+            daily_open=float(ticker.get("open24h"))
+        except (TypeError,ValueError,OverflowError):
+            daily_open=None
+        hourly_base=hourly_changes.get(symbol)
+        current_rows.append((symbol,current,pct(current,daily_open),pct(current,hourly_base)))
+    market={row[0]:row[1:] for row in current_rows}
+    records.sort(key=lambda row:str(row.get("timestamp","")),reverse=True)
+    lines=[
+        "📚 گزارش دستی تاریخچه تمام ارزهای پیشنهادی Scanner 5",
+        f"زمان گزارش: {(now or datetime.now(REPORT_TZ)).astimezone(REPORT_TZ):%Y-%m-%d %H:%M:%S} تهران",
+        f"تعداد پیشنهادهای ثبت‌شده: {len(records)} | تعداد نمادهای یکتا: {len(symbols)}",
+        "🟩 هم‌جهت با سیگنال | 🟥 خلاف جهت سیگنال | ⬜ بدون تغییر/داده",
+        "درصدها: از زمان کشف | روزانه ۲۴ساعته | ساعتی",
+        ""
+    ]
+    for row in records:
+        symbol=str(row.get("symbol","N/A")).upper()
+        direction=str(row.get("entry_setup","")).split("|",1)[0].strip().upper()
+        if direction not in ("BUY","SELL"):
+            direction="N/A"
+        stamp=str(row.get("timestamp","N/A"))
+        discovery=row.get("price")
+        current,daily,hourly=market.get(symbol,(None,None,None))
+        since=pct(current,discovery)
+        aligned=(since is not None and ((direction=="BUY" and since>0) or (direction=="SELL" and since<0)))
+        square="🟩" if aligned else ("🟥" if since is not None and direction in ("BUY","SELL") and since!=0 else "⬜")
+        try: discovery_text=f"{float(discovery):.10g}"
+        except (TypeError,ValueError,OverflowError): discovery_text="N/A"
+        try: current_text=f"{float(current):.10g}" if current is not None else "N/A"
+        except (TypeError,ValueError,OverflowError): current_text="N/A"
+        lines.append(
+            f"{square} {symbol} | {direction} | کشف {stamp} | قیمت کشف {discovery_text} | "
+            f"قیمت فعلی {current_text} | از کشف {fmt(since)} | روزانه {fmt(daily)} | ساعتی {fmt(hourly)}"
+        )
+    report="\n".join(lines)
+    report_dir=Path(__file__).resolve().parent/"reports"/"recommended-history"/datetime.now(REPORT_TZ).strftime("%Y/%m/%d")
+    report_dir.mkdir(parents=True,exist_ok=True)
+    report_path=report_dir/(datetime.now(REPORT_TZ).strftime("%Y%m%dT%H%M%S")+".txt")
+    report_path.write_text(report+"\n",encoding="utf-8")
+    LOG.info("Manual recommendation history report saved: %s (%s rows)",report_path,len(records))
+    return report
+
+
+def run(manual_report=False,status_report=False,manual_engine=1,daily_report=False,recommended_report=False):
     state=load_state()
     try:tickers=get_tickers()
     except Exception as exc:
         LOG.warning("Ticker snapshot unavailable; scanning/report continues with N/A live prices: %s",exc)
         tickers={}
+    if recommended_report:
+        report=build_recommendation_history_report(tickers)
+        if not send_text(report):
+            LOG.error("Manual recommendation history report delivery failed")
+            return -1
+        return 0
     # Recommendation archive is written after the shared candidate baskets are ready.
     # Engine runtime state is isolated. Only the six-hour basket snapshot,
     # exclusions and Telegram control state remain shared at the root.
@@ -2401,6 +2508,6 @@ def run(manual_report=False,status_report=False,manual_engine=1,daily_report=Fal
 
 if __name__=="__main__":
     logging.basicConfig(level=os.getenv("LOG_LEVEL","INFO"),format="%(asctime)s %(levelname)s %(message)s")
-    p=argparse.ArgumentParser();p.add_argument("--manual-report",action="store_true");p.add_argument("--manual-engine",type=int,choices=(1,2),default=1);p.add_argument("--daily-report",action="store_true");p.add_argument("--status-report",action="store_true");a=p.parse_args()
-    try:raise SystemExit(0 if run(a.manual_report,a.status_report,a.manual_engine,a.daily_report)>=0 else 1)
+    p=argparse.ArgumentParser();p.add_argument("--manual-report",action="store_true");p.add_argument("--manual-engine",type=int,choices=(1,2),default=1);p.add_argument("--daily-report",action="store_true");p.add_argument("--status-report",action="store_true");p.add_argument("--recommended-report",action="store_true");a=p.parse_args()
+    try:raise SystemExit(0 if run(a.manual_report,a.status_report,a.manual_engine,a.daily_report,a.recommended_report)>=0 else 1)
     except Exception:LOG.exception("Scanner 5 cycle failed");raise SystemExit(1)
