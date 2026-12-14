@@ -855,7 +855,7 @@ class Scanner5EngineTests(unittest.TestCase):
         self.assertEqual(funnel2["eligible_filter_input"], 0)
         self.assertTrue(funnel2["chain_valid"])
 
-    def test_five_minute_pivot_is_checked_only_once_per_basket_entry(self):
+    def test_five_minute_filter_is_rechecked_each_scan_cycle(self):
         self.patch_market()
         with patch.object(engine, "_mixed_slope_pattern", return_value=(False, {})), \
              patch.object(scanner, "fetch_candles", wraps=scanner.fetch_candles) as fetch:
@@ -869,10 +869,14 @@ class Scanner5EngineTests(unittest.TestCase):
             call for call in fetch.call_args_list
             if len(call.args) >= 2 and call.args[1] == "5m"
         ]
-        self.assertEqual(len(five_minute_calls), 1)
+        self.assertEqual(len(five_minute_calls), 2)
         self.assertEqual(first_funnel["funnel"]["macd_signal_slope_5m"]["entered"], 1)
         self.assertEqual(second_funnel["funnel"]["macd_signal_slope_5m"]["entered"], 1)
-        self.assertFalse(state["basket_entries"]["PF_TEST"]["macd_signal_slope_5m"]["passed"])
+        self.assertNotIn("macd_signal_slope_5m", state["basket_entries"]["PF_TEST"])
+        self.assertEqual(first_funnel["funnel"]["macd_signal_slope_15m"]["passed"],
+                         first_funnel["funnel"]["macd_signal_slope_5m"]["entered"])
+        self.assertEqual(second_funnel["funnel"]["macd_signal_slope_15m"]["passed"],
+                         second_funnel["funnel"]["macd_signal_slope_5m"]["entered"])
 
     def test_final_deadline_is_checked_after_one_minute_data_fetch(self):
         self.patch_market()
@@ -923,7 +927,8 @@ class Scanner5EngineTests(unittest.TestCase):
             }
         }}
         tickers = {"PF_TEST": {"last": "110", "change24h": 10.0}}
-        _, signals, _, funnel, _ = engine.run_engine_cycle(state, tickers)
+        with patch.object(engine, "_mixed_slope_pattern", return_value=(True, {})):
+            _, signals, _, funnel, _ = engine.run_engine_cycle(state, tickers)
         final = funnel["funnel"]["macd_signal_slope_1m"]
         self.assertEqual(signals, [])
         self.assertEqual(final["entered"], 1)
@@ -941,9 +946,10 @@ class Scanner5EngineTests(unittest.TestCase):
                 "macd_signal_slope_5m": {"checked": True, "passed": True},
             }
         }}
-        _, signals, _, funnel, _ = engine.run_engine_cycle(
-            state, {"PF_TEST": {"last": "110", "change24h": 10.0}}
-        )
+        with patch.object(engine, "_mixed_slope_pattern", return_value=(True, {})):
+            _, signals, _, funnel, _ = engine.run_engine_cycle(
+                state, {"PF_TEST": {"last": "110", "change24h": 10.0}}
+            )
         self.assertEqual(len(signals), 1)
         self.assertEqual(funnel["funnel"]["macd_signal_slope_1m"]["passed"], 1)
 
