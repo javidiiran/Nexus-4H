@@ -146,12 +146,12 @@ jobs:
             echo "Scanner 5 continuity is maintained: $in_progress_count active, $queued_count queued."
           fi
 
-          # Delete only completed run records, retaining the two newest per workflow.
-          # Workflow definitions, active/pending runs, issue heartbeat, and reports are untouched.
+          # Remove every completed run record; only current active/pending runs remain visible.
+          # Workflow definitions, issue heartbeat, and reports are untouched.
           for workflow in "$live_workflow" "$manager_workflow"; do
             mapfile -t old_runs < <(
               gh api --paginate "repos/$repo/actions/workflows/$workflow/runs?per_page=100" \
-                --jq '.workflow_runs[] | select(.status == "completed") | [.created_at,.id] | @tsv' | sort -r | tail -n +2 | cut -f2
+                --jq '.workflow_runs[] | select(.status == "completed") | .id'
             )
             for run_id in "${old_runs[@]}"; do
               [ -n "$run_id" ] || continue
