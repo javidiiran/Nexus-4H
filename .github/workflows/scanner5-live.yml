@@ -129,6 +129,33 @@ jobs:
               engine._macd_signal_line_12_26_9 = saved["macd_signal_line"]
           print("Scanner 5 new engine smoke tests passed")
           PY
+      - name: Guardian Telegram alert when validation fails or scan is skipped
+        if: failure()
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          jobs_json="$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/jobs?per_page=100")"
+          failed_steps="$(jq -r '[.jobs[] | select(.name == "validate") | .steps[] | select(.conclusion == "failure") | .name] | join(", ")' <<< "$jobs_json")"
+          message="🚨 هشدار نگهبان Scanner 5
+
+اعتبارسنجی ناموفق شد؛ مرحله اسکن اجرا نخواهد شد.
+مراحل خطادار: ${failed_steps:-نامشخص}
+جزئیات اجرا:
+$RUN_URL"
+          if [ -z "${TELEGRAM_BOT_TOKEN:-}" ] || [ -z "${TELEGRAM_CHAT_ID:-}" ]; then
+            echo "::error::Telegram credentials are missing."
+            exit 1
+          fi
+          response="$(curl -fsS -X POST "https://api.telegram.org/bot$TELEGRAM_BOT_TOKEN/sendMessage" \
+            --data-urlencode "chat_id=$TELEGRAM_CHAT_ID" \
+            --data-urlencode "text=$message")"
+          jq -e '.ok == true' <<< "$response" >/dev/null
+          echo "Guardian Telegram validation alert delivered."
 
   scan:
     needs: validate
@@ -155,4 +182,31 @@ jobs:
           GITHUB_ISSUE_NUMBER: "20"
           PYTHONUNBUFFERED: "1"
         run: python -u scanner5_continuous.py
+      - name: Guardian Telegram alert when the scan job fails
+        if: failure()
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          jobs_json="$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/jobs?per_page=100")"
+          failed_steps="$(jq -r '[.jobs[] | select(.name == "scan") | .steps[] | select(.conclusion == "failure") | .name] | join(", ")' <<< "$jobs_json")"
+          message="🚨 هشدار نگهبان Scanner 5
+
+موتور اسکن پس از شروع با خطا متوقف شد.
+مراحل خطادار: ${failed_steps:-نامشخص}
+جزئیات اجرا:
+$RUN_URL"
+          if [ -z "${TELEGRAM_BOT_TOKEN:-}" ] || [ -z "${TELEGRAM_CHAT_ID:-}" ]; then
+            echo "::error::Telegram credentials are missing."
+            exit 1
+          fi
+          response="$(curl -fsS -X POST "https://api.telegram.org/bot$TELEGRAM_BOT_TOKEN/sendMessage" \
+            --data-urlencode "chat_id=$TELEGRAM_CHAT_ID" \
+            --data-urlencode "text=$message")"
+          jq -e '.ok == true' <<< "$response" >/dev/null
+          echo "Guardian Telegram scan alert delivered."
 
