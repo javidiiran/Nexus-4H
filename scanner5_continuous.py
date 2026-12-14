@@ -2,6 +2,7 @@
 """Scanner 5 Telegram controls and independent scan/report scheduler."""
 from __future__ import annotations
 import json, logging, os, queue, signal, subprocess, sys, threading, time, tempfile
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 from pathlib import Path
 from zoneinfo import ZoneInfo
@@ -160,6 +161,7 @@ class TelegramControl:
         self.status.set()
         self.state_dirty=threading.Event()
         self.thread=None
+        self.callback_pool=ThreadPoolExecutor(max_workers=4,thread_name_prefix="scanner5-telegram-callback")
 
     def api(self,method,params=None,files=None):
         response=requests.post(f"{self.base}/{method}",data=params or {},files=files,timeout=90 if files else 35)
@@ -298,15 +300,15 @@ class TelegramControl:
                 "text":"گزارش پنجره‌ها ساخته شد، اما دریافت/ارسال نمودار BTC یا محاسبه SMC ناموفق بود: " + str(exc)[:700]})
     # Signal history is permanent; no Telegram action can delete it.
 
-    def handle(self,update):
+    def handle(self,update,acknowledged=False):
         callback=update.get("callback_query") or {}
         message=callback.get("message") or {}
         if str((message.get("chat") or {}).get("id"))!=self.chat:
             return
         action=callback.get("data","")
-        # Acknowledge immediately so Telegram never leaves the button spinning
-        # while a report, chart or basket query is being prepared.
-        if callback.get("id"):
+        # Direct callers are acknowledged here. The poller acknowledges before
+        # dispatching callbacks to workers so slow reports never block updates.
+        if callback.get("id") and not acknowledged:
             try:
                 self.api("answerCallbackQuery",{"callback_query_id":callback["id"]})
             except Exception as exc:
@@ -500,15 +502,27 @@ class TelegramControl:
                 raise RuntimeError("Telegram getUpdates returned ok=false")
             for update in payload.get("result",[]):
                 self.offset=max(self.offset,int(update.get("update_id",0))+1)
-                try:
-                    self.handle(update)
-                except Exception:
-                    # One malformed/slow callback must never terminate polling
-                    # or prevent subsequent buttons from being processed.
-                    LOG.exception("Telegram callback processing failed; polling continues")
+                callback=update.get("callback_query") or {}
+                message=callback.get("message") or {}
+                if str((message.get("chat") or {}).get("id"))!=self.chat:
+                    continue
+                # Acknowledge synchronously before handing work to a worker.
+                if callback.get("id"):
+                    try:
+                        self.api("answerCallbackQuery",{"callback_query_id":callback["id"]})
+                    except Exception as exc:
+                        LOG.warning("Telegram callback acknowledgement failed: %s",exc)
+                self.callback_pool.submit(self._safe_handle,update)
         except Exception as exc:
             LOG.warning("Telegram polling: %s",exc)
             self.stop.wait(2)
+
+    def _safe_handle(self,update):
+        try:
+            self.handle(update,acknowledged=True)
+        except Exception:
+            # One failed report/action must not kill polling or other callbacks.
+            LOG.exception("Telegram callback processing failed; polling continues")
 
     def loop(self):
         while not self.stop.is_set():
