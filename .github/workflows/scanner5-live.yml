@@ -1,4 +1,5 @@
 name: Scanner 5 Live Continuous Runner
+# Re-run validation after repairing the report test syntax.
 on:
   workflow_dispatch:
   push:
