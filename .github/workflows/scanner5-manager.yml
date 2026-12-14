@@ -42,30 +42,9 @@ jobs:
           live_runs_api="repos/$repo/actions/workflows/$live_workflow/runs?per_page=100"
           now_epoch="$(date -u +%s)"
 
-          # Keep exactly the newest queued/running Scanner 5 live run by created_at.
-          live_run_ids="$(gh api --paginate "$live_runs_api" --jq '.workflow_runs[] | select(.status == "in_progress" or .status == "queued" or .status == "requested" or .status == "waiting" or .status == "pending") | [.created_at,.id] | @tsv' | sort -r | cut -f2)"
-          newest_live_id="$(printf '%s\n' "$live_run_ids" | head -n 1)"
-          if [ -n "$newest_live_id" ]; then
-            echo "Keeping newest Scanner 5 live run: $newest_live_id"
-            printf '%s\n' "$live_run_ids" | tail -n +2 | while IFS= read -r old_run_id; do
-              [ -n "$old_run_id" ] || continue
-              echo "Cancelling older Scanner 5 run $old_run_id"
-              gh api --method POST "repos/$repo/actions/runs/$old_run_id/cancel" || true
-              for attempt in $(seq 1 30); do
-                old_status="$(gh api "repos/$repo/actions/runs/$old_run_id" --jq '.status' 2>/dev/null || echo unknown)"
-                [ "$old_status" = "completed" ] && break
-                sleep 2
-              done
-              old_status="$(gh api "repos/$repo/actions/runs/$old_run_id" --jq '.status' 2>/dev/null || echo unknown)"
-              if [ "$old_status" = "completed" ]; then
-                gh api --method DELETE "repos/$repo/actions/runs/$old_run_id" || echo "Could not delete old run $old_run_id"
-              else
-                echo "::error::Older run $old_run_id did not stop; it remains visible for manual review."
-              fi
-            done
-          else
-            echo "No queued or running Scanner 5 live run exists."
-          fi
+          # Never cancel an in-progress live run based on creation time.
+          # The scan concurrency group prevents parallel scan processes. Queued
+          # duplicates are pruned below; an active runner is left untouched.
 
           # The live process updates this dedicated issue every 60 seconds.
           heartbeat_body="$(gh api "repos/$repo/issues/$heartbeat_issue" --jq '.body // "{}"' || echo '{}')"
