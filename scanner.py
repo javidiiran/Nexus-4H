@@ -1702,10 +1702,13 @@ def _window_report_lines(state, engine_id, engine_report, now_ms=None):
 
 
 def build_message(signals,state,tickers,manual=False,basket=None,engine_id=1):
-    reports_by_engine=state.get("last_filter_reports",{})
-    engine_report=reports_by_engine.get(str(engine_id),{}) if isinstance(reports_by_engine,dict) else {}
-    if not engine_report:
-        engine_report=state.get("last_filter_report",{})
+    # A manual report is built from one engine's isolated state. Prefer that
+    # engine's own latest cycle report; only use the legacy shared map when
+    # the engine-local report is absent.
+    engine_report=state.get("last_filter_report",{})
+    if not isinstance(engine_report,dict) or not engine_report:
+        reports_by_engine=state.get("last_filter_reports",{})
+        engine_report=reports_by_engine.get(str(engine_id),{}) if isinstance(reports_by_engine,dict) else {}
     gate_active=bool(((engine_report or {}).get("gate") or {}).get("active"))
     title_prefix="🟡 دروازه BTC فعال | " if gate_active else ""
     lines=[f"{title_prefix}🔷 Scanner 5 | MOTOR {int(engine_id)} | Kraken Futures | {datetime.now(REPORT_TZ):%Y-%m-%d %H:%M:%S} Tehran"]
@@ -1803,9 +1806,9 @@ def build_message(signals,state,tickers,manual=False,basket=None,engine_id=1):
         if isinstance(fr,dict) and str(fr.get("report_version","")).startswith("scanner5-four-stage-v1"):
             funnel=fr.get("funnel")
             labels=(
-                ("macd_signal_slope_15m","هم‌جهتی MACD معمولی پانزده‌دقیقه‌ای"),
-                ("macd_signal_slope_5m","MACD معمولی پنج‌دقیقه‌ای؛ ۱۰ شیب مختلط"),
-                ("macd_signal_slope_1m","MACD معمولی یک‌دقیقه‌ای؛ ۱۰ شیب مختلط"),
+                ("macd_signal_slope_15m","شیب خط سیگنال MACD پانزده‌دقیقه‌ای"),
+                ("macd_signal_slope_5m","MACD معمولی پنج‌دقیقه‌ای؛ شیب مختلط"),
+                ("macd_signal_slope_1m","MACD معمولی یک‌دقیقه‌ای؛ شیب مختلط"),
             )
             if isinstance(funnel,dict):
                 for key,label in labels:
@@ -1813,7 +1816,9 @@ def build_message(signals,state,tickers,manual=False,basket=None,engine_id=1):
                     entered=int(row.get("entered",0) or 0)
                     rejected=int(row.get("rejected",0) or 0)
                     passed=int(row.get("passed",0) or 0)
-                    lines.append(f"{label} | ⚫ {entered} | 🔴 {rejected} | 🟢 {passed}")
+                    lines.append(
+                        f"{label} | ورودی ⚫ {entered} | ردشده 🔴 {rejected} | خروجی 🟢 {passed}"
+                    )
             else:
                 lines.append("جزئیات زنجیره فیلترها در state این چرخه موجود نیست.")
         else:
