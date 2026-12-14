@@ -2087,6 +2087,29 @@ def run(manual_report=False,status_report=False,manual_engine=1,daily_report=Fal
     except Exception as exc:
         LOG.warning("Ticker snapshot unavailable; scanning/report continues with N/A live prices: %s",exc)
         tickers={}
+    # Independent hourly archive: preserve every active Kraken Futures crypto
+    # contract's complete ticker payload without changing either signal engine.
+    try:
+        from scanner5_archive import hourly_archive_due, archive_hourly_universe_snapshot
+        if tickers and hourly_archive_due():
+            instruments = get_instruments()
+            archive_result = archive_hourly_universe_snapshot(
+                tickers=tickers,
+                instruments=instruments,
+                market_context={
+                    "last_baskets": state.get("last_baskets"),
+                    "last_basket": state.get("last_basket"),
+                    "six_hour_universe_cache": state.get("six_hour_universe_cache"),
+                },
+            )
+            if archive_result and archive_result.get("status") == "saved":
+                LOG.info("Hourly full-universe archive saved: %s (%s symbols)",
+                         archive_result["path"], archive_result["symbol_count"])
+            elif archive_result:
+                LOG.warning("Hourly universe archive deferred: %s",
+                            archive_result.get("reason", "incomplete market snapshot"))
+    except Exception:
+        LOG.exception("Hourly full-universe archive failed; scanner cycle continues")
     # Engine runtime state is isolated. Only the six-hour basket snapshot,
     # exclusions and Telegram control state remain shared at the root.
     engines = state.get("engines", {})
