@@ -150,6 +150,26 @@ jobs:
             done
           fi
 
+          # If a newer live action is already queued, retire the older active
+          # session so the newest timestamped action becomes the sole runner.
+          if [ -n "$active_id" ] && [ "${#queued_runs[@]}" -gt 0 ]; then
+            active_created="$(gh api "repos/$repo/actions/runs/$active_id" --jq '.created_at')"
+            newest_queued="${queued_runs[0]}"
+            queued_created="$(gh api "repos/$repo/actions/runs/$newest_queued" --jq '.created_at')"
+            if [ "$(date -u -d "$queued_created" +%s)" -gt "$(date -u -d "$active_created" +%s)" ]; then
+              echo "Newer action $newest_queued supersedes active action $active_id; switching to newest."
+              gh api --method POST "repos/$repo/actions/runs/$active_id/cancel" || true
+              stopped=false
+              for attempt in $(seq 1 30); do
+                status="$(gh api "repos/$repo/actions/runs/$active_id" --jq '.status' 2>/dev/null || echo unknown)"
+                if [ "$status" = "completed" ]; then stopped=true; break; fi
+                sleep 2
+              done
+              [ "$stopped" = true ] || fail_recovery "اجرای قدیمی $active_id متوقف نشد تا اجرای جدید فعال شود."
+              active_id=""
+            fi
+          fi
+
           if [ -z "$active_id" ] && [ "${#queued_runs[@]}" -eq 0 ]; then
             echo "No live Scanner 5 action remains; dispatching the newest main action."
             if ! gh workflow run "$live_workflow" --ref main --repo "$repo"; then
