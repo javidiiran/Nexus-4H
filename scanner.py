@@ -1796,7 +1796,7 @@ def build_message(signals,state,tickers,manual=False,basket=None,engine_id=1):
                     movement=None;mark="⚪"
                 else:
                     movement=(current-entry)/entry*100*(1 if direction=="BUY" else -1)
-                    mark="🟢" if movement>0 else "🔴" if movement<0 else "⚪"
+                    mark="🟩" if movement>0 else "🟥" if movement<0 else "⬜"
             except Exception:
                 current=None;movement=None;mark="⚪"
             metrics=market_metrics_text(symbol,tickers.get(symbol,{}))
@@ -1811,7 +1811,7 @@ def build_message(signals,state,tickers,manual=False,basket=None,engine_id=1):
             lines.append(
                 f"{dt:%H:%M:%S} | {symbol} {direction_icon} {direction} | سبد: {source_text} | {metrics} | {rating_text} | "
                 f"قیمت سیگنال {fmt_price(item.get('signal_price'))} | "
-                f"قیمت الان {fmt_price(current)} | نتیجه حرکت {mark} {movement_text}"
+                f"قیمت الان {fmt_price(current)} | نتیجه حرکت {mark}{movement_text}"
             )
         # The final section of the manual report is always the last completed
         # scan's sequential filter funnel and per-stage rejections.
@@ -1873,12 +1873,12 @@ def build_message(signals,state,tickers,manual=False,basket=None,engine_id=1):
                     movement=None;mark="⚪"
                 else:
                     movement=(current-entry)/entry*100*(1 if direction=="BUY" else -1)
-                    mark="🟢" if movement>0 else "🔴" if movement<0 else "⚪"
+                    mark="🟩" if movement>0 else "🟥" if movement<0 else "⬜"
             except Exception:
                 current=None;movement=None;mark="⚪"
             movement_text=fmt_change(movement) if movement is not None else "N/A"
             direction_icon="🟢" if direction=="BUY" else "🔴" if direction=="SELL" else "⚪"
-            lines.append(f"{dt:%Y-%m-%d %H:%M:%S} | {symbol} {direction_icon} {direction} | قیمت سیگنال {fmt_price(item.get('signal_price'))} | قیمت الان {fmt_price(current)} | نتیجه حرکت {mark} {movement_text}")
+            lines.append(f"{dt:%Y-%m-%d %H:%M:%S} | {symbol} {direction_icon} {direction} | قیمت سیگنال {fmt_price(item.get('signal_price'))} | قیمت الان {fmt_price(current)} | نتیجه حرکت {mark}{movement_text}")
     return "\n".join(lines)
 
 def next_auto_report_number(now=None):
