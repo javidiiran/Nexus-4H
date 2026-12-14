@@ -2187,7 +2187,44 @@ def build_recommendation_history_report(tickers, now=None, archive_root=None, ca
     return report
 
 
-def run(manual_report=False,status_report=False,manual_engine=1,daily_report=False,recommended_report=False):
+def run_live_status_report():
+    """Send an ungated, read-only live status snapshot for both engines plus BTC/XAUT charts."""
+    state=load_state()
+    try:
+        tickers=get_tickers()
+    except Exception as exc:
+        LOG.warning("Live status ticker snapshot unavailable: %s",exc)
+        tickers={}
+    engines=state.get("engines",{}) if isinstance(state,dict) else {}
+    if not isinstance(engines,dict):
+        engines={}
+    try:
+        from scanner5_display import send_signal_charts
+        send_signal_charts(["PF_XBTUSD","PF_XAUTUSD"],[],archive_dir=None)
+    except Exception as exc:
+        LOG.warning("Live status charts unavailable: %s",exc)
+    delivered=True
+    for engine_id in (1,2):
+        engine_state=engines.get(str(engine_id),{})
+        if not isinstance(engine_state,dict):
+            engine_state={}
+        report_state=dict(engine_state)
+        for shared_key in ("last_baskets","last_basket","last_basket_direction",
+                           "last_basket_cross_time_ms","basket_entries","no_window_scan",
+                           "directional_baskets","directional_baskets_snapshot_at_ms"):
+            if shared_key in state:
+                report_state[shared_key]=state[shared_key]
+        report=build_message([],report_state,tickers,False,engine_id=engine_id)
+        heading=(f"📊 گزارش لحظه‌ای دو موتور | موتور {engine_id}\\n"
+                 f"زمان: {datetime.now(REPORT_TZ):%Y-%m-%d %H:%M:%S} تهران\\n"
+                 "این گزارش مستقل از شروط صدور سیگنال و بدون تغییر وضعیت موتور است.\\n")
+        delivered=send_text(heading+report) and delivered
+    return 0 if delivered else 1
+
+
+def run(manual_report=False,status_report=False,manual_engine=1,daily_report=False,recommended_report=False,live_status_report=False):
+    if live_status_report:
+        return run_live_status_report()
     state=load_state()
     try:tickers=get_tickers()
     except Exception as exc:
@@ -2513,6 +2550,6 @@ def run(manual_report=False,status_report=False,manual_engine=1,daily_report=Fal
 
 if __name__=="__main__":
     logging.basicConfig(level=os.getenv("LOG_LEVEL","INFO"),format="%(asctime)s %(levelname)s %(message)s")
-    p=argparse.ArgumentParser();p.add_argument("--manual-report",action="store_true");p.add_argument("--manual-engine",type=int,choices=(1,2),default=1);p.add_argument("--daily-report",action="store_true");p.add_argument("--status-report",action="store_true");p.add_argument("--recommended-report",action="store_true");a=p.parse_args()
-    try:raise SystemExit(0 if run(a.manual_report,a.status_report,a.manual_engine,a.daily_report,a.recommended_report)>=0 else 1)
+    p=argparse.ArgumentParser();p.add_argument("--manual-report",action="store_true");p.add_argument("--manual-engine",type=int,choices=(1,2),default=1);p.add_argument("--daily-report",action="store_true");p.add_argument("--status-report",action="store_true");p.add_argument("--recommended-report",action="store_true");p.add_argument("--live-status-report",action="store_true");a=p.parse_args()
+    try:raise SystemExit(0 if run(a.manual_report,a.status_report,a.manual_engine,a.daily_report,a.recommended_report,a.live_status_report)>=0 else 1)
     except Exception:LOG.exception("Scanner 5 cycle failed");raise SystemExit(1)
