@@ -19,11 +19,11 @@ BTC_CROSS_MAX_AGE_CANDLES = 10
 BTC_WINDOW_CANDLES = 10
 BTC_WINDOW_INTERVAL_MS = (60 if MOTOR_ID == 1 else 30) * 60 * 1000
 BTC_WINDOW_MS = BTC_WINDOW_CANDLES * BTC_WINDOW_INTERVAL_MS
-STAGES = ("macd_signal_slope_15m", "impulse_signal_slope_5m", "impulse_pivot_1m")
+STAGES = ("macd_signal_slope_15m", "macd_signal_slope_5m", "macd_signal_slope_1m")
 STAGE_LABELS = {
     "macd_signal_slope_15m": "۱) هم‌جهتی شیب خط سیگنال MACD پانزده‌دقیقه‌ای",
-    "impulse_signal_slope_5m": "۲) پیوت خط سیگنال Impulse MACD پنج‌دقیقه‌ای (بررسی یک‌باره)",
-    "impulse_pivot_1m": "۳) چرخش خط سیگنال Impulse MACD یک‌دقیقه‌ای در مهلت ۳۰ دقیقه",
+    "macd_signal_slope_5m": "۲) MACD معمولی پنج‌دقیقه؛ شیب مثبت و منفی در ۱۰ کندل و شیب آخر هم‌جهت",
+    "macd_signal_slope_1m": "۳) MACD معمولی یک‌دقیقه؛ شیب مثبت و منفی در ۱۰ کندل و شیب آخر هم‌جهت (مهلت ۳۰ دقیقه)",
 }
 
 
@@ -370,9 +370,34 @@ def _pivot_pattern(values, direction):
     return direction in ("BUY", "SELL") and _last_two_nonzero_slopes(values) == required
 
 
-def _impulse_signal_line(candles):
-    _, signal = sc.impulse(candles)
-    return signal
+def _mixed_slope_pattern(values, direction, lookback=10):
+    """Require both positive and negative slopes in the last ten candles;
+    the newest slope must point in the requested signal direction."""
+    if direction not in ("BUY", "SELL"):
+        return False, {}
+    recent = [_num(value) for value in values[-lookback:]]
+    if len(recent) < lookback or any(value is None for value in recent):
+        return False, {"lookback_candles": lookback, "reason": "insufficient_signal_line_values"}
+    slopes = []
+    for left, right in zip(recent, recent[1:]):
+        delta = right - left
+        slopes.append(1 if delta > 0 else -1 if delta < 0 else 0)
+    latest = slopes[-1]
+    expected = 1 if direction == "BUY" else -1
+    has_positive, has_negative = 1 in slopes, -1 in slopes
+    passed = has_positive and has_negative and latest == expected
+    return bool(passed), {
+        "lookback_candles": lookback,
+        "signal_line_values": recent,
+        "slopes_last_10_candles": slopes,
+        "has_positive_slope": has_positive,
+        "has_negative_slope": has_negative,
+        "latest_slope_direction": latest,
+        "required_latest_slope": expected,
+        "reason": "confirmed" if passed else "mixed_slopes_or_latest_direction_not_confirmed",
+    }
+
+
 
 
 def _stage_record(result, name, passed, **details):
@@ -526,7 +551,7 @@ def _btc_gate(state=None, timeframe="1h", lifecycle_key=None, require_1h_alignme
                             mode="no_window", error=str(exc),
                             scan_started_ms=no_window_start_ms, scan_ends_ms=no_window_end_ms)
         if not no_window_cross:
-            return inactive(f"BTC {timeframe} latest Impulse MACD cross not found in no-window mode",
+            return inactive(f"BTC {timeframe} latest MACD معمولی cross not found in no-window mode",
                             mode="no_window", scan_started_ms=no_window_start_ms,
                             scan_ends_ms=no_window_end_ms)
         no_window_direction = str(no_window_cross.get("direction", "")).upper()
@@ -733,7 +758,7 @@ def _btc_gate(state=None, timeframe="1h", lifecycle_key=None, require_1h_alignme
         return inactive(f"BTC {timeframe} cross data unavailable", error=str(exc))
     if not cross:
         state[lifecycle_key] = lifecycle
-        return inactive(f"BTC {timeframe} Impulse MACD cross not found")
+        return inactive(f"BTC {timeframe} MACD معمولی cross not found")
     cross_time_ms = int(cross["time"])
     if lifecycle.get("cross_time_ms") == cross_time_ms and lifecycle.get("status") in ("ended","expired"):
         return inactive("BTC cross already processed", direction=lifecycle.get("direction"))
@@ -780,10 +805,10 @@ def _btc_gate(state=None, timeframe="1h", lifecycle_key=None, require_1h_alignme
                                 else None)
         except Exception as exc:
             state[lifecycle_key] = lifecycle
-            return inactive("BTC 1h Impulse MACD alignment unavailable",direction=direction,error=str(exc))
+            return inactive("BTC 1h MACD معمولی alignment unavailable",direction=direction,error=str(exc))
         if hourly_direction != direction:
             state[lifecycle_key] = lifecycle
-            return inactive("waiting for BTC 1h Impulse MACD alignment",
+            return inactive("waiting for BTC 1h MACD معمولی alignment",
                             cross_direction=direction,hourly_impulse_direction=hourly_direction or "NEUTRAL")
 
     # SMC is display-only: it must never block either motor's scan window.
@@ -860,10 +885,10 @@ def run_engine_cycle(state, tickers=None, shared_basket=None):
                     ),
                     "direction": basket_direction,
                     **(
-                        {"impulse_signal_slope_5m": previous[symbol]["impulse_signal_slope_5m"]}
+                        {"macd_signal_slope_5m": previous[symbol]["macd_signal_slope_5m"]}
                         if isinstance(previous.get(symbol), dict)
-                        and isinstance(previous[symbol].get("impulse_signal_slope_5m"), dict)
-                        and previous[symbol]["impulse_signal_slope_5m"].get("checked")
+                        and isinstance(previous[symbol].get("macd_signal_slope_5m"), dict)
+                        and previous[symbol]["macd_signal_slope_5m"].get("checked")
                         else {}
                     ),
                 }
@@ -983,9 +1008,9 @@ def run_engine_cycle(state, tickers=None, shared_basket=None):
         previous_final_entry = previous.get("final_filter_entered_at_ms")
         if previous_final_entry:
             entry_state["final_filter_entered_at_ms"] = int(previous_final_entry)
-        cached_5m = previous.get("impulse_signal_slope_5m")
+        cached_5m = previous.get("macd_signal_slope_5m")
         if isinstance(cached_5m, dict) and cached_5m.get("checked"):
-            entry_state["impulse_signal_slope_5m"] = cached_5m
+            entry_state["macd_signal_slope_5m"] = cached_5m
         new_entries[symbol] = entry_state
         entry = {
             "symbol": symbol,
@@ -1064,18 +1089,18 @@ def run_engine_cycle(state, tickers=None, shared_basket=None):
     next_symbols = []
     for symbol in current:
         item = results[symbol]
-        counts["impulse_signal_slope_5m"]["entered"] += 1
-        cached_5m = new_entries[symbol].get("impulse_signal_slope_5m")
+        counts["macd_signal_slope_5m"]["entered"] += 1
+        cached_5m = new_entries[symbol].get("macd_signal_slope_5m")
         if isinstance(cached_5m, dict) and cached_5m.get("checked"):
             passed = bool(cached_5m.get("passed"))
             if passed:
-                counts["impulse_signal_slope_5m"]["passed"] += 1
+                counts["macd_signal_slope_5m"]["passed"] += 1
                 final_entered_at = int(new_entries[symbol].get("final_filter_entered_at_ms") or time.time() * 1000)
                 new_entries[symbol]["final_filter_entered_at_ms"] = final_entered_at
                 item["final_filter_entered_at_ms"] = final_entered_at
                 next_symbols.append(symbol)
             _stage_record(
-                item, "impulse_signal_slope_5m", passed,
+                item, "macd_signal_slope_5m", passed,
                 **{key: value for key, value in cached_5m.items() if key not in ("checked", "passed", "check_mode")},
                 check_mode="cached_single_snapshot",
             )
@@ -1083,12 +1108,13 @@ def run_engine_cycle(state, tickers=None, shared_basket=None):
         error = None
         try:
             candles = sc.fetch_candles(symbol, "5m")
-            line = _impulse_signal_line(candles)
-            pattern = _pivot_pattern(line, direction)
-            slopes = _last_two_nonzero_slopes(line)
-            recent_values = line[-8:] if len(line) >= 8 else line[:]
+            line = _macd_signal_line_12_26_9(candles)
+            pattern, pattern_details = _mixed_slope_pattern(line, direction, lookback=10)
+            slopes = pattern_details.get("slopes_last_10_candles", [])
+            recent_values = pattern_details.get("signal_line_values", [])
         except Exception as exc:
             pattern = False
+            pattern_details = {"reason": "data_error"}
             slopes = []
             recent_values = []
             error = str(exc)
@@ -1100,25 +1126,25 @@ def run_engine_cycle(state, tickers=None, shared_basket=None):
             "checked_at_ms": int(basket_now_ms),
             "latest_nonzero_slopes": slopes,
             "recent_signal_line_values": recent_values,
-            "required_slopes": [-1, 1] if direction == "BUY" else [1, -1],
+            **pattern_details,
             "check_mode": "single_snapshot_no_deadline",
             "error": error,
             "reason": "data_error" if error else "confirmed" if pattern else "pivot_not_confirmed",
         }
-        new_entries[symbol]["impulse_signal_slope_5m"] = {
+        new_entries[symbol]["macd_signal_slope_5m"] = {
             "checked": True, **check_details
         }
         _stage_record(
-            item, "impulse_signal_slope_5m", passed,
+            item, "macd_signal_slope_5m", passed,
             **{key: value for key, value in check_details.items() if key != "passed"},
         )
         if passed:
-            counts["impulse_signal_slope_5m"]["passed"] += 1
+            counts["macd_signal_slope_5m"]["passed"] += 1
             final_entered_at = int(new_entries[symbol].get("final_filter_entered_at_ms") or time.time() * 1000)
             new_entries[symbol]["final_filter_entered_at_ms"] = final_entered_at
             item["final_filter_entered_at_ms"] = final_entered_at
             next_symbols.append(symbol)
-    counts["impulse_signal_slope_5m"]["rejected"] = counts["impulse_signal_slope_5m"]["entered"]-counts["impulse_signal_slope_5m"]["passed"]
+    counts["macd_signal_slope_5m"]["rejected"] = counts["macd_signal_slope_5m"]["entered"]-counts["macd_signal_slope_5m"]["passed"]
     current = next_symbols
 
     # Stage 3: wait for a 1m Impulse Signal-line pivot. The 30m clock starts
@@ -1127,18 +1153,19 @@ def run_engine_cycle(state, tickers=None, shared_basket=None):
     next_symbols = []
     for symbol in current:
         item = results[symbol]
-        counts["impulse_pivot_1m"]["entered"] += 1
+        counts["macd_signal_slope_1m"]["entered"] += 1
         entered_at_ms = int(new_entries[symbol]["final_filter_entered_at_ms"])
         error = None
         try:
             candles = sc.fetch_candles(symbol, "1m")
-            line = _impulse_signal_line(candles)
-            pattern = _pivot_pattern(line, direction)
-            slopes = _last_two_nonzero_slopes(line)
-            recent_values = line[-8:] if len(line) >= 8 else line[:]
+            line = _macd_signal_line_12_26_9(candles)
+            pattern, pattern_details = _mixed_slope_pattern(line, direction, lookback=10)
+            slopes = pattern_details.get("slopes_last_10_candles", [])
+            recent_values = pattern_details.get("signal_line_values", [])
         except Exception as exc:
             candles = []
             pattern = False
+            pattern_details = {"reason": "data_error"}
             slopes = []
             recent_values = []
             error = str(exc)
@@ -1167,7 +1194,7 @@ def run_engine_cycle(state, tickers=None, shared_basket=None):
             stage_data_errors += 1
         passed = within_window and pattern and not error and signal_price is not None
         _stage_record(
-            item, "impulse_pivot_1m", passed,
+            item, "macd_signal_slope_1m", passed,
             elapsed_ms=elapsed,
             remaining_ms=max(0, FINAL_WINDOW_MS-elapsed),
             latest_nonzero_slopes=slopes,
@@ -1183,7 +1210,7 @@ def run_engine_cycle(state, tickers=None, shared_basket=None):
             ),
         )
         if passed:
-            counts["impulse_pivot_1m"]["passed"] += 1
+            counts["macd_signal_slope_1m"]["passed"] += 1
             item["confirmed"] = True
             item["price"] = signal_price
             item["signal_time_ms"] = confirmation_time_ms
@@ -1199,12 +1226,12 @@ def run_engine_cycle(state, tickers=None, shared_basket=None):
             signals.append(item)
         else:
             next_symbols.append(symbol)
-    counts["impulse_pivot_1m"]["rejected"] = counts["impulse_pivot_1m"]["entered"]-counts["impulse_pivot_1m"]["passed"]
+    counts["macd_signal_slope_1m"]["rejected"] = counts["macd_signal_slope_1m"]["entered"]-counts["macd_signal_slope_1m"]["passed"]
 
     chain_valid = (
         initial_filter_input == counts["macd_signal_slope_15m"]["entered"]
-        and counts["macd_signal_slope_15m"]["passed"] == counts["impulse_signal_slope_5m"]["entered"]
-        and counts["impulse_signal_slope_5m"]["passed"] == counts["impulse_pivot_1m"]["entered"]
+        and counts["macd_signal_slope_15m"]["passed"] == counts["macd_signal_slope_5m"]["entered"]
+        and counts["macd_signal_slope_5m"]["passed"] == counts["macd_signal_slope_1m"]["entered"]
     )
     summary = {
         "report_version": f"scanner5-four-stage-v1-engine-2",
@@ -1219,7 +1246,7 @@ def run_engine_cycle(state, tickers=None, shared_basket=None):
         "eligible_filter_input": initial_filter_input,
         "already_signaled_in_basket": already_signaled,
         "funnel": counts,
-        "final_pass": counts["impulse_pivot_1m"]["passed"],
+        "final_pass": counts["macd_signal_slope_1m"]["passed"],
         "confirmed_signals": len(signals), "chain_valid": chain_valid,
         "data_error_symbols": sorted(
             symbol for symbol, item in results.items()
@@ -1230,9 +1257,9 @@ def run_engine_cycle(state, tickers=None, shared_basket=None):
         ),
         "chain_checks": {
             "basket_to_macd15m": counts["macd_signal_slope_15m"]["entered"] + already_signaled == len(basket),
-            "macd15m_to_impulse5m": counts["macd_signal_slope_15m"]["passed"] == counts["impulse_signal_slope_5m"]["entered"],
-            "impulse5m_to_impulse1m": counts["impulse_signal_slope_5m"]["passed"] == counts["impulse_pivot_1m"]["entered"],
-            "last_stage_to_signals": counts["impulse_pivot_1m"]["passed"] == len(signals),
+            "macd15m_to_macd5m": counts["macd_signal_slope_15m"]["passed"] == counts["macd_signal_slope_5m"]["entered"],
+            "macd5m_to_macd1m": counts["macd_signal_slope_5m"]["passed"] == counts["macd_signal_slope_1m"]["entered"],
+            "last_stage_to_signals": counts["macd_signal_slope_1m"]["passed"] == len(signals),
         },
         "stage_labels": STAGE_LABELS,
         "direction": direction,
