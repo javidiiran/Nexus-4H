@@ -828,7 +828,7 @@ class Scanner5EngineTests(unittest.TestCase):
 
     def test_five_minute_pivot_is_checked_only_once_per_basket_entry(self):
         self.patch_market()
-        with patch.object(engine, "_pivot_pattern", return_value=False), \
+        with patch.object(engine, "_mixed_slope_pattern", return_value=(False, {})), \
              patch.object(scanner, "fetch_candles", wraps=scanner.fetch_candles) as fetch:
             state, _, _, first_funnel, _ = engine.run_engine_cycle(
                 {}, {"PF_TEST": {"last": "110", "change24h": 10.0}}
@@ -841,9 +841,9 @@ class Scanner5EngineTests(unittest.TestCase):
             if len(call.args) >= 2 and call.args[1] == "5m"
         ]
         self.assertEqual(len(five_minute_calls), 1)
-        self.assertEqual(first_funnel["funnel"]["impulse_signal_slope_5m"]["entered"], 1)
-        self.assertEqual(second_funnel["funnel"]["impulse_signal_slope_5m"]["entered"], 1)
-        self.assertFalse(state["basket_entries"]["PF_TEST"]["impulse_signal_slope_5m"]["passed"])
+        self.assertEqual(first_funnel["funnel"]["macd_signal_slope_5m"]["entered"], 1)
+        self.assertEqual(second_funnel["funnel"]["macd_signal_slope_5m"]["entered"], 1)
+        self.assertFalse(state["basket_entries"]["PF_TEST"]["macd_signal_slope_5m"]["passed"])
 
     def test_final_deadline_is_checked_after_one_minute_data_fetch(self):
         self.patch_market()
@@ -858,7 +858,7 @@ class Scanner5EngineTests(unittest.TestCase):
                 state, {"PF_TEST":{"last":"110","change24h":10.0}}
             )
         self.assertEqual(signals, [])
-        self.assertEqual(funnel["funnel"]["impulse_pivot_1m"]["rejected"], 1)
+        self.assertEqual(funnel["funnel"]["macd_signal_slope_1m"]["rejected"], 1)
 
     def test_final_deadline_is_rechecked_after_live_ticker_request(self):
         self.patch_market()
@@ -880,7 +880,7 @@ class Scanner5EngineTests(unittest.TestCase):
                 state, {"PF_TEST":{"last":"110","change24h":10.0}}
             )
         self.assertEqual(signals, [])
-        self.assertEqual(funnel["funnel"]["impulse_pivot_1m"]["rejected"], 1)
+        self.assertEqual(funnel["funnel"]["macd_signal_slope_1m"]["rejected"], 1)
 
     def test_final_filter_expires_from_individual_final_filter_basket_entry(self):
         self.patch_market()
@@ -890,12 +890,12 @@ class Scanner5EngineTests(unittest.TestCase):
                 "entered_at_ms": entered - 60 * 60 * 1000,
                 "final_filter_entered_at_ms": entered,
                 "direction": "BUY",
-                "impulse_signal_slope_5m": {"checked": True, "passed": True},
+                "macd_signal_slope_5m": {"checked": True, "passed": True},
             }
         }}
         tickers = {"PF_TEST": {"last": "110", "change24h": 10.0}}
         _, signals, _, funnel, _ = engine.run_engine_cycle(state, tickers)
-        final = funnel["funnel"]["impulse_pivot_1m"]
+        final = funnel["funnel"]["macd_signal_slope_1m"]
         self.assertEqual(signals, [])
         self.assertEqual(final["entered"], 1)
         self.assertEqual(final["passed"], 0)
@@ -909,14 +909,14 @@ class Scanner5EngineTests(unittest.TestCase):
                 "entered_at_ms": now_ms - 60 * 60 * 1000,
                 "final_filter_entered_at_ms": now_ms - 5 * 60 * 1000,
                 "direction": "BUY",
-                "impulse_signal_slope_5m": {"checked": True, "passed": True},
+                "macd_signal_slope_5m": {"checked": True, "passed": True},
             }
         }}
         _, signals, _, funnel, _ = engine.run_engine_cycle(
             state, {"PF_TEST": {"last": "110", "change24h": 10.0}}
         )
         self.assertEqual(len(signals), 1)
-        self.assertEqual(funnel["funnel"]["impulse_pivot_1m"]["passed"], 1)
+        self.assertEqual(funnel["funnel"]["macd_signal_slope_1m"]["passed"], 1)
 
     def test_missing_shared_ticker_snapshot_does_not_block_candle_ranked_basket(self):
         self.patch_market()
@@ -1218,7 +1218,7 @@ class Scanner5CycleDiagnosticsTests(unittest.TestCase):
                     "data_error_symbols": ["PF_B"], "chain_valid": True,
                     "funnel": {
                         "macd_signal_slope_15m": {"entered": 2, "passed": 1, "rejected": 1},
-                        "impulse_signal_slope_5m": {"entered": 1, "passed": 1, "rejected": 0},
+                        "macd_signal_slope_5m": {"entered": 1, "passed": 1, "rejected": 0},
                     },
                 },
                 "gate_report": {"active": True, "direction": "BUY"},
