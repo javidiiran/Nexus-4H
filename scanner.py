@@ -1803,9 +1803,9 @@ def build_message(signals,state,tickers,manual=False,basket=None,engine_id=1):
         if isinstance(fr,dict) and str(fr.get("report_version","")).startswith("scanner5-four-stage-v1"):
             funnel=fr.get("funnel")
             labels=(
-                ("macd_signal_slope_15m","شیب خط سیگنال MACD پانزده‌دقیقه‌ای"),
-                ("impulse_signal_slope_5m","Impulse MACD پنج‌دقیقه‌ای"),
-                ("impulse_pivot_1m","Impulse MACD یک‌دقیقه‌ای"),
+                ("macd_signal_slope_15m","هم‌جهتی MACD معمولی پانزده‌دقیقه‌ای"),
+                ("macd_signal_slope_5m","MACD معمولی پنج‌دقیقه‌ای؛ ۱۰ شیب مختلط"),
+                ("macd_signal_slope_1m","MACD معمولی یک‌دقیقه‌ای؛ ۱۰ شیب مختلط"),
             )
             if isinstance(funnel,dict):
                 for key,label in labels:
