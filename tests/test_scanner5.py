@@ -423,8 +423,6 @@ class Scanner5EngineTests(unittest.TestCase):
             patch.object(scanner, "impulse", return_value=([0.0] * 299 + [2.0], [1.0] * 300)),
             patch.object(module, "_macd_signal_line_12_26_9",
                          return_value=[None] * 296 + [4.0, 2.0, 3.0, 5.0]),
-            patch.object(module, "_impulse_signal_line",
-                         return_value=[None] * 296 + [4.0, 2.0, 3.0, 2.0, 5.0]),
         ]
         for item in stack:
             item.start()
