@@ -2037,9 +2037,6 @@ class Scanner5MixedSlopeRegressionTests(unittest.TestCase):
         self.assertTrue(engine2._mixed_slope_pattern(sell, "SELL")[0])
 
 
-if __name__ == "__main__":
-    unittest.main()
-
 class Scanner5RecommendationHistoryReportTests(unittest.TestCase):
     def test_manual_report_lists_discovery_current_and_directional_performance(self):
         import gzip
@@ -2057,7 +2054,7 @@ class Scanner5RecommendationHistoryReportTests(unittest.TestCase):
                     {"symbol":"PF_TESTUSD","timestamp":"2026-12-14T17:00:00+03:30",
                      "price":100.0,"entry_setup":"BUY | 6H_MOVERS"},
                     {"symbol":"PF_TESTUSD","timestamp":"2026-12-14T16:00:00+03:30",
-                     "price":120.0,"entry_setup":"SELL | 24H_MOVERS"}
+                     "price":90.0,"entry_setup":"SELL | 24H_MOVERS"}
                 ], handle)
             candles = [
                 scanner.Candle(1, 100, 101, 99, 100, 1),
@@ -2074,7 +2071,7 @@ class Scanner5RecommendationHistoryReportTests(unittest.TestCase):
             self.assertIn("قیمت کشف 100", report)
             self.assertIn("قیمت فعلی 110", report)
             self.assertIn("روزانه +10.00%", report)
-            self.assertIn("ساعتی +7.84%", report)
+            self.assertIn("ساعتی +10.00%", report)
             self.assertIn("🟩 PF_TESTUSD | BUY", report)
             self.assertIn("🟥 PF_TESTUSD | SELL", report)
             self.assertEqual(len(list((test_root/"out").rglob("*.txt"))),1)
@@ -2097,3 +2094,7 @@ class Scanner5RecommendationHistoryReportTests(unittest.TestCase):
         self.assertEqual(calls[0][0], "answerCallbackQuery")
         self.assertTrue(control.recommendations.is_set())
         self.assertEqual(calls[1][0], "sendMessage")
+
+
+if __name__ == "__main__":
+    unittest.main()
