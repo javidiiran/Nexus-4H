@@ -1330,7 +1330,7 @@ class Scanner5ReportTests(unittest.TestCase):
         self.assertIn("PF_ENGINE2", report)
         self.assertIn("سبد: ۶ساعته ADX+ER", report)
         self.assertNotIn("PF_ENGINE1", report)
-        self.assertIn("تعداد سیگنال‌های موتور 2: 1", report)
+        self.assertIn("کل سیگنال‌های ثبت‌شده موتور 2: 1", report)
         self.assertIn("ورودی ⚫ 0 | ردشده 🔴 0 | خروجی 🟢 0", report)
         self.assertNotIn("کنترل پیوستگی زنجیره", report)
 
@@ -1388,7 +1388,7 @@ class Scanner5ReportTests(unittest.TestCase):
         with patch.object(scanner, "context_text", return_value="market status"), \
              patch.object(scanner, "report_indicator_lines", return_value=[]):
             report = scanner.build_message([], state, {}, manual=True)
-        self.assertIn("تعداد سیگنال‌های موتور 1: 0", report)
+        self.assertIn("کل سیگنال‌های ثبت‌شده موتور 1: 0", report)
         self.assertIn("شیب خط سیگنال MACD پانزده‌دقیقه‌ای | ورودی ⚫ 1 | ردشده 🔴 0 | خروجی 🟢 1", report)
         self.assertIn("MACD معمولی پنج‌دقیقه‌ای؛ شیب مختلط | ورودی ⚫ 1 | ردشده 🔴 0 | خروجی 🟢 1", report)
         self.assertIn("MACD معمولی یک‌دقیقه‌ای؛ شیب مختلط | ورودی ⚫ 1 | ردشده 🔴 1 | خروجی 🟢 0", report)
