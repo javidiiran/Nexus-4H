@@ -371,13 +371,21 @@ def _pivot_pattern(values, direction):
 
 
 def _mixed_slope_pattern(values, direction, lookback=10):
-    """Require both positive and negative slopes in the last ten candles;
-    the newest slope must point in the requested signal direction."""
+    """Require mixed positive/negative slopes across the last N closed candles.
+
+    N slopes require N+1 consecutive signal-line values. The newest slope
+    must point in the requested signal direction.
+    """
     if direction not in ("BUY", "SELL"):
         return False, {}
-    recent = [_num(value) for value in values[-lookback:]]
-    if len(recent) < lookback or any(value is None for value in recent):
-        return False, {"lookback_candles": lookback}
+    required_values = lookback + 1
+    recent = [_num(value) for value in values[-required_values:]]
+    if len(recent) < required_values or any(value is None for value in recent):
+        return False, {
+            "lookback_candles": lookback,
+            "required_signal_line_values": required_values,
+            "available_signal_line_values": len(recent),
+        }
     slopes = []
     for left, right in zip(recent, recent[1:]):
         delta = right - left
@@ -388,6 +396,7 @@ def _mixed_slope_pattern(values, direction, lookback=10):
     passed = has_positive and has_negative and latest == expected
     return bool(passed), {
         "lookback_candles": lookback,
+        "required_signal_line_values": required_values,
         "signal_line_values": recent,
         "slopes_last_10_candles": slopes,
         "has_positive_slope": has_positive,
@@ -1085,8 +1094,8 @@ def run_engine_cycle(state, tickers=None, shared_basket=None):
     )
     current = next_symbols
 
-    # Stage 2: one closed-candle 5m check using the same signal-line pivot
-    # reversal rule as the 1m stage. No waiting loop or time deadline applies.
+    # Stage 2: one closed-candle 5m standard-MACD mixed-slope check.
+    # Ten slopes are measured from eleven consecutive signal-line values.
     next_symbols = []
     for symbol in current:
         item = results[symbol]
@@ -1148,7 +1157,7 @@ def run_engine_cycle(state, tickers=None, shared_basket=None):
     counts["macd_signal_slope_5m"]["rejected"] = counts["macd_signal_slope_5m"]["entered"]-counts["macd_signal_slope_5m"]["passed"]
     current = next_symbols
 
-    # Stage 3: wait for a 1m Impulse Signal-line pivot. The 30m clock starts
+    # Stage 3: check the 1m standard-MACD mixed-slope pattern. The 30m clock starts
     # when the symbol enters this final-filter basket after passing stage 2.
     signals = []
     next_symbols = []
