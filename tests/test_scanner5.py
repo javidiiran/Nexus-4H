@@ -392,6 +392,7 @@ class Scanner5ImpulsePivotHelperTests(unittest.TestCase):
             self.assertFalse(motor._pivot_pattern([1.0, 2.0, 3.0, 4.0], "BUY"))
 
 
+# Regression coverage for independent Scanner 5 engines and persisted basket-stage decisions.
 class Scanner5EngineTests(unittest.TestCase):
     def setUp(self):
         self.candles = sample_candles()
