@@ -2018,7 +2018,7 @@ class Scanner5WorkflowRetentionTests(unittest.TestCase):
         self.assertIn("gh workflow run", manager)
         self.assertIn("--method DELETE", manager)
         self.assertIn("cancel-in-progress: false", manager)
-        self.assertIn("newest Scanner 5 action by created_at", manager)
+        self.assertIn("Newest Scanner 5 action by created_at", manager)
         self.assertNotIn("heartbeat_age", manager)
         self.assertNotIn("Never cancel an in-progress live run", manager)
 
