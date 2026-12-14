@@ -1396,6 +1396,24 @@ class Scanner5ReportTests(unittest.TestCase):
         self.assertNotIn("ورودی این فیلتر = خروجی فیلتر قبل", report)
 
 
+
+    def test_automatic_report_shows_all_past_signals_and_directional_percentages(self):
+        old_time = 1_700_000_000_000
+        state = {"daily_signal_history": [
+            {"engine_id": 1, "symbol": "PF_BUY", "direction": "BUY", "signal_time_ms": old_time, "signal_price": 100.0},
+            {"engine_id": 1, "symbol": "PF_SELL", "direction": "SELL", "signal_time_ms": old_time+60000, "signal_price": 100.0},
+        ]}
+        with (patch.object(scanner, "context_text", return_value="market status"),
+              patch.object(scanner, "report_indicator_lines", return_value=[]),
+              patch.object(scanner, "ticker_price", return_value=110.0),
+              patch.object(scanner, "market_metrics_text", return_value="metrics")):
+            report = scanner.build_message([], state, {"PF_BUY": {}, "PF_SELL": {}}, manual=False, engine_id=1)
+        self.assertIn("آرشیو همه سیگنال‌های موتور 1", report)
+        self.assertIn("کل سیگنال‌های ثبت‌شده موتور 1: 2", report)
+        self.assertIn("🟢 +10.00%", report)
+        self.assertIn("🔴 -10.00%", report)
+
+
 class Scanner5ArchiveTests(unittest.TestCase):
     def test_each_engine_gets_a_separate_daily_archive_and_reports_share_one_sequence(self):
         with tempfile.TemporaryDirectory() as temp:
@@ -1479,7 +1497,7 @@ class Scanner5ArchiveTests(unittest.TestCase):
 
 
 class Scanner5StateTests(unittest.TestCase):
-    def test_date_scoped_clear_keeps_previous_days_and_post_clear_signals(self):
+    def test_signal_history_is_never_pruned_by_date_markers_or_basket_exclusions(self):
         with tempfile.TemporaryDirectory() as temp:
             path = Path(temp) / "state.json"
             original_path, original_lock = scanner.STATE_PATH, scanner.STATE_LOCK_PATH
@@ -1487,31 +1505,24 @@ class Scanner5StateTests(unittest.TestCase):
             scanner.STATE_LOCK_PATH = path.with_suffix(".json.lock")
             try:
                 now_ms = int(time.time() * 1000)
-                today = time.strftime("%Y-%m-%d", time.gmtime(now_ms / 1000 + 3.5 * 3600))
-                yesterday_ms = now_ms - 24 * 60 * 60 * 1000
-                state = {
-                    "daily_history_clear_at_ms_by_date": {today: now_ms},
-                    "daily_signal_history": [],
-                }
-                path.write_text(
-                    __import__("json").dumps({"scanner5_v1": state}),
-                    encoding="utf-8",
-                )
-                stale = {
+                path.write_text(__import__("json").dumps({"scanner5_v1": {
+                    "excluded_symbols": ["PF_REMOVED"],
+                    "excluded_symbols_at_ms": {"PF_REMOVED": now_ms - 1000},
+                    "daily_history_clear_at_ms": now_ms,
+                    "daily_history_clear_at_ms_by_date": {"2026-12-14": now_ms},
                     "daily_signal_history": [
-                        {"symbol":"PF_YESTERDAY","signal_time_ms":yesterday_ms},
-                        {"symbol":"PF_CLEARED","signal_time_ms":now_ms-1000},
-                        {"symbol":"PF_AFTER_CLEAR","signal_time_ms":now_ms+1000},
+                        {"engine_id": 1, "symbol": "PF_OLD", "signal_time_ms": now_ms-86400000},
+                        {"engine_id": 1, "symbol": "PF_REMOVED", "signal_time_ms": now_ms-500},
                     ],
-                }
-                merged = scanner.save_state(stale)
-                self.assertEqual(
-                    [x["symbol"] for x in merged["daily_signal_history"]],
-                    ["PF_YESTERDAY", "PF_AFTER_CLEAR"],
-                )
+                }}), encoding="utf-8")
+                merged = scanner.save_state({"daily_signal_history": [
+                    {"engine_id": 1, "symbol": "PF_TODAY", "signal_time_ms": now_ms},
+                ]})
+                self.assertEqual([x["symbol"] for x in merged["daily_signal_history"]],
+                                 ["PF_OLD", "PF_REMOVED", "PF_TODAY"])
             finally:
-                scanner.STATE_PATH = original_path
-                scanner.STATE_LOCK_PATH = original_lock
+                scanner.STATE_PATH, scanner.STATE_LOCK_PATH = original_path, original_lock
+
 
 
     def test_save_state_preserves_scoped_basket_exclusions(self):
