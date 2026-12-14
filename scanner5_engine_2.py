@@ -8,7 +8,7 @@ from typing import Any
 
 import scanner as sc
 
-ENGINE_VERSION = "scanner5-basket-pivot-v2"
+ENGINE_VERSION = "scanner5-standard-macd-mixed-slope-v1"
 MOTOR_ID = 2
 BASKET_SIZE = 10
 SIX_HOUR_MS = 6 * 60 * 60 * 1000
