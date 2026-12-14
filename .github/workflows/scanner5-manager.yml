@@ -88,11 +88,11 @@ jobs:
                 if [ "$cycle_started" -gt 0 ]; then cycle_age=$(( $(date -u +%s) - cycle_started )); fi
                 if [ "$hb_run" = "$active_id" ] && [ "$hb_age" -ge 0 ] && [ "$hb_age" -le 180 ] && [ "$scan_status" = "in_progress" ]; then
                   if [ "$proc" = "running" ] && [ "$cycle_age" -le 1200 ]; then
-                    echo "Recovery verified: $label; run=$active_id; scan process running; heartbeat age=\${hb_age}s."
+                    echo "Recovery verified: $label; run=$active_id; scan process running; heartbeat age=${hb_age}s."
                     return 0
                   fi
                   if [ "$proc" = "idle" ] && [ "$last_exit" = "0" ] && [ "$last_finished" -gt 0 ] && [ $(( $(date -u +%s) - last_finished )) -le 240 ]; then
-                    echo "Recovery verified: $label; run=$active_id; latest scan cycle completed successfully; heartbeat age=\${hb_age}s."
+                    echo "Recovery verified: $label; run=$active_id; latest scan cycle completed successfully; heartbeat age=${hb_age}s."
                     return 0
                   fi
                 fi
