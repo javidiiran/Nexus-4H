@@ -2014,5 +2014,19 @@ class Scanner5WorkflowRetentionTests(unittest.TestCase):
 
 
 
+class Scanner5MixedSlopeRegressionTests(unittest.TestCase):
+    def test_ten_slopes_require_eleven_signal_line_values(self):
+        buy = [0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 2]
+        sell = [1, 0, 1, 0, 1, 0, 1, 0, 1, 0, -1]
+        self.assertTrue(engine1._mixed_slope_pattern(buy, "BUY")[0])
+        self.assertTrue(engine1._mixed_slope_pattern(sell, "SELL")[0])
+        self.assertFalse(engine1._mixed_slope_pattern(buy[:-1], "BUY")[0])
+        self.assertFalse(engine1._mixed_slope_pattern(sell[:-1], "SELL")[0])
+        self.assertFalse(engine1._mixed_slope_pattern(list(range(11)), "BUY")[0])
+        self.assertFalse(engine1._mixed_slope_pattern(list(range(10, -1, -1)), "SELL")[0])
+        self.assertTrue(engine2._mixed_slope_pattern(buy, "BUY")[0])
+        self.assertTrue(engine2._mixed_slope_pattern(sell, "SELL")[0])
+
+
 if __name__ == "__main__":
     unittest.main()
