@@ -1722,6 +1722,18 @@ def _window_report_lines(state, engine_id, engine_report, now_ms=None):
     ]
 
 
+def basket_sources_text(sources):
+    labels = {
+        "6H_MOVERS": "۶ساعته MOVERS",
+        "6H_ADX_ER": "۶ساعته ADX+ER",
+        "24H_MOVERS": "۲۴ساعته MOVERS",
+    }
+    if not isinstance(sources, (list, tuple, set)):
+        sources = []
+    names = [labels.get(str(source), str(source)) for source in sources]
+    return "، ".join(names) if names else "نامشخص"
+
+
 def build_message(signals,state,tickers,manual=False,basket=None,engine_id=1):
     # A manual report is built from one engine's isolated state. Prefer that
     # engine's own latest cycle report; only use the legacy shared map when
@@ -1815,8 +1827,9 @@ def build_message(signals,state,tickers,manual=False,basket=None,engine_id=1):
             rating_icons={"BUY":"🟢","SELL":"🔴","NEUTRAL":"⚪","N/A":"⚪"}
             rating_text=(f"TR 4H ارز {rating_icons.get(ratings.get('asset','N/A'),'⚪')} {ratings.get('asset','N/A')} | "
                          f"BTC {rating_icons.get(ratings.get('btc','N/A'),'⚪')} {ratings.get('btc','N/A')}")
+            source_text = basket_sources_text(item.get("basket_sources", []))
             lines.append(
-                f"{dt:%H:%M:%S} | {symbol} {direction_icon} {direction} | {metrics} | {rating_text} | "
+                f"{dt:%H:%M:%S} | {symbol} {direction_icon} {direction} | سبد: {source_text} | {metrics} | {rating_text} | "
                 f"قیمت سیگنال {fmt_price(item.get('signal_price'))} | "
                 f"قیمت الان {fmt_price(current)} | نتیجه حرکت {mark} {movement_text}"
             )
@@ -1860,7 +1873,8 @@ def build_message(signals,state,tickers,manual=False,basket=None,engine_id=1):
             symbol=item.get("symbol","N/A")
             direction=item.get("direction","")
             direction_icon="🟢" if direction=="BUY" else "🔴" if direction=="SELL" else "⚪"
-            lines.append(f"🔵 {symbol} {direction_icon} {direction} | قیمت صدور {fmt_price(item.get('signal_price'))}")
+            source_text = basket_sources_text(item.get("basket_sources", []))
+            lines.append(f"🔵 {symbol} {direction_icon} {direction} | سبد: {source_text} | قیمت صدور {fmt_price(item.get('signal_price'))}")
             lines.extend(report_indicator_lines(symbol))
     return "\n".join(lines)
 
