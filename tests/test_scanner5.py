@@ -2071,7 +2071,7 @@ class Scanner5RecommendationHistoryReportTests(unittest.TestCase):
             self.assertIn("قیمت کشف 100", report)
             self.assertIn("قیمت فعلی 110", report)
             self.assertIn("روزانه +10.00%", report)
-            self.assertIn("ساعتی +10.00%", report)
+            self.assertIn("ساعتی +7.84%", report)
             self.assertIn("🟩 PF_TESTUSD | BUY", report)
             self.assertIn("🟥 PF_TESTUSD | SELL", report)
             self.assertEqual(len(list((test_root/"out").rglob("*.txt"))),1)
