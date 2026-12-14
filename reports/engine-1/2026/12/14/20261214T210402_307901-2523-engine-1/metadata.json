@@ -1,0 +1,417 @@
+{
+  "cycle_id": "20261214T210402_307901-2523-engine-1",
+  "report_type": "automatic",
+  "engine_id": 1,
+  "engine_version": "scanner5-standard-macd-mixed-slope-v1",
+  "report_number": 35,
+  "created_at_tehran": "2026-12-14T21:04:15.789315+03:30",
+  "symbols": [
+    "PF_XBTUSD",
+    "PF_XAUTUSD"
+  ],
+  "signal_count": 0,
+  "signals": [],
+  "basket": [
+    {
+      "symbol": "PF_MOVRUSD",
+      "six_hour_change": -10.22036474164133,
+      "adx": 60.414290234417244,
+      "er": -0.7717265353418309,
+      "adx_er_score": null,
+      "plus_di": 7.490321135098634,
+      "minus_di": 39.626923500855284,
+      "basket_sources": [
+        "6H_MOVERS",
+        "6H_ADX_ER",
+        "24H_MOVERS"
+      ],
+      "entered_at_ms": 1797144526061,
+      "elapsed_ms": 125114992
+    },
+    {
+      "symbol": "PF_RIVERUSD",
+      "six_hour_change": -8.56960136431465,
+      "adx": 49.179077831001614,
+      "er": 0.16548444929456702,
+      "adx_er_score": null,
+      "plus_di": 24.14652433664906,
+      "minus_di": 14.324586151846164,
+      "basket_sources": [
+        "6H_MOVERS",
+        "24H_MOVERS"
+      ],
+      "entered_at_ms": 1797184845763,
+      "elapsed_ms": 84795290
+    },
+    {
+      "symbol": "PF_MNTUSD",
+      "six_hour_change": -4.476314645806168,
+      "adx": 32.66568579248387,
+      "er": -0.3831775700934583,
+      "adx_er_score": null,
+      "plus_di": 22.21580496356139,
+      "minus_di": 33.060367882895775,
+      "basket_sources": [
+        "6H_MOVERS",
+        "6H_ADX_ER",
+        "24H_MOVERS"
+      ],
+      "entered_at_ms": 1797184845763,
+      "elapsed_ms": 84795290
+    },
+    {
+      "symbol": "PF_ZIGUSD",
+      "six_hour_change": -4.142651296829969,
+      "adx": 14.722766178276945,
+      "er": -0.08285714285714246,
+      "adx_er_score": null,
+      "plus_di": 18.07608560410067,
+      "minus_di": 28.06014895973999,
+      "basket_sources": [
+        "6H_MOVERS",
+        "24H_MOVERS"
+      ],
+      "entered_at_ms": 1797249654759,
+      "elapsed_ms": 19986294
+    },
+    {
+      "symbol": "PF_SPKUSD",
+      "six_hour_change": -3.5127055306427457,
+      "adx": 28.003513390403437,
+      "er": 0.33642691415313214,
+      "adx_er_score": null,
+      "plus_di": 34.43903254197353,
+      "minus_di": 17.206958241499695,
+      "basket_sources": [
+        "6H_MOVERS"
+      ],
+      "entered_at_ms": 1797249654759,
+      "elapsed_ms": 19986294
+    },
+    {
+      "symbol": "PF_RUNEUSD",
+      "six_hour_change": -3.455284552845539,
+      "adx": 23.116715965539377,
+      "er": -0.11497584541062807,
+      "adx_er_score": null,
+      "plus_di": 53.8359952723568,
+      "minus_di": 11.957024673378873,
+      "basket_sources": [
+        "6H_MOVERS"
+      ],
+      "entered_at_ms": 1797249654759,
+      "elapsed_ms": 19986294
+    },
+    {
+      "symbol": "PF_KASUSD",
+      "six_hour_change": -3.4002458009012693,
+      "adx": 17.236479725661475,
+      "er": -0.14508580343213734,
+      "adx_er_score": null,
+      "plus_di": 23.924393035417356,
+      "minus_di": 23.070920973153793,
+      "basket_sources": [
+        "6H_MOVERS"
+      ],
+      "entered_at_ms": 1797242878405,
+      "elapsed_ms": 26762648
+    },
+    {
+      "symbol": "PF_CHILLGUYUSD",
+      "six_hour_change": -3.236066934034021,
+      "adx": 11.344443097382987,
+      "er": -0.12265281662005592,
+      "adx_er_score": null,
+      "plus_di": 23.747688998947154,
+      "minus_di": 22.527802477724855,
+      "basket_sources": [
+        "6H_MOVERS"
+      ],
+      "entered_at_ms": 1797249654759,
+      "elapsed_ms": 19986294
+    },
+    {
+      "symbol": "PF_XPLUSD",
+      "six_hour_change": -3.207758299142105,
+      "adx": 25.120644612116767,
+      "er": 0.3022670025188915,
+      "adx_er_score": null,
+      "plus_di": 29.799826169642326,
+      "minus_di": 19.91107789178917,
+      "basket_sources": [
+        "6H_MOVERS"
+      ],
+      "entered_at_ms": 1797249654759,
+      "elapsed_ms": 19986294
+    },
+    {
+      "symbol": "PF_SYNUSD",
+      "six_hour_change": -3.133989401968207,
+      "adx": 20.850649831855147,
+      "er": -0.42047685834502113,
+      "adx_er_score": null,
+      "plus_di": 24.536602938797415,
+      "minus_di": 30.17699159820866,
+      "basket_sources": [
+        "6H_MOVERS",
+        "6H_ADX_ER"
+      ],
+      "entered_at_ms": 1797249654759,
+      "elapsed_ms": 19986294
+    },
+    {
+      "symbol": "PF_NIGHTUSD",
+      "six_hour_change": -2.5960539979231645,
+      "adx": 39.213220287866804,
+      "er": -0.6714801444043302,
+      "adx_er_score": 26.330898821455612,
+      "plus_di": 7.24698057681583,
+      "minus_di": 23.066472417093895,
+      "basket_sources": [
+        "6H_ADX_ER",
+        "24H_MOVERS"
+      ],
+      "entered_at_ms": 1797144526061,
+      "elapsed_ms": 125114992
+    },
+    {
+      "symbol": "PF_SUPERUSD",
+      "six_hour_change": -0.7748646640484136,
+      "adx": 37.5684035741351,
+      "er": -0.32742155525238786,
+      "adx_er_score": 12.30070512659268,
+      "plus_di": 18.165069454439315,
+      "minus_di": 34.899513561932615,
+      "basket_sources": [
+        "6H_ADX_ER"
+      ],
+      "entered_at_ms": 1797144526061,
+      "elapsed_ms": 125114992
+    },
+    {
+      "symbol": "PF_ONDOUSD",
+      "six_hour_change": -1.5235457063711877,
+      "adx": 39.189420453078576,
+      "er": -0.2883895131086156,
+      "adx_er_score": 11.301817883472152,
+      "plus_di": 11.84617363102682,
+      "minus_di": 23.631194344579033,
+      "basket_sources": [
+        "6H_ADX_ER"
+      ],
+      "entered_at_ms": 1797144526061,
+      "elapsed_ms": 125114992
+    },
+    {
+      "symbol": "PF_MOODENGUSD",
+      "six_hour_change": -1.8578352180937063,
+      "adx": 25.958075904724986,
+      "er": -0.430463576158941,
+      "adx_er_score": 11.174006184153155,
+      "plus_di": 12.504895947982764,
+      "minus_di": 29.53297246146771,
+      "basket_sources": [
+        "6H_ADX_ER"
+      ],
+      "entered_at_ms": 1797184845763,
+      "elapsed_ms": 84795290
+    },
+    {
+      "symbol": "PF_LPTUSD",
+      "six_hour_change": -0.903505601734722,
+      "adx": 18.245600903703693,
+      "er": -0.516640253565769,
+      "adx_er_score": 9.4264118773493,
+      "plus_di": 21.09432387638189,
+      "minus_di": 33.32955560613944,
+      "basket_sources": [
+        "6H_ADX_ER"
+      ],
+      "entered_at_ms": 1797206439147,
+      "elapsed_ms": 63201906
+    },
+    {
+      "symbol": "PF_RAYUSD",
+      "six_hour_change": -1.5735359856951292,
+      "adx": 22.218581557082132,
+      "er": -0.39483971853010047,
+      "adx_er_score": 8.77277848813639,
+      "plus_di": 16.557728657197536,
+      "minus_di": 26.192092804242822,
+      "basket_sources": [
+        "6H_ADX_ER"
+      ],
+      "entered_at_ms": 1797249654759,
+      "elapsed_ms": 19986294
+    },
+    {
+      "symbol": "PF_INJUSD",
+      "six_hour_change": -1.5111292628139594,
+      "adx": 31.397008173984236,
+      "er": -0.256281407035175,
+      "adx_er_score": 8.04646943152357,
+      "plus_di": 14.549722953408814,
+      "minus_di": 24.394574597352417,
+      "basket_sources": [
+        "6H_ADX_ER"
+      ],
+      "entered_at_ms": 1797163252404,
+      "elapsed_ms": 106388649
+    },
+    {
+      "symbol": "PF_ETCUSD",
+      "six_hour_change": null,
+      "adx": null,
+      "er": null,
+      "adx_er_score": null,
+      "plus_di": null,
+      "minus_di": null,
+      "basket_sources": [
+        "24H_MOVERS"
+      ],
+      "entered_at_ms": 1797264051968,
+      "elapsed_ms": 5589085
+    },
+    {
+      "symbol": "PF_PONSUSD",
+      "six_hour_change": null,
+      "adx": null,
+      "er": null,
+      "adx_er_score": null,
+      "plus_di": null,
+      "minus_di": null,
+      "basket_sources": [
+        "24H_MOVERS"
+      ],
+      "entered_at_ms": 1797206439147,
+      "elapsed_ms": 63201906
+    },
+    {
+      "symbol": "PF_ENSUSD",
+      "six_hour_change": null,
+      "adx": null,
+      "er": null,
+      "adx_er_score": null,
+      "plus_di": null,
+      "minus_di": null,
+      "basket_sources": [
+        "24H_MOVERS"
+      ],
+      "entered_at_ms": 1797264051968,
+      "elapsed_ms": 5589085
+    },
+    {
+      "symbol": "PF_ZECUSD",
+      "six_hour_change": null,
+      "adx": null,
+      "er": null,
+      "adx_er_score": null,
+      "plus_di": null,
+      "minus_di": null,
+      "basket_sources": [
+        "24H_MOVERS"
+      ],
+      "entered_at_ms": 1797260465359,
+      "elapsed_ms": 9175694
+    },
+    {
+      "symbol": "PF_PORTALUSD",
+      "six_hour_change": null,
+      "adx": null,
+      "er": null,
+      "adx_er_score": null,
+      "plus_di": null,
+      "minus_di": null,
+      "basket_sources": [
+        "24H_MOVERS"
+      ],
+      "entered_at_ms": 1797267654562,
+      "elapsed_ms": 1986491
+    }
+  ],
+  "filter_report": {
+    "report_version": "scanner5-four-stage-v1-engine-1",
+    "gate": {
+      "active": true,
+      "direction": "SELL",
+      "elapsed_ms": 26760693,
+      "remaining_ms": 9239307,
+      "scan_started_ms": 1797242879828,
+      "scan_ends_ms": 1797278879828,
+      "btc_smc": {
+        "bias": -1,
+        "kind": "internal",
+        "created_time": 1797236100000,
+        "box_confirmed_ms": 1797237000000,
+        "box_low": 47423.0,
+        "box_high": 47631.0,
+        "live_price": 46778.0,
+        "confirmation_type": "live_price_breakout"
+      }
+    },
+    "basket_size": 22,
+    "mover_basket_size": 10,
+    "adx_er_basket_size": 10,
+    "six_hour_cache_complete": true,
+    "six_hour_failed_symbols": 8,
+    "ranking_errors": 8,
+    "filter_data_errors": 0,
+    "data_errors": 8,
+    "eligible_filter_input": 5,
+    "already_signaled_in_basket": 17,
+    "funnel": {
+      "macd_signal_slope_15m": {
+        "entered": 5,
+        "passed": 4,
+        "rejected": 1
+      },
+      "macd_signal_slope_5m": {
+        "entered": 4,
+        "passed": 1,
+        "rejected": 3
+      },
+      "macd_signal_slope_1m": {
+        "entered": 1,
+        "passed": 0,
+        "rejected": 1
+      }
+    },
+    "final_pass": 0,
+    "confirmed_signals": 0,
+    "chain_valid": true,
+    "data_error_symbols": [],
+    "chain_checks": {
+      "basket_to_macd15m": true,
+      "macd15m_to_macd5m": true,
+      "macd5m_to_macd1m": true,
+      "last_stage_to_signals": true
+    },
+    "stage_labels": {
+      "macd_signal_slope_15m": "۱) هم‌جهتی شیب خط سیگنال MACD پانزده‌دقیقه‌ای",
+      "macd_signal_slope_5m": "۲) MACD معمولی پنج‌دقیقه؛ شیب مثبت و منفی در ۱۰ کندل و شیب آخر هم‌جهت",
+      "macd_signal_slope_1m": "۳) MACD معمولی یک‌دقیقه؛ شیب مثبت و منفی در ۱۰ کندل و شیب آخر هم‌جهت (مهلت ۳۰ دقیقه)"
+    },
+    "direction": "SELL",
+    "six_hour_bucket_start_ms": 1797228000000,
+    "directional_adx_er_formula": "ADX(14) * abs(ER(14)); DI direction and signed ER must both align with BTC",
+    "btc_cross_time_ms": 1797235200000
+  },
+  "gate_report": {
+    "active": true,
+    "direction": "SELL",
+    "elapsed_ms": 26760693,
+    "remaining_ms": 9239307,
+    "scan_started_ms": 1797242879828,
+    "scan_ends_ms": 1797278879828,
+    "btc_smc": {
+      "bias": -1,
+      "kind": "internal",
+      "created_time": 1797236100000,
+      "box_confirmed_ms": 1797237000000,
+      "box_low": 47423.0,
+      "box_high": 47631.0,
+      "live_price": 46778.0,
+      "confirmation_type": "live_price_breakout"
+    }
+  }
+}
