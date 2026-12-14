@@ -855,7 +855,7 @@ class Scanner5EngineTests(unittest.TestCase):
         self.assertEqual(funnel2["eligible_filter_input"], 0)
         self.assertTrue(funnel2["chain_valid"])
 
-    def test_five_minute_filter_is_rechecked_each_scan_cycle(self):
+    def test_five_minute_filter_is_checked_once_and_result_is_persisted(self):
         self.patch_market()
         with patch.object(engine, "_mixed_slope_pattern", return_value=(False, {})), \
              patch.object(scanner, "fetch_candles", wraps=scanner.fetch_candles) as fetch:
@@ -869,10 +869,13 @@ class Scanner5EngineTests(unittest.TestCase):
             call for call in fetch.call_args_list
             if len(call.args) >= 2 and call.args[1] == "5m"
         ]
-        self.assertEqual(len(five_minute_calls), 2)
+        self.assertEqual(len(five_minute_calls), 1)
         self.assertEqual(first_funnel["funnel"]["macd_signal_slope_5m"]["entered"], 1)
         self.assertEqual(second_funnel["funnel"]["macd_signal_slope_5m"]["entered"], 1)
-        self.assertNotIn("macd_signal_slope_5m", state["basket_entries"]["PF_TEST"])
+        saved = state["basket_entries"]["PF_TEST"]["macd_signal_slope_5m"]
+        self.assertTrue(saved["checked"])
+        self.assertFalse(saved["passed"])
+        self.assertEqual(saved["check_mode"], "once_per_basket_entry")
         self.assertEqual(first_funnel["funnel"]["macd_signal_slope_15m"]["passed"],
                          first_funnel["funnel"]["macd_signal_slope_5m"]["entered"])
         self.assertEqual(second_funnel["funnel"]["macd_signal_slope_15m"]["passed"],
@@ -1302,8 +1305,8 @@ class Scanner5ReportTests(unittest.TestCase):
     def test_manual_report_filters_signals_and_funnel_by_selected_engine(self):
         now_ms = int(time.time() * 1000)
         history = [
-            {"engine_id":1,"symbol":"PF_ENGINE1","direction":"BUY","signal_time_ms":now_ms,"signal_price":10},
-            {"engine_id":2,"symbol":"PF_ENGINE2","direction":"SELL","signal_time_ms":now_ms,"signal_price":20},
+            {"engine_id":1,"symbol":"PF_ENGINE1","direction":"BUY","signal_time_ms":now_ms,"signal_price":10,"basket_sources":["6H_MOVERS","24H_MOVERS"]},
+            {"engine_id":2,"symbol":"PF_ENGINE2","direction":"SELL","signal_time_ms":now_ms,"signal_price":20,"basket_sources":["6H_ADX_ER"]},
         ]
         state = {
             "daily_signal_history": history,
@@ -1321,6 +1324,7 @@ class Scanner5ReportTests(unittest.TestCase):
         ):
             report = scanner.build_message([], state, {"PF_ENGINE2":{"last":"20"}}, manual=True, engine_id=2)
         self.assertIn("PF_ENGINE2", report)
+        self.assertIn("سبد: ۶ساعته ADX+ER", report)
         self.assertNotIn("PF_ENGINE1", report)
         self.assertIn("تعداد سیگنال‌های موتور 2: 1", report)
         self.assertIn("ورودی ⚫ 0 | ردشده 🔴 0 | خروجی 🟢 0", report)
