@@ -2013,7 +2013,7 @@ class Scanner5WorkflowRetentionTests(unittest.TestCase):
         self.assertIn("types: [requested, in_progress, completed]", manager)
         self.assertIn("workflow_dispatch:", manager)
         self.assertIn("actions: write", manager)
-        self.assertIn("select(.status != \\"completed\")", manager)
+        self.assertIn('select(.status != "completed")', manager)
         self.assertIn("sort_by(.created_at)", manager)
         self.assertIn("gh workflow run", manager)
         self.assertIn("--method DELETE", manager)
