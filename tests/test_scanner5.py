@@ -1789,6 +1789,7 @@ class IndependentEngineCopyTests(unittest.TestCase):
                 patch.object(module.sc, "last_closed_cross",
                              return_value={"direction": "BUY", "time": now_ms}),
                 patch.object(module, "_macd_signal_line_12_26_9", return_value=[4.0, 2.0, 3.0, 2.0, 5.0]),
+                patch.object(module, "_mixed_slope_pattern", return_value=(True, {})),
                 ]
             for patcher in patchers:
                 patcher.start()
