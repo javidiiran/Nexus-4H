@@ -159,13 +159,12 @@ jobs:
   guardian-alert:
     name: Guardian Telegram Failure Alert
     needs: [validate, scan]
-    if: ${{ always() && (needs.validate.result != 'success' || needs.scan.result != 'success') }}
+    if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 3
-    permissions:
-      actions: read
     steps:
       - name: Send immediate failure or no-scan report to Telegram
+        if: needs.validate.result != 'success' || needs.scan.result != 'success'
         env:
           GH_TOKEN: ${{ github.token }}
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
