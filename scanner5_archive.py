@@ -120,8 +120,7 @@ def archive_recommendations_hourly(
                 for row in side.get(source, []) if isinstance(side.get(source, []), list) else []:
                     if isinstance(row, dict) and row.get("symbol"):
                         symbol = str(row["symbol"]).strip().upper()
-                        if symbol in {str(k).strip().upper() for k in tickers}:
-                            expected.add((symbol, direction))
+                        expected.add((symbol, direction))
     actual = {(row["symbol"], row["entry_setup"].split(" | ", 1)[0]) for row in rows}
     if expected and expected - actual:
         return {"status": "deferred", "reason": "candidate_price_missing",
