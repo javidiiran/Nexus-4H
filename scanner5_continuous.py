@@ -520,9 +520,14 @@ class TelegramControl:
     def _safe_handle(self,update):
         try:
             self.handle(update,acknowledged=True)
-        except Exception:
+        except Exception as exc:
             # One failed report/action must not kill polling or other callbacks.
             LOG.exception("Telegram callback processing failed; polling continues")
+            try:
+                self.api("sendMessage",{"chat_id":self.chat,
+                    "text":"❌ اجرای دکمه ناموفق بود: "+str(exc)[:700]})
+            except Exception:
+                LOG.exception("Could not deliver callback failure to Telegram")
 
     def loop(self):
         while not self.stop.is_set():
@@ -532,6 +537,24 @@ class TelegramControl:
         if not self.token or not self.chat:
             LOG.warning("Telegram credentials are missing; control panel is disabled")
             return
+        # This controller uses long polling. Telegram rejects getUpdates while a
+        # webhook is configured, which makes every inline button appear dead.
+        try:
+            info=self.api("getWebhookInfo",{})
+            webhook_url=str((info.get("result") or {}).get("url","") or "")
+            if webhook_url:
+                self.api("deleteWebhook",{"drop_pending_updates":"false"})
+                LOG.warning("Removed conflicting Telegram webhook; callback long-polling enabled")
+            me=self.api("getMe",{})
+            LOG.info("Telegram control connected as @%s; chat_id=%s",
+                     (me.get("result") or {}).get("username","unknown"),self.chat)
+        except Exception:
+            LOG.exception("Telegram control startup validation failed")
+            try:
+                self.api("sendMessage",{"chat_id":self.chat,
+                    "text":"⚠️ اتصال کنترل تلگرام یا تنظیم webhook مشکل دارد؛ جزئیات در لاگ اجرای GitHub ثبت شد."})
+            except Exception:
+                LOG.exception("Telegram startup diagnostic could not be delivered")
         self.thread=threading.Thread(target=self.loop,daemon=True)
         self.thread.start()
         for attempt in range(5):
