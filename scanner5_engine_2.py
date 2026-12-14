@@ -1083,55 +1083,68 @@ def run_engine_cycle(state, tickers=None, shared_basket=None):
     )
     current = next_symbols
 
-    # Stage 2: one closed-candle 5m standard-MACD mixed-slope check.
-    # Ten slopes are measured from eleven consecutive signal-line values.
+    # Stage 2: the 5m standard-MACD mixed-slope filter is checked exactly
+    # once per basket entry. Its full result is persisted in basket_entries.
+    # Subsequent cycles reuse that saved result; only the 1m stage is polled.
     next_symbols = []
     for symbol in current:
         item = results[symbol]
         counts["macd_signal_slope_5m"]["entered"] += 1
-        # Re-evaluate the 5m filter on every scan cycle. The next stage receives
-        # only symbols that pass this cycle's fresh closed-candle calculation.
-        error = None
-        try:
-            candles = sc.fetch_candles(symbol, "5m")
-            line = _macd_signal_line_12_26_9(candles)
-            pattern, pattern_details = _mixed_slope_pattern(line, direction, lookback=10)
-            slopes = pattern_details.get("slopes_last_10_candles", [])
-            recent_values = pattern_details.get("signal_line_values", [])
-        except Exception as exc:
-            pattern = False
-            pattern_details = {"reason": "data_error"}
-            slopes = []
-            recent_values = []
-            error = str(exc)
-        if error:
-            stage_data_errors += 1
-        passed = pattern and not error
-        check_details = {
-            "passed": bool(passed),
-            "checked_at_ms": int(basket_now_ms),
-            "latest_nonzero_slopes": slopes,
-            "recent_signal_line_values": recent_values,
-            **pattern_details,
-            "check_mode": "rechecked_each_scan_cycle",
-            "error": error,
-            "reason": "data_error" if error else "confirmed" if pattern else "mixed_slopes_not_confirmed",
-        }
+        saved_check = new_entries[symbol].get("macd_signal_slope_5m")
+        if isinstance(saved_check, dict) and saved_check.get("checked"):
+            check_details = dict(saved_check)
+            passed = bool(check_details.get("passed"))
+            error = check_details.get("error")
+        else:
+            error = None
+            try:
+                candles = sc.fetch_candles(symbol, "5m")
+                line = _macd_signal_line_12_26_9(candles)
+                pattern, pattern_details = _mixed_slope_pattern(line, direction, lookback=10)
+                slopes = pattern_details.get("slopes_last_10_candles", [])
+                recent_values = pattern_details.get("signal_line_values", [])
+            except Exception as exc:
+                pattern = False
+                pattern_details = {"reason": "data_error"}
+                slopes = []
+                recent_values = []
+                error = str(exc)
+            if error:
+                stage_data_errors += 1
+            passed = bool(pattern and not error)
+            check_details = {
+                "checked": True,
+                "passed": passed,
+                "checked_at_ms": int(basket_now_ms),
+                "latest_nonzero_slopes": slopes,
+                "recent_signal_line_values": recent_values,
+                **pattern_details,
+                "check_mode": "once_per_basket_entry",
+                "error": error,
+                "reason": "data_error" if error else "confirmed" if pattern else "mixed_slopes_not_confirmed",
+            }
+            new_entries[symbol]["macd_signal_slope_5m"] = check_details
         _stage_record(
             item, "macd_signal_slope_5m", passed,
-            **{key: value for key, value in check_details.items() if key != "passed"},
+            **{key: value for key, value in check_details.items()
+               if key not in ("passed", "checked")},
         )
         if passed:
             counts["macd_signal_slope_5m"]["passed"] += 1
-            final_entered_at = int(new_entries[symbol].get("final_filter_entered_at_ms") or time.time() * 1000)
+            final_entered_at = int(
+                new_entries[symbol].get("final_filter_entered_at_ms")
+                or check_details.get("checked_at_ms")
+                or time.time() * 1000
+            )
             new_entries[symbol]["final_filter_entered_at_ms"] = final_entered_at
             item["final_filter_entered_at_ms"] = final_entered_at
             next_symbols.append(symbol)
         else:
-            # Leaving the 5m-passed set resets the 1m deadline. If it passes
-            # again later, its 30m clock starts at that new transition.
             new_entries[symbol].pop("final_filter_entered_at_ms", None)
-    counts["macd_signal_slope_5m"]["rejected"] = counts["macd_signal_slope_5m"]["entered"]-counts["macd_signal_slope_5m"]["passed"]
+    counts["macd_signal_slope_5m"]["rejected"] = (
+        counts["macd_signal_slope_5m"]["entered"]
+        - counts["macd_signal_slope_5m"]["passed"]
+    )
     current = next_symbols
 
     # Stage 3: check the 1m standard-MACD mixed-slope pattern. The 30m clock starts
