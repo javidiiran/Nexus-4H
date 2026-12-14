@@ -29,6 +29,28 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
+      - name: Telegram alert for a failed Scanner 5 run
+        if: github.event_name == 'workflow_run'
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          RUN_CONCLUSION: ${{ github.event.workflow_run.conclusion }}
+          RUN_URL: ${{ github.event.workflow_run.html_url }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [ "$RUN_CONCLUSION" = "failure" ]; then
+            message="🚨 هشدار نگهبان Scanner 5
+
+اجرای اسکنر ناموفق شد یا مرحله اسکن اجرا نشد.
+گزارش کامل خطا:
+$RUN_URL"
+            response="$(curl -fsS -X POST "https://api.telegram.org/bot$TELEGRAM_BOT_TOKEN/sendMessage" --data-urlencode "chat_id=$TELEGRAM_CHAT_ID" --data-urlencode "text=$message")"
+            jq -e '.ok == true' <<< "$response" >/dev/null
+            echo "Guardian Telegram failure alert delivered."
+          else
+            echo "Scanner 5 completed successfully; no alert required."
+          fi
       - name: Check heartbeat, recover stalled runner, and prune old history
         env:
           GH_TOKEN: ${{ github.token }}
