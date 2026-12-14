@@ -1323,8 +1323,7 @@ class Scanner5ReportTests(unittest.TestCase):
         with (
             patch.object(scanner, "context_text", return_value="market status"),
             patch.object(scanner, "report_indicator_lines", return_value=[]),
-            patch.object(scanner, "ticker_price", return_value=20),
-            patch.object(scanner, "market_metrics_text", return_value="metrics"),
+              patch.object(scanner, "market_metrics", return_value={"daily_change": 2.5, "hourly_change": 0.8})):
         ):
             report = scanner.build_message([], state, {"PF_ENGINE2":{"last":"20"}}, manual=True, engine_id=2)
         self.assertIn("PF_ENGINE2", report)
@@ -1412,6 +1411,12 @@ class Scanner5ReportTests(unittest.TestCase):
         self.assertIn("کل سیگنال‌های ثبت‌شده موتور 1: 2", report)
         self.assertIn("🟩+10.00%", report)
         self.assertIn("🟥-10.00%", report)
+        self.assertIn("روزانه +2.50% | ساعتی +0.80%", report)
+        self.assertNotIn("قیمت سیگنال", report)
+        self.assertNotIn("قیمت الان", report)
+        self.assertNotIn("RSI 1H", report)
+        self.assertNotIn("TR 4H", report)
+        self.assertNotIn("سبد:", report)
 
 
 class Scanner5ArchiveTests(unittest.TestCase):
