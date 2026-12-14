@@ -129,30 +129,6 @@ jobs:
               engine._macd_signal_line_12_26_9 = saved["macd_signal_line"]
           print("Scanner 5 new engine smoke tests passed")
           PY
-      - name: Guardian Telegram alert when validation fails
-        if: failure()
-        env:
-          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
-          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
-          VALIDATE_RESULT: failure
-          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
-        shell: bash
-        run: |
-          set -euo pipefail
-          message="🚨 هشدار نگهبان Scanner 5
-
-اعتبارسنجی ناموفق شد؛ مرحله اسکن اجرا نخواهد شد.
-لطفاً گزارش خطا را در لینک زیر بررسی کنید:
-$RUN_URL"
-          if [ -z "${TELEGRAM_BOT_TOKEN:-}" ] || [ -z "${TELEGRAM_CHAT_ID:-}" ]; then
-            echo "::error::Telegram credentials are missing."
-            exit 1
-          fi
-          response="$(curl -fsS -X POST "https://api.telegram.org/bot$TELEGRAM_BOT_TOKEN/sendMessage" \
-            --data-urlencode "chat_id=$TELEGRAM_CHAT_ID" \
-            --data-urlencode "text=$message")"
-          jq -e '.ok == true' <<< "$response" >/dev/null
-          echo "Guardian Telegram validation alert delivered."
 
   scan:
     needs: validate
@@ -179,26 +155,4 @@ $RUN_URL"
           GITHUB_ISSUE_NUMBER: "20"
           PYTHONUNBUFFERED: "1"
         run: python -u scanner5_continuous.py
-      - name: Guardian Telegram alert when scan stops with an error
-        if: failure() || cancelled()
-        env:
-          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
-          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
-          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
-        shell: bash
-        run: |
-          set -euo pipefail
-          message="🚨 هشدار نگهبان Scanner 5
 
-فرایند اسکن پس از شروع با خطا متوقف یا لغو شد.
-جزئیات اجرا:
-$RUN_URL"
-          if [ -z "${TELEGRAM_BOT_TOKEN:-}" ] || [ -z "${TELEGRAM_CHAT_ID:-}" ]; then
-            echo "::error::Telegram credentials are missing."
-            exit 1
-          fi
-          response="$(curl -fsS -X POST "https://api.telegram.org/bot$TELEGRAM_BOT_TOKEN/sendMessage" \
-            --data-urlencode "chat_id=$TELEGRAM_CHAT_ID" \
-            --data-urlencode "text=$message")"
-          jq -e '.ok == true' <<< "$response" >/dev/null
-          echo "Guardian Telegram scan alert delivered."
