@@ -1,0 +1,51 @@
+SMC برقرار نیست
+گزارش اتومات شماره 25 | موتور 1
+🟡 دروازه BTC فعال | 🔷 Scanner 5 | MOTOR 1 | Kraken Futures | 2026-12-14 17:52:13 Tehran
+
+━━ وضعیت پنجره BTC ━━
+وضعیت پنجره: باز و در حال اسکن
+زمان شروع پنجره: 2026-12-14 13:37:59 تهران
+زمان پایان پنجره: 2026-12-14 23:37:59 تهران
+زمان باقی‌مانده پنجره: 5 ساعت و 45 دقیقه و 46 ثانیه
+
+━━ BTC STATUS ━━
+جهت آخرین Impulse MACD بیت‌کوین در تایم‌فریم مبنای موتور (1h): نزولی (SELL)
+PF_XBTUSD: وضعیت بازار در دسترس نیست (name 'market_metrics_text' is not defined)
+   Technical Rating: 5m: 🔴 | 15m: 🔴 | 30m: 🔴 | 1h: 🔴 | 4h: 🔴 | 1d: 🔴
+   Impulse MACD: 5m: BUY | 15m: BUY | 30m: SELL | 1h: SELL | 4h: BUY | 1d: SELL
+
+━━ XAUT / GOLD STATUS ━━
+PF_XAUTUSD: وضعیت بازار در دسترس نیست (name 'market_metrics_text' is not defined)
+   Technical Rating: 5m: 🔴 | 15m: 🟢 | 30m: 🟢 | 1h: 🔴 | 4h: 🔴 | 1d: ⚪
+   Impulse MACD: 5m: SELL | 15m: BUY | 30m: BUY | 1h: SELL | 4h: BUY | 1d: BUY
+
+━━ SHARED DIRECTIONAL BASKETS ━━
+BUY | سبد رشد/افت ۶ساعته: 10 | سبد ADX+ER: 10 | سبد تغییر روزانه: 10 | اجتماع بدون تکرار: 24
+SELL | سبد رشد/افت ۶ساعته: 10 | سبد ADX+ER: 10 | سبد تغییر روزانه: 10 | اجتماع بدون تکرار: 22
+
+━━ NEW SIGNALS THIS CYCLE ━━
+PF_SYRUPUSD SELL | روزانه -5.83% | ساعتی +0.37% | ⬜-0.00%
+
+━━ آرشیو همه سیگنال‌های موتور 1 ━━
+کل سیگنال‌های ثبت‌شده موتور 1: 21
+PF_DEXEUSD SELL | روزانه -2.30% | ساعتی +0.00% | 🟩+2.64%
+PF_CTSIUSD SELL | روزانه +0.47% | ساعتی +0.00% | 🟩+1.56%
+PF_MOGUSD SELL | روزانه +11.83% | ساعتی -1.59% | 🟩+1.83%
+PF_PORTALUSD SELL | روزانه +8.27% | ساعتی +1.46% | 🟩+24.18%
+PF_MOODENGUSD SELL | روزانه -2.04% | ساعتی +0.58% | 🟩+3.48%
+PF_NEARUSD SELL | روزانه -0.58% | ساعتی +0.46% | 🟩+2.30%
+PF_MOVRUSD SELL | روزانه -23.12% | ساعتی -0.17% | 🟥-4.52%
+PF_GOATUSD SELL | روزانه -2.65% | ساعتی +0.00% | 🟥-1.02%
+PF_RIVERUSD SELL | روزانه -19.36% | ساعتی +0.15% | 🟥-4.94%
+PF_KASUSD SELL | روزانه -4.58% | ساعتی +0.17% | 🟥-0.47%
+PF_QNTUSD SELL | روزانه -2.14% | ساعتی -0.53% | 🟩+0.79%
+PF_LTCUSD SELL | روزانه +0.13% | ساعتی +0.46% | 🟥-2.33%
+PF_CHZUSD SELL | روزانه -2.84% | ساعتی +0.00% | 🟩+0.21%
+PF_ONDOUSD SELL | روزانه -0.14% | ساعتی +0.75% | 🟥-0.28%
+PF_PONSUSD SELL | روزانه -4.89% | ساعتی +1.28% | 🟩+0.43%
+PF_XPLUSD SELL | روزانه +0.74% | ساعتی -0.08% | 🟩+0.73%
+PF_RAYUSD SELL | روزانه +0.07% | ساعتی +0.78% | 🟥-0.20%
+PF_MNTUSD SELL | روزانه -6.91% | ساعتی -1.23% | 🟥-0.18%
+PF_ICPUSD SELL | روزانه -3.35% | ساعتی +0.55% | 🟥-0.41%
+PF_SUPERUSD SELL | روزانه +0.04% | ساعتی +0.14% | 🟥-0.19%
+PF_SYRUPUSD SELL | روزانه -5.83% | ساعتی +0.37% | ⬜-0.00%
