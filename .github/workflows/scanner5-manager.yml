@@ -29,7 +29,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - name: Keep only the newest live action, recover it, and notify on failure
+      - name: Keep only the newest action by creation time
         env:
           GH_TOKEN: ${{ github.token }}
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
@@ -40,14 +40,10 @@ jobs:
           repo="$GITHUB_REPOSITORY"
           live_workflow="scanner5-live.yml"
           manager_workflow="scanner5-manager.yml"
-          heartbeat_issue=20
-          live_runs_api="repos/$repo/actions/workflows/$live_workflow/runs?per_page=100"
-          now_epoch="$(date -u +%s)"
-
           telegram_alert() {
             local message="$1"
             if [ -z "${TELEGRAM_BOT_TOKEN:-}" ] || [ -z "${TELEGRAM_CHAT_ID:-}" ]; then
-              echo "Telegram alert unavailable: bot token/chat id secrets are missing." >&2
+              echo "Telegram secrets missing; cannot deliver alert." >&2
               return 1
             fi
             local response
@@ -56,207 +52,60 @@ jobs:
               --data-urlencode "chat_id=$TELEGRAM_CHAT_ID" \
               --data-urlencode "text=$message")"
             jq -e '.ok == true' <<< "$response" >/dev/null
-            echo "Telegram guardian alert delivered."
           }
-
           fail_recovery() {
             local detail="$1"
             echo "GUARDIAN_RECOVERY_FAILED: $detail" >&2
-            telegram_alert "🚨 Scanner 5 نگهبان: بازیابی خودکار ناموفق بود. $detail | $GITHUB_SERVER_URL/$repo/actions" || true
+            telegram_alert "🚨 Scanner 5: $detail | $GITHUB_SERVER_URL/$repo/actions" || true
             exit 1
           }
 
-          # A GitHub run is not recovered until the scan job and Python engine heartbeat are healthy.
-          wait_for_healthy_scan() {
-            local label="$1"
-            for attempt in $(seq 1 16); do
-              local current_runs active_id jobs_json scan_status hb hb_run hb_epoch hb_age proc last_exit last_finished cycle_started cycle_age
-              current_runs="$(gh api --paginate "$live_runs_api")"
-              active_id="$(jq -r '[.workflow_runs[] | select(.status == "in_progress")] | sort_by(.run_started_at // .created_at) | reverse | .[0].id // ""' <<< "$current_runs")"
-              if [ -n "$active_id" ]; then
-                jobs_json="$(gh api "repos/$repo/actions/runs/$active_id/jobs?per_page=100")"
-                scan_status="$(jq -r '[.jobs[] | select(.name == "scan")][0].status // "not_started"' <<< "$jobs_json")"
-                hb="$(gh api "repos/$repo/issues/$heartbeat_issue" --jq '.body // "{}"' 2>/dev/null || echo '{}')"
-                hb_run="$(jq -r '.run_id // ""' <<< "$hb" 2>/dev/null || echo '')"
-                hb_epoch="$(jq -r '.heartbeat_epoch // 0' <<< "$hb" 2>/dev/null || echo 0)"
-                hb_age=$(( $(date -u +%s) - hb_epoch ))
-                proc="$(jq -r '.scan_process // "unknown"' <<< "$hb" 2>/dev/null || echo unknown)"
-                last_exit="$(jq -r '.last_cycle_exit // -999' <<< "$hb" 2>/dev/null || echo -999)"
-                last_finished="$(jq -r '.last_cycle_finished_epoch // 0' <<< "$hb" 2>/dev/null || echo 0)"
-                cycle_started="$(jq -r '.scan_started_epoch // 0' <<< "$hb" 2>/dev/null || echo 0)"
-                cycle_age=999999
-                if [ "$cycle_started" -gt 0 ]; then cycle_age=$(( $(date -u +%s) - cycle_started )); fi
-                if [ "$hb_run" = "$active_id" ] && [ "$hb_age" -ge 0 ] && [ "$hb_age" -le 180 ] && [ "$scan_status" = "in_progress" ]; then
-                  if [ "$proc" = "running" ] && [ "$cycle_age" -le 1200 ]; then
-                    echo "Recovery verified: $label; run=$active_id; scan process running; heartbeat age=${hb_age}s."
-                    return 0
-                  fi
-                  if [ "$proc" = "idle" ] && [ "$last_exit" = "0" ] && [ "$last_finished" -gt 0 ] && [ $(( $(date -u +%s) - last_finished )) -le 240 ]; then
-                    echo "Recovery verified: $label; run=$active_id; latest scan cycle completed successfully; heartbeat age=${hb_age}s."
-                    return 0
-                  fi
-                fi
-              fi
-              echo "Waiting for real scan-engine heartbeat ($label), verification attempt $attempt/16."
-              sleep 15
-            done
-            return 1
-          }
-
-          heartbeat_body="$(gh api "repos/$repo/issues/$heartbeat_issue" --jq '.body // "{}"' || echo '{}')"
-          heartbeat_run="$(jq -r '.run_id // ""' <<< "$heartbeat_body" 2>/dev/null || echo "")"
-          heartbeat_epoch="$(jq -r '.heartbeat_epoch // 0' <<< "$heartbeat_body" 2>/dev/null || echo 0)"
-
-          runs_json="$(gh api --paginate "$live_runs_api")"
-          mapfile -t active_runs < <(
-            jq -r '[.workflow_runs[] | select(.status == "in_progress")]
-              | sort_by(.run_started_at // .created_at) | reverse | .[].id' <<< "$runs_json"
+          # Include every live action state. Newest means greatest created_at,
+          # regardless of trigger type or whether an older runner is healthy.
+          runs_json="$(gh api --paginate "repos/$repo/actions/workflows/$live_workflow/runs?per_page=100")"
+          newest_id="$(jq -r '[.workflow_runs[] | select(.status != "completed")] | sort_by(.created_at) | reverse | .[0].id // ""' <<< "$runs_json")"
+          mapfile -t obsolete_ids < <(
+            jq -r --arg newest "$newest_id" '
+              [.workflow_runs[] | select(.status != "completed" and ((.id|tostring) != $newest))]
+              | sort_by(.created_at) | reverse | .[].id
+            ' <<< "$runs_json"
           )
 
-          # Only the newest active live action is allowed to remain running.
-          if [ "${#active_runs[@]}" -gt 1 ]; then
-            for run_id in "${active_runs[@]:1}"; do
-              echo "Cancelling older active Scanner 5 run $run_id; newest is ${active_runs[0]}."
-              gh api --method POST "repos/$repo/actions/runs/$run_id/cancel" || true
-            done
-          fi
+          # Cancel all older queued/running/waiting/requested live executions.
+          for run_id in "${obsolete_ids[@]}"; do
+            [ -n "$run_id" ] || continue
+            echo "Cancelling obsolete Scanner 5 action $run_id; newest=$newest_id."
+            gh api --method POST "repos/$repo/actions/runs/$run_id/cancel" || true
+          done
 
-          active_id=""
-          if [ "${#active_runs[@]}" -gt 0 ]; then
-            active_id="${active_runs[0]}"
-          fi
-
-          stale=false
-          if [ -n "$active_id" ]; then
-            jobs_json="$(gh api "repos/$repo/actions/runs/$active_id/jobs?per_page=100")"
-            scan_status="$(jq -r '[.jobs[] | select(.name == "scan")][0].status // "not_started"' <<< "$jobs_json")"
-            scan_started_at="$(jq -r '[.jobs[] | select(.name == "scan")][0].started_at // ""' <<< "$jobs_json")"
-            if [ "$scan_status" = "in_progress" ] && [ -n "$scan_started_at" ]; then
-              scan_job_started_epoch="$(date -u -d "$scan_started_at" +%s)"
-              if [ "$heartbeat_run" = "$active_id" ] && [ "$heartbeat_epoch" -gt 0 ]; then
-                heartbeat_age=$((now_epoch-heartbeat_epoch))
-                scan_process_state="$(jq -r '.scan_process // "unknown"' <<< "$heartbeat_body")"
-                scan_process_started="$(jq -r '.scan_started_epoch // 0' <<< "$heartbeat_body")"
-                cycle_age=0
-                if [ "$scan_process_started" -gt 0 ]; then
-                  cycle_age=$((now_epoch-scan_process_started))
-                fi
-                if [ "$heartbeat_age" -gt 600 ] || { [ "$scan_process_state" = "running" ] && [ "$cycle_age" -gt 1200 ]; }; then
-                  stale=true
-                  echo "Newest active scan $active_id is stale (heartbeat=$heartbeat_age s, cycle=$cycle_age s)."
-                else
-                  echo "Newest active scan $active_id is healthy (heartbeat=$heartbeat_age s)."
-                fi
-              else
-                scan_age=$((now_epoch-scan_job_started_epoch))
-                if [ "$scan_age" -gt 600 ]; then
-                  stale=true
-                  echo "Newest active scan $active_id has no matching heartbeat after $scan_age s."
-                else
-                  echo "Newest active scan $active_id is in heartbeat startup grace period."
-                fi
-              fi
-            else
-              run_created_at="$(gh api "repos/$repo/actions/runs/$active_id" --jq '.created_at')"
-              run_age=$((now_epoch-$(date -u -d "$run_created_at" +%s)))
-              if [ "$run_age" -gt 600 ]; then
-                stale=true
-                echo "Newest live action $active_id is stuck before scan startup (age=$run_age s)."
-              else
-                echo "Newest live action $active_id is validating/starting within startup grace (age=$run_age s)."
-              fi
-            fi
-          fi
-
-          if [ "$stale" = true ]; then
-            echo "Cancelling stalled newest Scanner 5 action $active_id."
-            gh api --method POST "repos/$repo/actions/runs/$active_id/cancel" || true
-            stopped=false
-            for attempt in $(seq 1 30); do
-              status="$(gh api "repos/$repo/actions/runs/$active_id" --jq '.status' 2>/dev/null || echo unknown)"
-              if [ "$status" = "completed" ]; then stopped=true; break; fi
-              sleep 2
-            done
-            [ "$stopped" = true ] || fail_recovery "اجرای متوقف‌شده $active_id لغو نشد."
-            active_id=""
-          fi
-
-          # Keep only the newest queued replacement.
-          runs_json="$(gh api --paginate "$live_runs_api")"
-          mapfile -t queued_runs < <(
-            jq -r '[.workflow_runs[] | select(.status == "queued" or .status == "requested" or .status == "waiting" or .status == "pending")]
-              | sort_by(.created_at) | reverse | .[].id' <<< "$runs_json"
-          )
-          if [ "${#queued_runs[@]}" -gt 1 ]; then
-            for run_id in "${queued_runs[@]:1}"; do
-              echo "Cancelling older queued Scanner 5 run $run_id."
-              gh api --method POST "repos/$repo/actions/runs/$run_id/cancel" || true
-            done
-          fi
-
-          # If a newer live action is already queued, retire the older active
-          # session so the newest timestamped action becomes the sole runner.
-          if [ -n "$active_id" ] && [ "${#queued_runs[@]}" -gt 0 ]; then
-            active_created="$(gh api "repos/$repo/actions/runs/$active_id" --jq '.created_at')"
-            newest_queued="${queued_runs[0]}"
-            queued_created="$(gh api "repos/$repo/actions/runs/$newest_queued" --jq '.created_at')"
-            if [ "$(date -u -d "$queued_created" +%s)" -gt "$(date -u -d "$active_created" +%s)" ]; then
-              echo "Newer action $newest_queued supersedes active action $active_id; switching to newest."
-              gh api --method POST "repos/$repo/actions/runs/$active_id/cancel" || true
-              stopped=false
-              for attempt in $(seq 1 30); do
-                status="$(gh api "repos/$repo/actions/runs/$active_id" --jq '.status' 2>/dev/null || echo unknown)"
-                if [ "$status" = "completed" ]; then stopped=true; break; fi
-                sleep 2
-              done
-              [ "$stopped" = true ] || fail_recovery "اجرای قدیمی $active_id متوقف نشد تا اجرای جدید فعال شود."
-              active_id=""
-            fi
-          fi
-
-          if [ -z "$active_id" ]; then
-            if [ "${#queued_runs[@]}" -gt 0 ]; then
-              echo "A replacement action is queued; waiting for its scan engine to become healthy."
-              if wait_for_healthy_scan "queued replacement"; then
-                echo "Queued replacement is healthy; no duplicate action will be dispatched."
-              else
-                echo "Queued replacement failed to prove scan-engine health; retiring it before one clean retry."
-                for run_id in "${queued_runs[@]}"; do
-                  gh api --method POST "repos/$repo/actions/runs/$run_id/cancel" || true
-                done
-                runs_json="$(gh api --paginate "$live_runs_api")"
-                mapfile -t active_now < <(jq -r '[.workflow_runs[] | select(.status == "in_progress" or .status == "queued" or .status == "requested" or .status == "waiting" or .status == "pending")] | .[].id' <<< "$runs_json")
-                for run_id in "${active_now[@]}"; do
-                  gh api --method POST "repos/$repo/actions/runs/$run_id/cancel" || true
-                done
-                if ! gh workflow run "$live_workflow" --ref main --repo "$repo"; then
-                  fail_recovery "اجرای جایگزین دوم پس از ناسالم‌بودن اجرای صف‌شده ارسال نشد."
-                fi
-                wait_for_healthy_scan "second recovery attempt" || fail_recovery "اجرای جایگزین نیز موتور اسکن را فعال نکرد؛ اکشن جدید ایجاد شد اما Heartbeat و چرخه موفق موتور تأیید نشد."
-              fi
-            else
-              echo "No active or queued live action remains; dispatching the newest main action."
-              if ! gh workflow run "$live_workflow" --ref main --repo "$repo"; then
-                fail_recovery "ارسال اجرای جایگزین به GitHub ناموفق بود."
-              fi
-              wait_for_healthy_scan "first recovery attempt" || fail_recovery "اجرای جایگزین در GitHub ایجاد شد اما موتور اسکن سالم نشد؛ Heartbeat و چرخه موفق تأیید نشد."
-            fi
+          if [ -z "$newest_id" ]; then
+            echo "No live action exists; dispatching one current main-branch action."
+            gh workflow run "$live_workflow" --ref main --repo "$repo" || fail_recovery "ارسال اجرای جدید اسکنر ناموفق بود."
           else
-            echo "Continuity maintained: newest active=$active_id queued_count=${#queued_runs[@]}."
+            echo "Newest Scanner 5 action by created_at is $newest_id."
           fi
 
-          # Remove completed run records, retaining no obsolete action history.
-          # The live/guardian workflow definitions and permanent market archives are not touched.
-          for workflow in "$live_workflow" "$manager_workflow"; do
-            mapfile -t old_runs < <(
-              gh api --paginate "repos/$repo/actions/workflows/$workflow/runs?per_page=100" \
-                --jq '.workflow_runs[] | select(.status == "completed") | .id'
-            )
-            for run_id in "${old_runs[@]}"; do
-              [ -n "$run_id" ] || continue
-              echo "Deleting completed obsolete action record $run_id from $workflow."
-              gh api --method DELETE "repos/$repo/actions/runs/$run_id" || echo "Could not delete completed run $run_id."
-            done
+          # Delete all completed live-run records. Keep archive files and issue data.
+          runs_json="$(gh api --paginate "repos/$repo/actions/workflows/$live_workflow/runs?per_page=100")"
+          mapfile -t completed_ids < <(jq -r '.workflow_runs[] | select(.status == "completed") | .id' <<< "$runs_json")
+          for run_id in "${completed_ids[@]}"; do
+            echo "Deleting completed obsolete live action record $run_id."
+            gh api --method DELETE "repos/$repo/actions/runs/$run_id" || echo "Could not delete completed live run $run_id."
+          done
+
+          # Guardian run history is separate; delete completed manager runs
+          # other than this currently executing manager run.
+          manager_runs="$(gh api --paginate "repos/$repo/actions/workflows/$manager_workflow/runs?per_page=100")"
+          mapfile -t old_manager_ids < <(
+            jq -r --arg current "$GITHUB_RUN_ID" '
+              .workflow_runs[]
+              | select(.status == "completed" and ((.id|tostring) != $current))
+              | .id
+            ' <<< "$manager_runs"
+          )
+          for run_id in "${old_manager_ids[@]}"; do
+            echo "Deleting completed obsolete guardian record $run_id."
+            gh api --method DELETE "repos/$repo/actions/runs/$run_id" || echo "Could not delete guardian run $run_id."
           done
 
       - name: Telegram alert if guardian itself fails
