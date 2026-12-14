@@ -2082,10 +2082,11 @@ def _write_scan_diagnostics(payload, now=None):
     return target
 
 
-def build_recommendation_history_report(tickers, now=None):
+def build_recommendation_history_report(tickers, now=None, archive_root=None, candle_fetch=None, output_root=None):
     """Render every archived recommendation against live, daily and hourly prices."""
     import gzip
-    archive_root=Path(__file__).resolve().parent/"reports"/"recommended-hourly"
+    archive_root=Path(archive_root) if archive_root is not None else Path(__file__).resolve().parent/"reports"/"recommended-hourly"
+    candle_fetch=candle_fetch or fetch_candles
     records=[]
     if archive_root.exists():
         for path in sorted(archive_root.rglob("*.json.gz")):
@@ -2103,11 +2104,11 @@ def build_recommendation_history_report(tickers, now=None):
     hourly_changes={}
     def hourly_change(symbol):
         try:
-            candles=fetch_candles(symbol,"1h")
+            candles=candle_fetch(symbol,"1h")
             if len(candles)>=2 and candles[-2].close>0:
-                return symbol,(None)
+                return symbol,float(candles[-2].close)
             if candles and candles[-1].open>0:
-                return symbol,(candles[-1].open)
+                return symbol,float(candles[-1].open)
         except Exception as exc:
             LOG.warning("Hourly recommendation change unavailable for %s: %s",symbol,exc)
         return symbol,None
@@ -2174,7 +2175,8 @@ def build_recommendation_history_report(tickers, now=None):
             f"قیمت فعلی {current_text} | از کشف {fmt(since)} | روزانه {fmt(daily)} | ساعتی {fmt(hourly)}"
         )
     report="\n".join(lines)
-    report_dir=Path(__file__).resolve().parent/"reports"/"recommended-history"/datetime.now(REPORT_TZ).strftime("%Y/%m/%d")
+    report_dir=(Path(output_root) if output_root is not None else
+                Path(__file__).resolve().parent/"reports"/"recommended-history")/datetime.now(REPORT_TZ).strftime("%Y/%m/%d")
     report_dir.mkdir(parents=True,exist_ok=True)
     report_path=report_dir/(datetime.now(REPORT_TZ).strftime("%Y%m%dT%H%M%S")+".txt")
     report_path.write_text(report+"\n",encoding="utf-8")
