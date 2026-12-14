@@ -155,6 +155,7 @@ class TelegramControl:
         self.stop=threading.Event()
         self.manual=threading.Event()
         self.manual_requests=queue.Queue()
+        self.recommendations=threading.Event()
         self.status=threading.Event()
         self.status.set()
         self.state_dirty=threading.Event()
@@ -179,7 +180,8 @@ class TelegramControl:
             [{"text":"🪟 گزارش پنجره‌ها + نمودار BTC و آخرین باکس SMC","callback_data":"s5_windows"}],
             [{"text":"📈 SHOW 6H MOVERS — BUY + SELL","callback_data":"s5_movers"}],
             [{"text":"📅 SHOW 24H MOVERS — BUY + SELL","callback_data":"s5_daily_movers"}],
-            [{"text":"📊 SHOW 6H ADX+ER — BUY + SELL","callback_data":"s5_adxer"}]
+            [{"text":"📊 SHOW 6H ADX+ER — BUY + SELL","callback_data":"s5_adxer"}],
+            [{"text":"📚 گزارش دستی همه ارزهای پیشنهادی گذشته","callback_data":"s5_recs"}]
         ]}
         self.api("sendMessage",{"chat_id":self.chat,
             "text":f"Scanner 5 control panel — scan status: {'ENABLED' if self.enabled else 'DISABLED'}",
@@ -302,6 +304,13 @@ class TelegramControl:
         if str((message.get("chat") or {}).get("id"))!=self.chat:
             return
         action=callback.get("data","")
+        # Acknowledge immediately so Telegram never leaves the button spinning
+        # while a report, chart or basket query is being prepared.
+        if callback.get("id"):
+            try:
+                self.api("answerCallbackQuery",{"callback_query_id":callback["id"]})
+            except Exception as exc:
+                LOG.warning("Telegram callback acknowledgement failed: %s",exc)
         if action.startswith("s5_remove:"):
             # Callback identity is scoped to one basket and one direction:
             # s5_remove:<source>:<direction>:<symbol>
@@ -391,6 +400,10 @@ class TelegramControl:
             self.manual_requests.put(requested_engine)
             self.manual.set()
             self.api("sendMessage",{"chat_id":self.chat,"text":f"گزارش دستی موتور {requested_engine} در صف قرار گرفت."})
+        elif action=="s5_recs":
+            self.recommendations.set()
+            self.api("sendMessage",{"chat_id":self.chat,
+                "text":"گزارش تاریخچه پیشنهادها در صف ساخت قرار گرفت؛ قیمت کشف، قیمت فعلی، تغییر از زمان کشف، تغییر روزانه و ساعتی محاسبه می‌شود."})
         elif action=="s5_windows":
             self.send_window_report()
         elif action in ("s5_baskets","s5_movers","s5_adxer","s5_daily_movers"):
@@ -473,9 +486,6 @@ class TelegramControl:
                             payload["reply_markup"]=json.dumps({"inline_keyboard":keyboard},ensure_ascii=False)
                         self.api("sendMessage",payload)
         # Signal-history deletion callbacks are intentionally unsupported.
-        if callback.get("id"):
-            try:self.api("answerCallbackQuery",{"callback_query_id":callback["id"]})
-            except Exception:pass
 
     def poll(self):
         if not self.token or not self.chat:
@@ -483,13 +493,22 @@ class TelegramControl:
         try:
             response=requests.get(f"{self.base}/getUpdates",
                 params={"offset":self.offset,"timeout":20,
-                        "allowed_updates":json.dumps(["callback_query"])},timeout=30)
+                        "allowed_updates":json.dumps(["callback_query"])},timeout=35)
             response.raise_for_status()
-            for update in response.json().get("result",[]):
+            payload=response.json()
+            if not payload.get("ok"):
+                raise RuntimeError("Telegram getUpdates returned ok=false")
+            for update in payload.get("result",[]):
                 self.offset=max(self.offset,int(update.get("update_id",0))+1)
-                self.handle(update)
+                try:
+                    self.handle(update)
+                except Exception:
+                    # One malformed/slow callback must never terminate polling
+                    # or prevent subsequent buttons from being processed.
+                    LOG.exception("Telegram callback processing failed; polling continues")
         except Exception as exc:
             LOG.warning("Telegram polling: %s",exc)
+            self.stop.wait(2)
 
     def loop(self):
         while not self.stop.is_set():
@@ -647,6 +666,7 @@ def run_session():
     scan_process=None
     manual_processes={}
     manual_pending=set()
+    recommendation_process=None
     daily_process=None
     daily_process_day=None
     daily_retry_after=0.0
@@ -672,6 +692,20 @@ def run_session():
                     )
                     manual_pending.discard(requested_engine)
                     LOG.info("Independent manual report for motor %s started",requested_engine)
+
+            if control.recommendations.is_set():
+                control.recommendations.clear()
+                if recommendation_process is None or recommendation_process.poll() is not None:
+                    recommendation_process=_launch(["--recommended-report"])
+                    LOG.info("Independent manual recommendation history report started")
+                else:
+                    LOG.info("Manual recommendation history report is already running")
+
+            if recommendation_process is not None and recommendation_process.poll() is not None:
+                code=recommendation_process.returncode
+                LOG.info("Manual recommendation history report finished with exit code %s",code)
+                persist_runtime_state(force=True)
+                recommendation_process=None
 
             now=datetime.now(TEHRAN)
             today=now.date().isoformat()
@@ -735,6 +769,7 @@ def run_session():
         for completed_engine,process in list(manual_processes.items()):
             _stop_process(process,f"manual report engine {completed_engine}")
         _stop_process(daily_process,"daily report")
+        _stop_process(recommendation_process,"manual recommendation history report")
         control.stop.set()
         if control.thread:
             control.thread.join(timeout=3)
