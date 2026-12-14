@@ -377,7 +377,7 @@ def _mixed_slope_pattern(values, direction, lookback=10):
         return False, {}
     recent = [_num(value) for value in values[-lookback:]]
     if len(recent) < lookback or any(value is None for value in recent):
-        return False, {"lookback_candles": lookback, "reason": "insufficient_signal_line_values"}
+        return False, {"lookback_candles": lookback}
     slopes = []
     for left, right in zip(recent, recent[1:]):
         delta = right - left
@@ -394,7 +394,6 @@ def _mixed_slope_pattern(values, direction, lookback=10):
         "has_negative_slope": has_negative,
         "latest_slope_direction": latest,
         "required_latest_slope": expected,
-        "reason": "confirmed" if passed else "mixed_slopes_or_latest_direction_not_confirmed",
     }
 
 
@@ -1199,7 +1198,7 @@ def run_engine_cycle(state, tickers=None, shared_basket=None):
             remaining_ms=max(0, FINAL_WINDOW_MS-elapsed),
             latest_nonzero_slopes=slopes,
             recent_signal_line_values=recent_values,
-            required_slopes=[-1, 1] if direction == "BUY" else [1, -1],
+            **pattern_details,
             error=error or price_error,
             reason=(
                 "expired" if not within_window else
