@@ -157,6 +157,7 @@ class TelegramControl:
         self.manual=threading.Event()
         self.manual_requests=queue.Queue()
         self.recommendations=threading.Event()
+        self.live_status=threading.Event()
         self.status=threading.Event()
         self.status.set()
         self.state_dirty=threading.Event()
@@ -183,7 +184,8 @@ class TelegramControl:
             [{"text":"📈 SHOW 6H MOVERS — BUY + SELL","callback_data":"s5_movers"}],
             [{"text":"📅 SHOW 24H MOVERS — BUY + SELL","callback_data":"s5_daily_movers"}],
             [{"text":"📊 SHOW 6H ADX+ER — BUY + SELL","callback_data":"s5_adxer"}],
-            [{"text":"📚 گزارش دستی همه ارزهای پیشنهادی گذشته","callback_data":"s5_recs"}]
+            [{"text":"📚 گزارش دستی همه ارزهای پیشنهادی گذشته","callback_data":"s5_recs"}],
+            [{"text":"📊 گزارش لحظه‌ای دو موتور","callback_data":"s5_live_status"}]
         ]}
         self.api("sendMessage",{"chat_id":self.chat,
             "text":f"Scanner 5 control panel — scan status: {'ENABLED' if self.enabled else 'DISABLED'}",
@@ -402,6 +404,10 @@ class TelegramControl:
             self.manual_requests.put(requested_engine)
             self.manual.set()
             self.api("sendMessage",{"chat_id":self.chat,"text":f"گزارش دستی موتور {requested_engine} در صف قرار گرفت."})
+        elif action=="s5_live_status":
+            self.live_status.set()
+            self.api("sendMessage",{"chat_id":self.chat,
+                "text":"📊 گزارش لحظه‌ای مستقل موتورهای ۱ و ۲ در صف اجرا قرار گرفت؛ وضعیت تازه BTC و XAUT، اندیکاتورها و نمودارها ارسال می‌شود."})
         elif action=="s5_recs":
             self.recommendations.set()
             self.api("sendMessage",{"chat_id":self.chat,
@@ -704,6 +710,7 @@ def run_session():
     manual_processes={}
     manual_pending=set()
     recommendation_process=None
+    live_status_process=None
     daily_process=None
     daily_process_day=None
     daily_retry_after=0.0
@@ -729,6 +736,14 @@ def run_session():
                     )
                     manual_pending.discard(requested_engine)
                     LOG.info("Independent manual report for motor %s started",requested_engine)
+
+            if control.live_status.is_set():
+                control.live_status.clear()
+                if live_status_process is None or live_status_process.poll() is not None:
+                    live_status_process=_launch(["--live-status-report"])
+                    LOG.info("Independent live status report for both engines started")
+                else:
+                    LOG.info("Independent live status report is already running")
 
             if control.recommendations.is_set():
                 control.recommendations.clear()
@@ -807,6 +822,7 @@ def run_session():
             _stop_process(process,f"manual report engine {completed_engine}")
         _stop_process(daily_process,"daily report")
         _stop_process(recommendation_process,"manual recommendation history report")
+        _stop_process(live_status_process,"independent live status report")
         control.stop.set()
         if control.thread:
             control.thread.join(timeout=3)
