@@ -1130,7 +1130,7 @@ def run_engine_cycle(state, tickers=None, shared_basket=None):
             **pattern_details,
             "check_mode": "single_snapshot_no_deadline",
             "error": error,
-            "reason": "data_error" if error else "confirmed" if pattern else "pivot_not_confirmed",
+            "reason": "data_error" if error else "confirmed" if pattern else "mixed_slopes_not_confirmed",
         }
         new_entries[symbol]["macd_signal_slope_5m"] = {
             "checked": True, **check_details
@@ -1206,7 +1206,7 @@ def run_engine_cycle(state, tickers=None, shared_basket=None):
                 "expired" if not within_window else
                 "data_error" if error else
                 "signal_price_unavailable" if price_error or (pattern and signal_price is None) else
-                "pivot_not_confirmed" if not pattern else
+                "mixed_slopes_not_confirmed" if not pattern else
                 "confirmed"
             ),
         )
