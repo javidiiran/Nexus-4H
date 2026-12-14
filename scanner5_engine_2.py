@@ -1007,9 +1007,15 @@ def run_engine_cycle(state, tickers=None, shared_basket=None):
         else:
             entered_at = basket_now_ms
         entry_state = {"entered_at_ms": entered_at, "direction": direction}
-        previous_final_entry = previous.get("final_filter_entered_at_ms")
-        if previous_final_entry:
-            entry_state["final_filter_entered_at_ms"] = int(previous_final_entry)
+        # Preserve the once-per-basket 5m decision and its final-stage clock
+        # across scan cycles; otherwise the 5m filter is fetched repeatedly.
+        if previous.get("direction") == direction:
+            saved_5m = previous.get("macd_signal_slope_5m")
+            if isinstance(saved_5m, dict):
+                entry_state["macd_signal_slope_5m"] = dict(saved_5m)
+            previous_final_entry = previous.get("final_filter_entered_at_ms")
+            if previous_final_entry:
+                entry_state["final_filter_entered_at_ms"] = int(previous_final_entry)
         new_entries[symbol] = entry_state
         entry = {
             "symbol": symbol,
