@@ -2105,8 +2105,6 @@ def build_recommendation_history_report(tickers, now=None, archive_root=None, ca
     def hourly_change(symbol):
         try:
             candles=candle_fetch(symbol,"1h")
-            if len(candles)>=2 and candles[-2].close>0:
-                return symbol,float(candles[-2].close)
             if candles and candles[-1].open>0:
                 return symbol,float(candles[-1].open)
         except Exception as exc:
