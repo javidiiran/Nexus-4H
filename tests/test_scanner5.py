@@ -463,8 +463,8 @@ class Scanner5EngineTests(unittest.TestCase):
     def test_manual_report_uses_real_standard_macd_funnel_keys(self):
         import inspect
         source = inspect.getsource(scanner.build_message)
-        self.assertIn('("macd_signal_slope_5m","MACD معمولی پنج‌دقیقه‌ای؛ ۱۰ شیب مختلط")', source)
-        self.assertIn('("macd_signal_slope_1m","MACD معمولی یک‌دقیقه‌ای؛ ۱۰ شیب مختلط")', source)
+        self.assertIn('("macd_signal_slope_5m","MACD معمولی پنج‌دقیقه‌ای؛ شیب مختلط")', source)
+        self.assertIn('("macd_signal_slope_1m","MACD معمولی یک‌دقیقه‌ای؛ شیب مختلط")', source)
         self.assertNotIn('"impulse_signal_slope_5m"', source)
         self.assertNotIn('"impulse_pivot_1m"', source)
 
@@ -1317,7 +1317,7 @@ class Scanner5ReportTests(unittest.TestCase):
         self.assertIn("PF_ENGINE2", report)
         self.assertNotIn("PF_ENGINE1", report)
         self.assertIn("تعداد سیگنال‌های موتور 2: 1", report)
-        self.assertIn("⚫ 0 | 🔴 0 | 🟢 0", report)
+        self.assertIn("ورودی ⚫ 0 | ردشده 🔴 0 | خروجی 🟢 0", report)
         self.assertNotIn("کنترل پیوستگی زنجیره", report)
 
     def test_manual_report_shows_shared_basket_counts_when_btc_gate_is_inactive(self):
@@ -1378,7 +1378,7 @@ class Scanner5ReportTests(unittest.TestCase):
         self.assertIn("شیب خط سیگنال MACD پانزده‌دقیقه‌ای | ورودی ⚫ 1 | ردشده 🔴 0 | خروجی 🟢 1", report)
         self.assertIn("MACD معمولی پنج‌دقیقه‌ای؛ شیب مختلط | ورودی ⚫ 1 | ردشده 🔴 0 | خروجی 🟢 1", report)
         self.assertIn("MACD معمولی یک‌دقیقه‌ای؛ شیب مختلط | ورودی ⚫ 1 | ردشده 🔴 1 | خروجی 🟢 0", report)
-        self.assertIn("⚫ 1 | 🔴 0 | 🟢 1", report)
+        self.assertIn("ورودی ⚫ 1 | ردشده 🔴 0 | خروجی 🟢 1", report)
         self.assertNotIn("ورودی این فیلتر = خروجی فیلتر قبل", report)
 
 
