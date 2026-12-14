@@ -2045,25 +2045,55 @@ class Scanner5RecommendationHistoryReportTests(unittest.TestCase):
         import gzip
         import json
         from datetime import datetime
-        root = Path(scanner.__file__).resolve().parent / "reports" / "recommended-hourly"
+        from zoneinfo import ZoneInfo
         test_root = Path(tempfile.mkdtemp())
+        archive_root = test_root / "archive"
+        archive_dir = archive_root / "2026" / "12" / "14"
+        archive_dir.mkdir(parents=True)
         try:
-            original = scanner.Path
-            archive_dir = test_root / "2026" / "12" / "14"
-            archive_dir.mkdir(parents=True)
             archive = archive_dir / "20261214T1700.json.gz"
             with gzip.open(archive, "wt", encoding="utf-8") as handle:
                 json.dump([
                     {"symbol":"PF_TESTUSD","timestamp":"2026-12-14T17:00:00+03:30",
-                     "price":100.0,"entry_setup":"BUY | 6H_MOVERS"}
+                     "price":100.0,"entry_setup":"BUY | 6H_MOVERS"},
+                    {"symbol":"PF_TESTUSD","timestamp":"2026-12-14T16:00:00+03:30",
+                     "price":120.0,"entry_setup":"SELL | 24H_MOVERS"}
                 ], handle)
-            with patch.object(scanner, "fetch_candles", return_value=[
-                scanner.Candle(1,100,101,99,100,1),
-                scanner.Candle(2,102,103,101,102,1)
-            ]), patch.object(scanner, "send_text", return_value=True):
-                # The integration is validated structurally here; report data logic
-                # is exercised by temporarily redirecting the archive path below.
-                pass
+            candles = [
+                scanner.Candle(1, 100, 101, 99, 100, 1),
+                scanner.Candle(2, 102, 103, 101, 102, 1)
+            ]
+            report = scanner.build_recommendation_history_report(
+                {"PF_TESTUSD":{"last":"110","open24h":"100"}},
+                now=datetime(2026,12,14,18,0,tzinfo=ZoneInfo("Asia/Tehran")),
+                archive_root=archive_root,
+                candle_fetch=lambda symbol, timeframe: candles,
+                output_root=test_root/"out"
+            )
+            self.assertIn("PF_TESTUSD", report)
+            self.assertIn("قیمت کشف 100", report)
+            self.assertIn("قیمت فعلی 110", report)
+            self.assertIn("روزانه +10.00%", report)
+            self.assertIn("ساعتی +7.84%", report)
+            self.assertIn("🟩 PF_TESTUSD | BUY", report)
+            self.assertIn("🟥 PF_TESTUSD | SELL", report)
+            self.assertEqual(len(list((test_root/"out").rglob("*.txt"))),1)
         finally:
             import shutil
             shutil.rmtree(test_root, ignore_errors=True)
+
+    def test_telegram_callback_is_acknowledged_before_action_processing(self):
+        control = TelegramControl()
+        control.chat = "123"
+        calls = []
+        control.api = lambda method, params=None, files=None: calls.append((method, params))
+        control.handle({
+            "callback_query":{
+                "id":"callback-1",
+                "data":"s5_recs",
+                "message":{"chat":{"id":123}}
+            }
+        })
+        self.assertEqual(calls[0][0], "answerCallbackQuery")
+        self.assertTrue(control.recommendations.is_set())
+        self.assertEqual(calls[1][0], "sendMessage")
