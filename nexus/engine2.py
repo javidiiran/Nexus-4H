@@ -858,10 +858,10 @@ def _asset_score(asset: dict[str, Any], max_quote_volume: float,
     daily = asset.get("daily_trend") or {}
     tfs = asset.get("timeframes") or {}
     h1, h4 = tfs.get("1h") or {}, tfs.get("4h") or {}
-    # Discovery direction comes from BTC daily permission. The asset's 1h
+    # Discovery direction comes from BTC 4H permission. The asset's 1h
     # direction is allowed to be countertrend: that is often the correction
     # leg we need to see reach its own S/R before reversing. Its 4h direction
-    # remains the higher-timeframe directional confirmation.
+    # is considered only as soft ranking confluence.
     direction = (
         direction_override if _directional(direction_override)
         else h1.get("direction", "unknown")
@@ -1206,13 +1206,13 @@ class TrendIntelligenceEngine:
 
         def preliminary_direction(asset: dict[str, Any]) -> str:
             tfs = asset.get("timeframes") or {}
-            h1, h4 = tfs.get("1h") or {}, tfs.get("4h") or {}
-            # Do not require the 1h correction leg to already point in the
-            # eventual trade direction. Scan it continuously; 4h confirms the            # BTC-4H side, while 1h OHLCV locates the correction/SR/trigger.
+            h1 = tfs.get("1h") or {}
+            # BTC 4H direction alone defines the permitted side.
+            # Candidate 1h OHLCV is required for swing-zone discovery; candidate
+            # 4h direction is not used to pre-exclude an otherwise valid asset.
             if h1.get("status") != "ok":
                 return "unknown"
-            direction = h4.get("direction")
-            return direction if _directional(direction) else "unknown"
+            return btc_direction if _directional(btc_direction) else "unknown"
 
         # Keep evaluating the full available universe on every Engine 1
         # handoff. BTC 4H direction still defines the permitted side, but
@@ -1408,7 +1408,8 @@ class TrendIntelligenceEngine:
                 "asset_4h_role": "soft_ranking_confluence_only",
                 "entry_timeframe_owner": "engine3",
                 "ranking_priority": [
-                    "BTC_4h_direction_and_stage_gate_plus_asset_4h_direction_alignment",
+                    "BTC_4H_direction_and_stage_market_permission_only",
+                    "asset_4h_directional_confluence_soft_score",
                     "active_multi_day_1h_clustered_resistance_or_support_zone_test_within_0.35_ATR",
                     "1h_price_MACD_RSI_DI_continuation_readings_diagnostic_only",
                     "BTC_1h_level_and_reversal_timing_alarm_soft_rank_only_never_blocks_scan",
@@ -1419,8 +1420,7 @@ class TrendIntelligenceEngine:
                     "liquidity_and_technical_rating_tiebreakers",
                 ],
                 "excluded_conditions": [
-                    "btc_4h_gate_closed", "asset_4h_direction_opposes_btc_4h_soft_only_not_excluded",
-                    "missing_active_multi_day_1h_support_resistance_zone",
+                    "btc_4h_gate_closed", "missing_active_multi_day_1h_support_resistance_zone",
 
                     "insufficient_1h_data", "missing_live_price",
                 ],
