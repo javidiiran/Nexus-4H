@@ -142,6 +142,24 @@ class AutomaticSignalGateTests(unittest.TestCase):
         self.assertIsNone(_swing_persistence_setup(asset, "bullish", stored))
 
 
+    def test_engine3_deferred_pivot_box_is_accepted_and_preserved_without_quote(self):
+        stored = {
+            "pivot_timeframe": "engine3",
+            "price_box_atr_timeframe": "1h",
+            "allowed_price_box_low": 100.0,
+            "allowed_price_box_high": 102.0,
+        }
+        missing = _swing_persistence_setup({}, "bullish", stored)
+        self.assertIsNotNone(missing)
+        self.assertEqual(missing["price_check_status"], "unavailable_preserved")
+        inside = _swing_persistence_setup({"last_price": 101.0}, "bullish", stored)
+        self.assertIsNotNone(inside)
+        self.assertEqual(inside["pivot_timeframe"], "engine3")
+        self.assertEqual(inside["price_check_status"], "inside_original_1h_swing_box")
+        outside = _swing_persistence_setup({"last_price": 102.5}, "bullish", stored)
+        self.assertIsNone(outside)
+
+
     @patch("nexus.independent_runner.utc_now", return_value=datetime(2026, 12, 16, 12, 5, tzinfo=timezone.utc))
     def test_final_signal_time_is_rendered_in_tehran_with_elapsed_age(self, now):
         local_time, age = _signal_time_details("2026-12-16T12:00:00+00:00")
@@ -438,6 +456,7 @@ class AutomaticSignalGateTests(unittest.TestCase):
         self.assertFalse(kept["latest_evaluation_eligible"])
         self.assertTrue(kept["retention_override"])
         self.assertEqual(documents[-1]["newly_selected_count"], 0)
+        send.assert_not_called()
 
     @patch("nexus.independent_runner.send_telegram", return_value=True)
     @patch("nexus.independent_runner.save_json")
@@ -856,18 +875,17 @@ class AutomaticSignalGateTests(unittest.TestCase):
     })
     @patch("nexus.independent_runner._btc_three_state", return_value="bearish")
     @patch("nexus.independent_runner.MarketIntelligenceEngine")
-    def test_engine1_notifies_actual_daily_direction_change_without_touching_filters(
+    def test_engine1_records_btc_direction_change_silently_without_telegram(
         self, engine_class, direction, summary, load, save, send, dispatch
     ):
         engine_class.return_value.run.return_value = {"generated_at": "2026-12-16T00:00:00+00:00"}
         run_engine1_cycle("token", "owner/repo")
-        send.assert_called_once()
-        message = send.call_args.args[0]
-        self.assertIn("جهت قبلی BTC: صعودی ← جهت جدید: نزولی", message)
-        self.assertIn("این اعلان فقط اطلاع‌رسانی تغییر جهت روزانه BTC است", message)
+        send.assert_not_called()
         state_writes = [call.args[1] for call in save.call_args_list
                         if call.args[0].endswith("engine1_state.json")]
         self.assertEqual(state_writes[-1]["last_btc_regime_key"], "bearish")
+        self.assertFalse(state_writes[-1]["last_notification_delivered"])
+        self.assertTrue(state_writes[-1]["last_notification_suppressed"])
         dispatch.assert_called_once_with("token", "owner/repo", force_reselect=False)
 
     @patch("nexus.independent_runner.requests.post")
