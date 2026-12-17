@@ -878,7 +878,7 @@ def _asset_score(asset: dict[str, Any], max_quote_volume: float,
     if not _directional(direction):
         rejects.append("no_permitted_daily_market_direction")
     if h4.get("direction") != direction:
-        rejects.append("4h_does_not_confirm_btc_daily_direction")
+        rejects.append("4h_does_not_confirm_btc_4h_direction")
     if price is None or price <= 0:
         rejects.append("live_price_unavailable")
 
@@ -1138,7 +1138,7 @@ def _asset_score(asset: dict[str, Any], max_quote_volume: float,
 
 
 class TrendIntelligenceEngine:
-    """Engine 2 discovery: BTC daily gate, 1h/4h trend and multi-day 1h S/R zones."""
+    """Engine 2 discovery: BTC 4H gate, 1h/4h trend and multi-day 1h S/R zones."""
 
     @staticmethod
     def _btc_gate(context: dict[str, Any]) -> dict[str, Any]:
@@ -1165,9 +1165,9 @@ class TrendIntelligenceEngine:
         if age_ms is None or age_ms < -5 * 60 * 1000 or age_ms > 8 * 3600 * 1000:
             reasons.append("btc_4h_data_stale")
 
-        if daily.get("late_or_extended") is True or stage in ("late", "late_or_extended"):
+        if four_hour.get("late_or_extended") is True or stage in ("late", "late_or_extended"):
             reasons.append("btc_4h_trend_is_late")
-        elif daily.get("range_like") is True or stage in ("range", "range_or_choppy", "neutral"):
+        elif four_hour.get("range_like") is True or stage in ("range", "range_or_choppy", "neutral"):
             reasons.append("btc_4h_is_neutral_or_range")
         elif stage not in ("developing", "persistent"):
             reasons.append("btc_4h_trend_stage_unavailable")
@@ -1176,17 +1176,19 @@ class TrendIntelligenceEngine:
         stage_fa = {
             "developing": "ابتدای روند",
             "persistent": "وسط روند",
+            "late": "انتهای روند",
             "late_or_extended": "انتهای روند",
+            "transition": "گذار / روند نامطمئن",
             "range_or_choppy": "رنج",
             "neutral": "خنثی",
         }.get(stage, "نامشخص")
-        consistency = _number(daily.get("directional_consistency_7d"))
+        trend_score = _number(four_hour.get("trend_score"))
         return {
             "active": not reasons,
             "direction": direction if direction in ("bullish", "bearish") else None,
             "stage": stage,
             "stage_fa": stage_fa,
-            "confidence": round(consistency * 100.0, 1) if consistency is not None else None,
+            "confidence": round(min(99.0, abs(trend_score)), 1) if trend_score is not None else None,
             "timeframe": "4h",
             "last_closed_candle_time": last_closed,
             "rejection_reasons": reasons,
