@@ -109,5 +109,44 @@ class ReportingRegressionTests(unittest.TestCase):
         self.assertNotIn("RSI", report)
 
 
+    def test_report_header_orders_permission_then_btc_daily_4h_1h(self):
+        from main import format_btc_regime_report_lines, format_final_direction_permission_lines
+
+        btc = {
+            "daily_trend": {"direction": "bearish", "trend_stage": "persistent"},
+            "regime": {"1h": {"direction": "bullish", "stage": "early"},
+                       "4h": {"direction": "bearish", "stage": "middle"}},
+        }
+        gate = {"active": True, "direction": "bullish", "timeframe": "1h",
+                "stage": "early", "stage_fa": "ابتدای روند"}
+        permission = format_final_direction_permission_lines(gate)[0]
+        trends = format_btc_regime_report_lines(btc)
+        self.assertIn("جهت مجاز نهایی برای کل فهرست: صعودی", permission)
+        self.assertIn("مجوز یک‌ساعته BTC: فعال", permission)
+        self.assertEqual(len(trends), 3)
+        self.assertIn("روند روزانه BTC: نزولی | مرحله: میانه روند سالم", trends[0])
+        self.assertIn("روند چهارساعته BTC: نزولی | مرحله: میانه روند سالم", trends[1])
+        self.assertIn("روند یک‌ساعته BTC: صعودی | مرحله: ابتدای روند", trends[2])
+
+    def test_four_hour_permission_stage_is_reported_from_four_hour_gate_snapshot(self):
+        from main import format_btc_regime_report_lines, format_final_direction_permission_lines
+
+        btc = {
+            "daily_trend": {"direction": "bearish", "trend_stage": "persistent"},
+            "four_hour_trend": {"direction": "neutral", "trend_stage": "transition",
+                                "trend_stage_fa": "گذار / بدون روند معتبر"},
+            "regime": {"1h": {"direction": "bullish", "stage": "early"},
+                       "4h": {"direction": "bearish", "stage": "middle"}},
+        }
+        gate = {"active": False, "direction": None, "timeframe": "4h",
+                "stage": "transition", "stage_fa": "گذار / روند نامطمئن"}
+        permission = format_final_direction_permission_lines(gate)[0]
+        trends = format_btc_regime_report_lines(btc)
+        self.assertIn("جهت مجاز نهایی برای کل فهرست: بدون جهت مجاز", permission)
+        self.assertIn("مجوز چهارساعته BTC: بسته", permission)
+        self.assertIn("روند چهارساعته BTC: خنثی | مرحله: گذار / بدون روند معتبر", trends[1])
+        self.assertIn("روند یک‌ساعته BTC: صعودی | مرحله: ابتدای روند", trends[2])
+
+
 if __name__ == "__main__":
     unittest.main()
