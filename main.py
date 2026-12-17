@@ -243,6 +243,8 @@ def build_telegram_report(ranked: dict[str, Any], six_tf: dict[str, dict[str, An
     btc = (market_context or {}).get("btc") or {}
     btc_four_hour = btc.get("four_hour_trend") or {}
     permitted_direction = btc_four_hour.get("direction")
+    permitted_direction_fa = {"bullish": "صعودی", "bearish": "نزولی"}.get(permitted_direction, "نامشخص")
+    permitted_stage_fa = btc_four_hour.get("trend_stage_fa", btc_four_hour.get("trend_stage", "نامشخص"))
     if permitted_direction in ("bullish", "bearish"):
         selected = [x for x in selected if x.get("direction") == permitted_direction]
     else:
@@ -251,7 +253,7 @@ def build_telegram_report(ranked: dict[str, Any], six_tf: dict[str, dict[str, An
     lines = [
         "🧠 NEXUS FUTURES | گزارش مغز روند",
         *format_btc_regime_report_lines(btc),
-        f"مجوز اسکن موتور دوم بر اساس روند ۴ساعته BTC: {("صعودی" if permitted_direction == "bullish" else "نزولی" if permitted_direction == "bearish" else "نامشخص")} | مرحله: {btc_four_hour.get("trend_stage_fa", btc_four_hour.get("trend_stage", "نامشخص"))}",
+        f"مجوز اسکن موتور دوم بر اساس روند ۴ساعته BTC: {permitted_direction_fa} | مرحله: {permitted_stage_fa}",
         "━━ بیت‌کوین (BTC) ━━",
         format_market_asset_summary("PF_XBTUSD", btc, six_tf),
         "━━ طلا (XAUT) ━━",
