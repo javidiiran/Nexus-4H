@@ -599,9 +599,7 @@ def _candidate_key(item: dict[str, Any]) -> str:
 def _candidate_swing_box_status(candidate: dict[str, Any], live_price: Any) -> bool | None:
     """Return whether a live quote remains inside the candidate's immutable multi-day 1h swing box."""
     setup = candidate.get("swing_setup") or {}
-    timeframe = setup.get("pivot_timeframe") if isinstance(setup, dict) else None
     if (not isinstance(setup, dict)
-            or timeframe != "1h"
             or setup.get("price_box_atr_timeframe") != "1h"):
         return None
     try:
@@ -1023,18 +1021,6 @@ def run_engine2_cycle(token: str, repository: str) -> None:
             asset = next((value for source_key, value in context_assets.items()
                           if str((value or {}).get("symbol") or source_key).strip().upper()
                           == str(old.get("symbol") or "").strip().upper()), None)
-        # A changed or neutral 1H/4H direction invalidates the incumbent.
-        # Missing/unknown data does not re-run admission filters; the immutable
-        # The immutable multi-day 1h price box remains the persistence test until direction is readable.
-        asset_timeframes = (asset or {}).get("timeframes") or {}
-        asset_h1_direction = (asset_timeframes.get("1h") or {}).get("direction")
-        asset_h4_direction = (asset_timeframes.get("4h") or {}).get("direction")
-        if any(
-            value not in (None, "", "unknown", old_direction)
-            for value in (asset_h1_direction, asset_h4_direction)
-        ):
-            blocked.pop(key, None)
-            continue
         live_swing = _swing_persistence_setup(asset, old_direction, old.get("swing_setup"))
         if live_swing is None:
             # Block only when the current discovery pass still proposes the
