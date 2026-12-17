@@ -1,0 +1,1938 @@
+import json
+import copy
+import unittest
+from datetime import datetime, timedelta, timezone
+from unittest.mock import patch
+
+from nexus import independent_runner as runner
+
+from nexus.independent_runner import (
+    TRIGGERED_BASKET_TTL_SECONDS,
+    MAX_ACTIVE_CANDIDATES,
+    MAX_ENGINE1_AGE_SECONDS,
+    INTERVALS,
+    _rank_active_candidates,
+    _swing_persistence_setup,
+    _candidate_key,
+    _candidate_swing_box_status,
+    _signal_key,
+    _signal_cooldown_active,
+    _is_final_signal_resolution,
+    _pending_trigger_basket_is_active,
+    _dispatch_engine2_refill,
+    _btc_final_signal_gate,
+    _btc_three_state,
+    _btc_regime_transition_changed,
+    run_engine1_cycle,
+    run_engine2_cycle,
+    send_telegram,
+    _telegram_inline_keyboard,
+    _deliver_pending_signal_events,
+    _engine2_watchlist_report,
+    _signal_message,
+    _signal_time_details,
+    engine1_snapshot_is_fresh,
+    engine2_handoff_is_fresh,
+    live_entry_confirmed,
+    run_engine3_cycle,
+    supplement_missing_engine1_futures_data,
+)
+
+
+class AutomaticSignalGateTests(unittest.TestCase):
+    def test_engine3_status_writer_skips_clock_and_price_only_changes(self):
+        old_signature = runner._LAST_ENGINE3_STATUS_SIGNATURE
+        old_published_at = runner._LAST_ENGINE3_STATUS_PUBLISHED_AT
+        try:
+            runner._LAST_ENGINE3_STATUS_SIGNATURE = None
+            runner._LAST_ENGINE3_STATUS_PUBLISHED_AT = 0.0
+            status = {
+                "checked_at": "t1", "candidate_count": 1,
+                "source_engine2_generated_at": "engine2-1",
+                "plans": [{
+                    "candidate_id": "candidate-1", "symbol": "PF_TESTUSD",
+                    "direction": "bullish", "status": "waiting_confirmation",
+                    "live_price": 100.0,
+                    "condition_status": {"btc_direction_matches": True},
+                }],
+            }
+            with patch.object(runner, "save_json") as save:
+                self.assertTrue(runner._save_engine3_status_if_due(
+                    status, "token", "owner/repo", "status"
+                ))
+                clock_and_price_only = json.loads(json.dumps(status))
+                clock_and_price_only["checked_at"] = "t2"
+                clock_and_price_only["plans"][0]["live_price"] = 101.0
+                self.assertFalse(runner._save_engine3_status_if_due(
+                    clock_and_price_only, "token", "owner/repo", "status"
+                ))
+                actionable_change = json.loads(json.dumps(clock_and_price_only))
+                actionable_change["plans"][0]["status"] = "setup_ready"
+                self.assertTrue(runner._save_engine3_status_if_due(
+                    actionable_change, "token", "owner/repo", "status"
+                ))
+                runner._LAST_ENGINE3_STATUS_PUBLISHED_AT = 0.0
+                self.assertTrue(runner._save_engine3_status_if_due(
+                    actionable_change, "token", "owner/repo", "status"
+                ))
+                self.assertEqual(save.call_count, 3)
+        finally:
+            runner._LAST_ENGINE3_STATUS_SIGNATURE = old_signature
+            runner._LAST_ENGINE3_STATUS_PUBLISHED_AT = old_published_at
+
+    def test_engine3_state_writer_skips_updated_at_only_changes(self):
+        previous = {
+            "schema_version": "nexus.engine3.state.v1",
+            "updated_at": "t1", "resolved_candidates": {},
+            "candidate_windows": {},
+        }
+        changed_clock = dict(previous, updated_at="t2")
+        with patch.object(runner, "save_json") as save:
+            self.assertFalse(runner._save_engine3_state_if_changed(
+                changed_clock, previous, "token", "owner/repo", "state"
+            ))
+            changed_state = dict(changed_clock, candidate_windows={"candidate-1": {"symbol": "PF_TESTUSD"}})
+            self.assertTrue(runner._save_engine3_state_if_changed(
+                changed_state, previous, "token", "owner/repo", "state"
+            ))
+            save.assert_called_once()
+
+    def test_legacy_15m_pivot_cannot_admit_or_retain_engine2_candidate(self):
+        asset = {
+            "last_price": 101.0,
+            "timeframes": {
+                "15m": {"status": "ok", "atr14": 2.0, "swing_trigger": {
+                    "qualified": True, "pivot_price": 100.0,
+                    "pivot_age_bars": 4, "pivot_shape": "higher_low",
+                }},
+            },
+        }
+        self.assertIsNone(_swing_persistence_setup(asset, "bullish"))
+
+    def test_legacy_15m_box_is_not_retained_without_a_valid_1h_zone(self):
+        asset = {
+            "last_price": 101.0,
+            "timeframes": {"15m": {"status": "ok", "atr14": 2.0}},
+        }
+        old_box = {
+            "allowed_price_box_low": 99.0,
+            "allowed_price_box_high": 103.0,
+            "pivot_timeframe": "15m",
+            "price_box_atr_timeframe": "15m",
+        }
+        result = _swing_persistence_setup(asset, "bullish", old_box)
+        self.assertIsNone(result)
+
+    def test_incumbent_persistence_uses_only_immutable_1h_box(self):
+        asset = {
+            "last_price": 101.0,
+            "timeframes": {"15m": {"status": "broken"}, "30m": {"status": "broken"}},
+        }
+        stored = {
+            "allowed_price_box_low": 100.0,
+            "allowed_price_box_high": 102.0,
+            "pivot_timeframe": "1h",
+            "price_box_atr_timeframe": "1h",
+        }
+        result = _swing_persistence_setup(asset, "bullish", stored)
+        self.assertIsNotNone(result)
+        self.assertEqual(result["pivot_timeframe"], "1h")
+        self.assertEqual(result["price_check_status"], "inside_original_1h_swing_box")
+        asset["last_price"] = 102.5
+        self.assertIsNone(_swing_persistence_setup(asset, "bullish", stored))
+
+
+    @patch("nexus.independent_runner.utc_now", return_value=datetime(2026, 12, 16, 12, 5, tzinfo=timezone.utc))
+    def test_final_signal_time_is_rendered_in_tehran_with_elapsed_age(self, now):
+        local_time, age = _signal_time_details("2026-12-16T12:00:00+00:00")
+        self.assertEqual(local_time, "2026-12-16 15:30:00")
+        self.assertIn("5 دقیقه و 0 ثانیه", age)
+        self.assertIn("تازه", age)
+
+    @patch("nexus.independent_runner.utc_now", return_value=datetime(2026, 12, 16, 12, 31, tzinfo=timezone.utc))
+    def test_final_signal_older_than_thirty_minutes_is_explicitly_flagged(self, now):
+        local_time, age = _signal_time_details("2026-12-16T12:00:00+00:00")
+        self.assertEqual(local_time, "2026-12-16 15:30:00")
+        self.assertIn("⚠️", age)
+        self.assertIn("سیگنال قدیمی است", age)
+
+    def test_engine3_refresh_interval_matches_full_twenty_candidate_cycle(self):
+        self.assertEqual(INTERVALS["engine3"], 30)
+
+    def test_candidate_rows_use_source_key_and_allow_duplicate_symbols(self):
+        first = {"symbol": "PF_DUPUSD", "source_key": "daily_basket", "direction": "bullish"}
+        second = {"symbol": "PF_DUPUSD", "source_key": "weekly_basket", "direction": "bullish"}
+        self.assertNotEqual(_candidate_key(first), _candidate_key(second))
+        self.assertEqual(_signal_key(first), _signal_key(second))
+
+    def test_duplicate_signal_cooldown_is_exactly_one_hour_and_directional(self):
+        now = datetime(2026, 12, 16, 12, 0, tzinfo=timezone.utc)
+        events = [{
+            "symbol": "PF_DUPUSD", "direction": "bullish",
+            "signal_at": (now - timedelta(minutes=59)).isoformat(),
+        }]
+        self.assertTrue(_signal_cooldown_active(events, "PF_DUPUSD", "bullish", now))
+        self.assertFalse(_signal_cooldown_active(events, "PF_DUPUSD", "bearish", now))
+        events[0]["signal_at"] = (now - timedelta(hours=1)).isoformat()
+        self.assertFalse(_signal_cooldown_active(events, "PF_DUPUSD", "bullish", now))
+
+    def test_only_final_signal_resolution_blocks_same_symbol_and_direction(self):
+        self.assertTrue(_is_final_signal_resolution({
+            "symbol": "PF_TESTUSD", "direction": "bullish", "reason": "signal_issued",
+        }))
+        self.assertTrue(_is_final_signal_resolution({
+            "symbol": "PF_TESTUSD", "direction": "bullish", "reason": "signal_already_archived",
+        }))
+        for reason in (
+            "engine3_invalidated", "five_hour_engine3_entry_window_expired",
+            "btc_final_direction_mismatch", "insufficient_data", "no_setup",
+        ):
+            self.assertFalse(_is_final_signal_resolution({
+                "symbol": "PF_TESTUSD", "direction": "bullish", "reason": reason,
+            }), reason)
+
+    def test_engine2_fetches_missing_engine1_fields_from_kraken_futures(self):
+        complete = {
+            "data_status": "ok", "last_price": 100.0,
+            "timeframes": {"1h": {"status": "ok"}, "4h": {"status": "ok"}},
+            "daily_trend": {"status": "ok", "direction": "bullish"},
+            "derivatives": {"quote_volume_24h": 1000000.0},
+        }
+        context = {
+            "btc": copy.deepcopy(complete),
+            "assets": {"PF_TESTUSD": {"data_status": "candle_fetch_failed_or_empty"}},
+        }
+        supplemental = {
+            "data_status": "ok", "last_price": 12.5, "last_price_source": "last",
+            "last_closed_price": 12.4, "last_closed_candle_ms": 123,
+            "closed_1h_candles": 100, "closed_4h_candles": 60,
+            "timeframes": {"1h": {"status": "ok", "direction": "bullish"},
+                           "4h": {"status": "ok", "direction": "bullish"}},
+            "daily_trend": {"status": "ok", "direction": "bullish", "adx14": 30.0},
+            "derivatives": {"quote_volume_24h": 5000000.0},
+        }
+        with patch("nexus.independent_runner.KrakenPublicClient") as client_class, \
+             patch("nexus.independent_runner._closed_candles", return_value=[]), \
+             patch("nexus.independent_runner._snapshot", return_value=supplemental):
+            client = client_class.return_value
+            client.get_perpetual_tickers.return_value = [
+                {"symbol": "PF_XBTUSD"}, {"symbol": "PF_TESTUSD"}
+            ]
+            client.get_many_1h.return_value = ({}, [])
+            client.get_many_4h.return_value = ({}, [])
+            client.get_many_1d.return_value = ({}, [])
+            metadata = supplement_missing_engine1_futures_data(context)
+        self.assertEqual(metadata["attempted"], 1)
+        self.assertEqual(metadata["updated"], 1)
+        self.assertEqual(context["assets"]["PF_TESTUSD"]["timeframes"]["1h"]["direction"], "bullish")
+        self.assertEqual(context["assets"]["PF_TESTUSD"]["daily_trend"]["adx14"], 30.0)
+        self.assertEqual(context["assets"]["PF_TESTUSD"]["derivatives"]["quote_volume_24h"], 5000000.0)
+        self.assertEqual(context["futures_fallback"]["source"], "Kraken Futures")
+
+    def test_engine2_does_not_make_futures_fallback_requests_when_engine1_is_complete(self):
+        complete = {
+            "data_status": "ok", "last_price": 100.0,
+            "timeframes": {"1h": {"status": "ok"}, "4h": {"status": "ok"}},
+            "daily_trend": {"status": "ok", "direction": "bearish"},
+            "derivatives": {"quote_volume_24h": 1000000.0},
+        }
+        context = {"btc": copy.deepcopy(complete), "assets": {"PF_TESTUSD": copy.deepcopy(complete)}}
+        with patch("nexus.independent_runner.KrakenPublicClient") as client_class:
+            metadata = supplement_missing_engine1_futures_data(context)
+        client_class.assert_not_called()
+        self.assertEqual(metadata["attempted"], 0)
+        self.assertEqual(metadata["updated"], 0)
+
+    @patch("nexus.independent_runner.requests.post")
+    def test_engine3_can_dispatch_engine2_to_refill_invalidated_candidates(self, post):
+        response = post.return_value
+        response.status_code = 204
+        self.assertTrue(_dispatch_engine2_refill("token", "owner/repo"))
+        post.assert_called_once()
+        args, kwargs = post.call_args
+        self.assertEqual(args[0], "https://api.github.com/repos/owner/repo/actions/workflows/nexus-engine2.yml/dispatches")
+        self.assertEqual(kwargs["json"], {"ref": "main"})
+        self.assertEqual(kwargs["timeout"], 30)
+
+    @patch("nexus.independent_runner.requests.post")
+    def test_engine1_package_dispatches_engine2_with_force_reselect_only_when_requested(self, post):
+        post.return_value.status_code = 204
+        self.assertTrue(_dispatch_engine2_refill("token", "owner/repo", force_reselect=True))
+        self.assertEqual(
+            post.call_args.kwargs["json"],
+            {"ref": "main", "inputs": {"force_reselect": "true"}},
+        )
+
+    def test_engine3_receives_at_most_the_final_twenty_engine2_candidates(self):
+        self.assertEqual(MAX_ACTIVE_CANDIDATES, 20)
+
+    def test_engine2_snapshot_freshness_matches_fifteen_minute_agreement(self):
+        self.assertEqual(MAX_ENGINE1_AGE_SECONDS, 15 * 60)
+        self.assertEqual(INTERVALS["engine1"], 10 * 60)
+
+    def test_engine1_snapshot_freshness_allows_small_clock_skew_only(self):
+        now = datetime.now(timezone.utc)
+        self.assertTrue(engine1_snapshot_is_fresh(
+            {"generated_at": (now - timedelta(minutes=14)).isoformat()}, now
+        ))
+        self.assertTrue(engine1_snapshot_is_fresh(
+            {"generated_at": (now + timedelta(minutes=1)).isoformat()}, now
+        ))
+        self.assertFalse(engine1_snapshot_is_fresh(
+            {"generated_at": (now + timedelta(minutes=6)).isoformat()}, now
+        ))
+        self.assertFalse(engine1_snapshot_is_fresh(
+            {"generated_at": (now - timedelta(minutes=31)).isoformat()}, now
+        ))
+        self.assertFalse(engine1_snapshot_is_fresh({}, now))
+
+    def test_engine2_handoff_requires_fresh_engine2_and_engine1_snapshots(self):
+        now = datetime.now(timezone.utc)
+        current = now.isoformat()
+        fresh = {
+            "generated_at": current,
+            "source_engine1_generated_at": current,
+            "source_engine1_fresh": True,
+        }
+        self.assertTrue(engine2_handoff_is_fresh(fresh, now))
+        self.assertFalse(engine2_handoff_is_fresh({**fresh, "source_engine1_fresh": False}, now))
+        self.assertTrue(engine2_handoff_is_fresh({**fresh, "generated_at": (now - timedelta(minutes=29)).isoformat()}, now))
+        self.assertFalse(engine2_handoff_is_fresh({**fresh, "generated_at": (now - timedelta(minutes=31)).isoformat()}, now))
+        self.assertTrue(engine2_handoff_is_fresh({
+            **fresh,
+            "generated_at": (now + timedelta(minutes=1)).isoformat(),
+            "source_engine1_generated_at": (now + timedelta(minutes=1)).isoformat(),
+        }, now))
+        self.assertFalse(engine2_handoff_is_fresh({
+            **fresh,
+            "generated_at": (now + timedelta(minutes=6)).isoformat(),
+        }, now))
+        self.assertFalse(engine2_handoff_is_fresh({"generated_at": current}, now))
+
+    def test_15m_triggered_confirmation_basket_lifetime_is_one_hour(self):
+        self.assertEqual(TRIGGERED_BASKET_TTL_SECONDS, 60 * 60)
+
+    @patch("nexus.independent_runner.send_telegram", return_value=True)
+    @patch("nexus.independent_runner.save_json")
+    @patch("nexus.independent_runner.TrendIntelligenceEngine")
+    @patch("nexus.independent_runner.supplement_missing_engine1_futures_data", return_value={})
+    @patch("nexus.independent_runner.engine1_snapshot_is_fresh", return_value=True)
+    def test_engine2_preserves_incumbent_inside_fixed_box_when_daily_stage_pauses_new_admissions(
+        self, fresh_check, supplement, engine_class, save, send
+    ):
+        now = datetime.now(timezone.utc)
+        old_candidate = {
+            "candidate_id": "incumbent-1", "source_key": "PF_KEEPUSD",
+            "symbol": "PF_KEEPUSD", "direction": "bullish", "score": 70.0,
+            "swing_setup": {
+                "pivot_timeframe": "1h", "price_box_atr_timeframe": "1h",
+                "allowed_price_box_low": 99.0, "allowed_price_box_high": 101.0,
+            },
+            "components": {"multi_timeframe_adx_er_smoothness": 80.0},
+        }
+        context = {
+            "generated_at": now.isoformat(),
+            "btc": {"four_hour_trend": {
+                "status": "ok", "direction": "bullish", "trend_stage": "persistent",
+                "last_closed_candle_time": int(datetime.now(timezone.utc).timestamp() * 1000) - 4 * 3600 * 1000,
+            }, "daily_trend": {
+                "status": "ok", "direction": "bullish", "trend_stage": "late_or_extended",
+                "last_closed_candle_time": int(now.timestamp() * 1000) - 24 * 3600 * 1000,
+                "late_or_extended": True, "range_like": False,
+            }},
+            "assets": {"PF_KEEPUSD": {
+                "last_price": 100.0,
+                "timeframes": {
+                    "1h": {"direction": "bullish"},
+                    "4h": {"direction": "bullish"},
+                    "technical_rating": {"ratings": {}},
+                },
+            }},
+        }
+        raw_result = {
+            "btc_gate": {"active": False, "direction": "bullish", "stage": "late_or_extended",
+                         "rejection_reasons": ["btc_daily_trend_is_late"]},
+            "selected_top_20": [], "all_asset_evaluations": [],
+            "eligible_count": 0, "universe_count": 1,
+        }
+        engine_class._btc_gate.return_value = raw_result["btc_gate"]
+        engine_class.return_value.run.return_value = raw_result
+        previous = {
+            "btc_4h_direction": "bullish", "btc_daily_direction": "bullish",
+            "btc_gate": {"active": True, "direction": "bullish"},
+            "active_candidates": [old_candidate], "resolved_blocks": {},
+        }
+        with patch("nexus.independent_runner.load_json", side_effect=[
+            (context, "engine1-sha"), (previous, "engine2-sha"),
+            ({"resolved_candidates": {}, "candidate_windows": {}}, "engine3-state-sha"),
+        ]):
+            run_engine2_cycle("token", "owner/repo")
+        documents = [call.args[1] for call in save.call_args_list
+                     if call.args[0] == "data/engine2_candidates.json"]
+        self.assertTrue(documents)
+        self.assertEqual(documents[-1]["selected_count"], 1)
+        self.assertEqual(documents[-1]["selected_top_20"][0]["candidate_id"], "incumbent-1")
+        self.assertTrue(documents[-1]["selected_top_20"][0]["retained"])
+        self.assertEqual(documents[-1]["btc_daily_direction"], "bullish")
+
+    @patch("nexus.independent_runner.send_telegram", return_value=True)
+    @patch("nexus.independent_runner.save_json")
+    @patch("nexus.independent_runner.TrendIntelligenceEngine")
+    @patch("nexus.independent_runner.supplement_missing_engine1_futures_data", return_value={})
+    @patch("nexus.independent_runner.engine1_snapshot_is_fresh", return_value=True)
+    def test_engine2_retains_incumbent_when_admission_checks_fail_but_updates_rank_metrics(
+        self, fresh_check, supplement, engine_class, save, send
+    ):
+        now = datetime.now(timezone.utc)
+        old_candidate = {
+            "candidate_id": "incumbent-rank", "source_key": "PF_KEEPUSD",
+            "symbol": "PF_KEEPUSD", "direction": "bullish", "score": 40.0,
+            "swing_setup": {
+                "pivot_timeframe": "1h", "price_box_atr_timeframe": "1h",
+                "allowed_price_box_low": 99.0, "allowed_price_box_high": 101.0,
+            },
+            "components": {"multi_timeframe_adx_er_smoothness": 30.0},
+        }
+        context = {
+            "generated_at": now.isoformat(),
+            "btc": {"four_hour_trend": {
+                "status": "ok", "direction": "bullish", "trend_stage": "persistent",
+                "last_closed_candle_time": int(datetime.now(timezone.utc).timestamp() * 1000) - 4 * 3600 * 1000,
+            }, "daily_trend": {
+                "status": "ok", "direction": "bullish", "trend_stage": "persistent",
+                "last_closed_candle_time": int(now.timestamp() * 1000) - 24 * 3600 * 1000,
+                "late_or_extended": False, "range_like": False,
+            }},
+            "assets": {"PF_KEEPUSD": {"last_price": 100.0, "timeframes": {
+                "1h": {"direction": "bullish"}, "4h": {"direction": "bullish"},
+            }}},
+        }
+        evaluation = {
+            "source_key": "PF_KEEPUSD", "symbol": "PF_KEEPUSD", "direction": "bullish",
+            "eligible": False, "score": 95.0,
+            "rejection_reasons": ["no_valid_15m_or_30m_swing_at_directional_support_resistance"],
+            "components": {"multi_timeframe_adx_er_smoothness": 90.0},
+            "daily": {"adx14": 35.0}, "hourly": {"direction": "bullish"},
+        }
+        raw_result = {
+            "btc_gate": {"active": True, "direction": "bullish", "stage": "persistent",
+                         "rejection_reasons": []},
+            "selected_top_20": [], "all_asset_evaluations": [evaluation],
+            "eligible_count": 0, "universe_count": 1,
+        }
+        engine_class._btc_gate.return_value = raw_result["btc_gate"]
+        engine_class.return_value.run.return_value = raw_result
+        previous = {"btc_4h_direction": "bullish", "btc_daily_direction": "bullish", "active_candidates": [old_candidate],
+                    "resolved_blocks": {}}
+        with patch("nexus.independent_runner.load_json", side_effect=[
+            (context, "engine1-sha"), (previous, "engine2-sha"),
+            ({"resolved_candidates": {}, "candidate_windows": {}}, "engine3-state-sha"),
+        ]):
+            run_engine2_cycle("token", "owner/repo")
+        documents = [call.args[1] for call in save.call_args_list
+                     if call.args[0] == "data/engine2_candidates.json"]
+        self.assertTrue(documents)
+        kept = documents[-1]["selected_top_20"][0]
+        self.assertEqual(kept["candidate_id"], "incumbent-rank")
+        self.assertEqual(kept["score"], 95.0)
+        self.assertFalse(kept["latest_evaluation_eligible"])
+        self.assertTrue(kept["retention_override"])
+        self.assertEqual(documents[-1]["newly_selected_count"], 0)
+
+    @patch("nexus.independent_runner.send_telegram", return_value=True)
+    @patch("nexus.independent_runner.save_json")
+    @patch("nexus.independent_runner.TrendIntelligenceEngine")
+    @patch("nexus.independent_runner.supplement_missing_engine1_futures_data", return_value={})
+    @patch("nexus.independent_runner.engine1_snapshot_is_fresh", return_value=True)
+    def test_engine2_does_not_readmit_same_zone_after_price_exits_fixed_swing_box(
+        self, fresh_check, supplement, engine_class, save, send
+    ):
+        now = datetime.now(timezone.utc)
+        original_box = {
+            "pivot_timeframe": "1h", "price_box_atr_timeframe": "1h",
+            "allowed_price_box_low": 99.0, "allowed_price_box_high": 101.0,
+            "supply_demand_zone_low": 99.5, "supply_demand_zone_high": 100.5,
+        }
+        old_candidate = {
+            "candidate_id": "box-exit-1", "source_key": "PF_EXITUSD",
+            "symbol": "PF_EXITUSD", "direction": "bullish",
+            "swing_setup": dict(original_box),
+        }
+        context = {
+            "generated_at": now.isoformat(),
+            "btc": {"four_hour_trend": {
+                "status": "ok", "direction": "bullish", "trend_stage": "persistent",
+                "last_closed_candle_time": int(datetime.now(timezone.utc).timestamp() * 1000) - 4 * 3600 * 1000,
+            }, "daily_trend": {
+                "status": "ok", "direction": "bullish", "trend_stage": "persistent",
+                "last_closed_candle_time": int(now.timestamp() * 1000) - 24 * 3600 * 1000,
+                "late_or_extended": False, "range_like": False,
+            }},
+            "assets": {"PF_EXITUSD": {"last_price": 102.0, "timeframes": {
+                "1h": {"direction": "bullish"}, "4h": {"direction": "bullish"},
+            }}},
+        }
+        eligible_again = {
+            "source_key": "PF_EXITUSD", "symbol": "PF_EXITUSD", "direction": "bullish",
+            "eligible": True, "score": 90.0, "swing_setup": dict(original_box),
+        }
+        raw_result = {
+            "btc_gate": {"active": True, "direction": "bullish", "stage": "persistent",
+                         "rejection_reasons": []},
+            "selected_top_20": [eligible_again],
+            "all_asset_evaluations": [eligible_again],
+            "eligible_count": 1, "universe_count": 1,
+        }
+        engine_class._btc_gate.return_value = raw_result["btc_gate"]
+        engine_class.return_value.run.return_value = raw_result
+        previous = {"btc_daily_direction": "bullish", "active_candidates": [old_candidate],
+                    "resolved_blocks": {}}
+        with patch("nexus.independent_runner.load_json", side_effect=[
+            (context, "engine1-sha"), (previous, "engine2-sha"),
+            ({"resolved_candidates": {}, "candidate_windows": {}}, "engine3-state-sha"),
+        ]):
+            run_engine2_cycle("token", "owner/repo")
+        documents = [call.args[1] for call in save.call_args_list
+                     if call.args[0] == "data/engine2_candidates.json"]
+        self.assertTrue(documents)
+        self.assertEqual(documents[-1]["selected_count"], 0)
+        block = documents[-1]["resolved_blocks"]["PF_EXITUSD|bullish"]
+        self.assertEqual(block["reason"], "swing_box_exit")
+
+    @patch("nexus.independent_runner.send_telegram", return_value=True)
+    @patch("nexus.independent_runner.save_json")
+    @patch("nexus.independent_runner.TrendIntelligenceEngine")
+    @patch("nexus.independent_runner.supplement_missing_engine1_futures_data", return_value={})
+    @patch("nexus.independent_runner.engine1_snapshot_is_fresh", return_value=True)
+    def test_engine2_propagates_engine3_live_swing_box_exit_block(
+        self, fresh_check, supplement, engine_class, save, send
+    ):
+        now = datetime.now(timezone.utc)
+        old_box = {
+            "pivot_timeframe": "1h", "price_box_atr_timeframe": "1h",
+            "allowed_price_box_low": 99.0, "allowed_price_box_high": 101.0,
+            "supply_demand_zone_low": 99.5, "supply_demand_zone_high": 100.5,
+        }
+        candidate = {
+            "candidate_id": "exit-from-engine3", "source_key": "PF_EXITUSD",
+            "symbol": "PF_EXITUSD", "direction": "bullish", "score": 80.0,
+            "swing_setup": dict(old_box),
+        }
+        context = {
+            "generated_at": now.isoformat(),
+            "btc": {"four_hour_trend": {
+                "status": "ok", "direction": "bullish", "trend_stage": "persistent",
+                "last_closed_candle_time": int(datetime.now(timezone.utc).timestamp() * 1000) - 4 * 3600 * 1000,
+            }, "daily_trend": {
+                "status": "ok", "direction": "bullish", "trend_stage": "persistent",
+                "last_closed_candle_time": int(now.timestamp() * 1000) - 24 * 3600 * 1000,
+                "late_or_extended": False, "range_like": False,
+            }},
+            "assets": {"PF_EXITUSD": {"last_price": 100.0, "timeframes": {
+                "1h": {"direction": "bullish"}, "4h": {"direction": "bullish"},
+            }}},
+        }
+        raw_result = {
+            "btc_gate": {"active": True, "direction": "bullish", "stage": "persistent",
+                         "rejection_reasons": []},
+            "selected_top_20": [candidate],
+            "all_asset_evaluations": [{
+                key: value for key, value in candidate.items() if key != "candidate_id"
+            } | {"eligible": True}],
+            "eligible_count": 1, "universe_count": 1,
+        }
+        engine_class._btc_gate.return_value = raw_result["btc_gate"]
+        engine_class.return_value.run.return_value = raw_result
+        previous = {"btc_daily_direction": "bullish", "active_candidates": [candidate],
+                    "resolved_blocks": {}}
+        engine3_state = {"resolved_candidates": {
+            "exit-from-engine3": {
+                "symbol": "PF_EXITUSD", "direction": "bullish",
+                "reason": "swing_box_exit",
+                "resolved_at": (now - timedelta(minutes=2)).isoformat(),
+                "swing_setup": dict(old_box),
+            },
+        }, "candidate_windows": {}}
+        with patch("nexus.independent_runner.load_json", side_effect=[
+            (context, "engine1-sha"), (previous, "engine2-sha"),
+            (engine3_state, "engine3-state-sha"),
+        ]):
+            run_engine2_cycle("token", "owner/repo")
+        documents = [call.args[1] for call in save.call_args_list
+                     if call.args[0] == "data/engine2_candidates.json"]
+        self.assertTrue(documents)
+        self.assertEqual(documents[-1]["selected_count"], 0)
+        self.assertEqual(
+            documents[-1]["resolved_blocks"]["PF_EXITUSD|bullish"]["reason"],
+            "swing_box_exit",
+        )
+
+    @patch("nexus.independent_runner.send_telegram", return_value=True)
+    @patch("nexus.independent_runner.save_json")
+    @patch("nexus.independent_runner.TrendIntelligenceEngine")
+    @patch("nexus.independent_runner.supplement_missing_engine1_futures_data", return_value={})
+    @patch("nexus.independent_runner.engine1_snapshot_is_fresh", return_value=True)
+    def test_engine2_allows_reentry_after_a_new_1h_pivot_forms(
+        self, fresh_check, supplement, engine_class, save, send
+    ):
+        now = datetime.now(timezone.utc)
+        old_box = {
+            "pivot_timeframe": "1h", "price_box_atr_timeframe": "1h",
+            "allowed_price_box_low": 99.0, "allowed_price_box_high": 101.0,
+            "supply_demand_zone_low": 99.5, "supply_demand_zone_high": 100.5,
+            "pivot_price": 100.0, "pivot_age_bars": 7,
+        }
+        new_box = dict(old_box, pivot_age_bars=2)
+        evaluation = {
+            "source_key": "PF_EXITUSD", "symbol": "PF_EXITUSD", "direction": "bullish",
+            "eligible": True, "score": 90.0, "swing_setup": new_box,
+        }
+        context = {
+            "generated_at": now.isoformat(),
+            "btc": {"four_hour_trend": {
+                "status": "ok", "direction": "bullish", "trend_stage": "persistent",
+                "last_closed_candle_time": int(datetime.now(timezone.utc).timestamp() * 1000) - 4 * 3600 * 1000,
+            }, "daily_trend": {
+                "status": "ok", "direction": "bullish", "trend_stage": "persistent",
+                "last_closed_candle_time": int(now.timestamp() * 1000) - 24 * 3600 * 1000,
+                "late_or_extended": False, "range_like": False,
+            }},
+            "assets": {"PF_EXITUSD": {"last_price": 100.0, "timeframes": {
+                "1h": {"direction": "bullish"}, "4h": {"direction": "bullish"},
+            }}},
+        }
+        raw_result = {
+            "btc_gate": {"active": True, "direction": "bullish", "stage": "persistent",
+                         "rejection_reasons": []},
+            "selected_top_20": [evaluation], "all_asset_evaluations": [evaluation],
+            "eligible_count": 1, "universe_count": 1,
+        }
+        engine_class._btc_gate.return_value = raw_result["btc_gate"]
+        engine_class.return_value.run.return_value = raw_result
+        previous = {
+            "btc_daily_direction": "bullish", "active_candidates": [],
+            "resolved_blocks": {"PF_EXITUSD|bullish": {
+                "candidate_id": "old-exited-id",
+                "blocked_at": (now - timedelta(minutes=2)).isoformat(),
+                "reason": "swing_box_exit", "swing_setup": old_box,
+            }},
+        }
+        with patch("nexus.independent_runner.load_json", side_effect=[
+            (context, "engine1-sha"), (previous, "engine2-sha"),
+            ({"resolved_candidates": {}, "candidate_windows": {}}, "engine3-state-sha"),
+        ]):
+            run_engine2_cycle("token", "owner/repo")
+        documents = [call.args[1] for call in save.call_args_list
+                     if call.args[0] == "data/engine2_candidates.json"]
+        self.assertTrue(documents)
+        self.assertEqual(documents[-1]["selected_count"], 1)
+        self.assertEqual(documents[-1]["selected_top_20"][0]["swing_setup"]["pivot_age_bars"], 2)
+
+    @patch("nexus.independent_runner.send_telegram", return_value=True)
+    @patch("nexus.independent_runner.save_json")
+    @patch("nexus.independent_runner.TrendIntelligenceEngine")
+    @patch("nexus.independent_runner.supplement_missing_engine1_futures_data", return_value={})
+    @patch("nexus.independent_runner.engine1_snapshot_is_fresh", return_value=True)
+    def test_engine2_drops_incumbent_when_btc_4h_direction_changes(
+        self, fresh_check, supplement, engine_class, save, send
+    ):
+        now = datetime.now(timezone.utc)
+        old_candidate = {
+            "candidate_id": "incumbent-2", "source_key": "PF_OLDUSD",
+            "symbol": "PF_OLDUSD", "direction": "bullish",
+            "swing_setup": {
+                "pivot_timeframe": "1h", "price_box_atr_timeframe": "1h",
+                "allowed_price_box_low": 99.0, "allowed_price_box_high": 101.0,
+            },
+        }
+        context = {
+            "generated_at": now.isoformat(),
+            "btc": {"four_hour_trend": {
+                "status": "ok", "direction": "bearish", "trend_stage": "persistent",
+                "last_closed_candle_time": int(datetime.now(timezone.utc).timestamp() * 1000) - 4 * 3600 * 1000,
+            }, "daily_trend": {
+                "status": "ok", "direction": "bearish", "trend_stage": "persistent",
+                "last_closed_candle_time": int(now.timestamp() * 1000) - 24 * 3600 * 1000,
+                "late_or_extended": False, "range_like": False,
+            }},
+            "assets": {"PF_OLDUSD": {"last_price": 100.0, "timeframes": {
+                "1h": {"direction": "bullish"}, "4h": {"direction": "bullish"},
+            }}},
+        }
+        raw_result = {
+            "btc_gate": {"active": True, "direction": "bearish", "stage": "persistent",
+                         "rejection_reasons": []},
+            "selected_top_20": [], "all_asset_evaluations": [],
+            "eligible_count": 0, "universe_count": 1,
+        }
+        engine_class._btc_gate.return_value = raw_result["btc_gate"]
+        engine_class.return_value.run.return_value = raw_result
+        previous = {"btc_daily_direction": "bullish", "active_candidates": [old_candidate],
+                    "resolved_blocks": {}}
+        with patch("nexus.independent_runner.load_json", side_effect=[
+            (context, "engine1-sha"), (previous, "engine2-sha"),
+            ({"resolved_candidates": {}, "candidate_windows": {}}, "engine3-state-sha"),
+        ]):
+            run_engine2_cycle("token", "owner/repo")
+        documents = [call.args[1] for call in save.call_args_list
+                     if call.args[0] == "data/engine2_candidates.json"]
+        self.assertTrue(documents)
+        self.assertEqual(documents[-1]["selected_count"], 0)
+        self.assertEqual(documents[-1]["active_candidates"], [])
+
+    @patch("nexus.independent_runner.send_telegram", return_value=True)
+    @patch("nexus.independent_runner.save_json")
+    @patch("nexus.independent_runner.TrendIntelligenceEngine")
+    @patch("nexus.independent_runner.supplement_missing_engine1_futures_data", return_value={})
+    @patch("nexus.independent_runner.engine1_snapshot_is_fresh", return_value=True)
+    def test_engine2_drops_triggered_candidate_when_it_falls_outside_latest_top20(
+        self, fresh_check, supplement, engine_class, save, send
+    ):
+        now = datetime.now(timezone.utc)
+        candidate = {
+            "candidate_id": "triggered-outside-top20",
+            "symbol": "PF_TRIGGERUSD", "direction": "bearish",
+            "score": 55.0, "hourly": {"four_hour_direction": "bearish"},
+            # The ordinary five-hour window has already expired, but
+            # this later 15M trigger has its own one-hour confirmation window.
+            "first_seen_at": (now - timedelta(hours=6)).isoformat(),
+            "expires_at": now.timestamp() - 60 * 60,
+        }
+        pending = {
+            "started_at": (now - timedelta(minutes=10)).isoformat(),
+            "expires_at": now.timestamp() + 50 * 60,
+            "direction": "bearish",
+        }
+        context = {
+            "generated_at": now.isoformat(),
+            "assets": {"PF_TRIGGERUSD": {
+                "technical_rating": {"ratings": {}},
+                "timeframes": {"4h": {"direction": "bearish"}},
+            }},
+            "btc": {},
+        }
+        raw_result = {
+            "btc_gate": {"active": True, "direction": "bearish", "stage": "early"},
+            "selected_top_20": [],
+            "all_asset_evaluations": [],
+            "eligible_count": 0, "universe_count": 1,
+        }
+        engine_class._btc_gate.return_value = raw_result["btc_gate"]
+        engine_class.return_value.run.return_value = raw_result
+        previous = {"active_candidates": [candidate], "resolved_blocks": {}}
+        engine3_state = {"resolved_candidates": {}, "candidate_windows": {
+            candidate["candidate_id"]: {"first_seen_at": candidate["first_seen_at"],
+                "expires_at": candidate["expires_at"], "pending_15m_trigger": pending}
+        }}
+        with patch("nexus.independent_runner.load_json", side_effect=[
+            (context, "engine1-sha"), (previous, "engine2-sha"),
+            (engine3_state, "engine3-state-sha"),
+        ]):
+            run_engine2_cycle("token", "owner/repo")
+        documents = [call.args[1] for call in save.call_args_list
+                     if call.args[0] == "data/engine2_candidates.json"]
+        self.assertTrue(documents)
+        self.assertEqual(documents[-1]["selected_count"], 0)
+        self.assertEqual(documents[-1]["selected_top_20"], [])
+        self.assertEqual(documents[-1]["active_candidates"], [])
+
+    def test_triggered_candidate_stays_active_outside_top20_only_for_one_hour(self):
+        started = datetime.now(timezone.utc) - timedelta(minutes=20)
+        window = {"pending_15m_trigger": {
+            "started_at": started.isoformat(),
+            "expires_at": started.timestamp() + 2 * 60 * 60,
+            "direction": "bearish",
+        }}
+        self.assertTrue(_pending_trigger_basket_is_active(
+            window, "bearish", datetime.now(timezone.utc).timestamp()
+        ))
+        self.assertAlmostEqual(
+            window["pending_15m_trigger"]["expires_at"],
+            started.timestamp() + 60 * 60,
+            delta=0.01,
+        )
+        self.assertFalse(_pending_trigger_basket_is_active(
+            window, "bullish", datetime.now(timezone.utc).timestamp()
+        ))
+        self.assertFalse(_pending_trigger_basket_is_active(
+            window, "bearish", started.timestamp() + 60 * 60 + 1
+        ))
+
+    def test_retained_candidates_keep_engine2_composite_score_priority(self):
+        candidates = [
+            {"symbol": "PF_HIGH_SCORE", "score": 98.0, "quote_volume_24h": 100,
+             "components": {"multi_timeframe_adx_er_smoothness": 55.0,
+                            "zone_quality": 10.0, "zone_freshness": 5.0}},
+            {"symbol": "PF_BEST_TREND", "score": 62.0, "quote_volume_24h": 50,
+             "components": {"multi_timeframe_adx_er_smoothness": 88.0,
+                            "zone_quality": 8.0, "zone_freshness": 4.0}},
+            {"symbol": "PF_SECOND_TREND", "score": 78.0, "quote_volume_24h": 200,
+             "components": {"multi_timeframe_adx_er_smoothness": 72.0,
+                            "zone_quality": 12.0, "zone_freshness": 6.0}},
+        ]
+        ranked = _rank_active_candidates(candidates)
+        self.assertEqual([x["symbol"] for x in ranked],
+                         ["PF_HIGH_SCORE", "PF_SECOND_TREND", "PF_BEST_TREND"])
+        self.assertEqual([x["rank"] for x in ranked], [1, 2, 3])
+
+
+    def plan(self, **updates):
+        value = {
+            "status": "waiting_confirmation",
+            "15m_trigger": {"confirmed": True},
+            "5m_alignment": {"confirmed": True},
+            "1m_macd_alignment": {"confirmed": True},
+            "entry_setup_confirmed": True,
+            "legacy_setup_ready": True,
+            "entry_zone": {"low": 99.5, "high": 100.5},
+        }
+        value.update(updates)
+        return value
+
+    def test_signal_requires_three_triggers_legacy_setup_and_live_entry_zone(self):
+        self.assertTrue(live_entry_confirmed(self.plan(), 100.0))
+        self.assertFalse(live_entry_confirmed(self.plan(), None))
+        self.assertFalse(live_entry_confirmed(self.plan(), 101.0))
+
+    def test_no_signal_when_any_one_of_three_technical_confirmations_is_missing(self):
+        for key in ("15m_trigger", "5m_alignment", "1m_macd_alignment"):
+            plan = self.plan()
+            plan[key] = {"confirmed": False}
+            self.assertFalse(live_entry_confirmed(plan, 100.0), key)
+
+    def test_live_price_stop_target_reward_risk_and_btc_are_not_additional_signal_gates(self):
+        plan = self.plan(
+            stop_loss=None, targets={}, side="short",
+            signal_gate_status="waiting_for_final_btc_gate",
+            btc_final_check={"allowed": False},
+            entry_zone={"low": 500.0, "high": 501.0},
+        )
+        self.assertTrue(live_entry_confirmed(plan, 500.5))
+
+
+    def test_btc_market_state_uses_daily_direction_and_lifecycle_only(self):
+        def context(direction, stage="persistent", status="ok"):
+            return {"btc": {"four_hour_trend": {
+                "status": "ok", "direction": "bullish", "trend_stage": "persistent",
+                "last_closed_candle_time": int(datetime.now(timezone.utc).timestamp() * 1000) - 4 * 3600 * 1000,
+            }, "daily_trend": {
+                "status": status, "direction": direction,
+                "trend_stage": stage,
+                "last_closed_candle_time": int(datetime.now(timezone.utc).timestamp() * 1000) - 24 * 3600 * 1000,
+                "range_like": stage == "range_or_choppy",
+                "late_or_extended": stage == "late_or_extended",
+            }, "regime_analysis": {"timeframes": {
+                "1h": {"status": "ok", "direction": "bearish", "stage": "late"},
+                "4h": {"status": "ok", "direction": "bullish", "stage": "range"},
+            }}}}
+        self.assertEqual(_btc_three_state(context("bullish")), "bullish")
+        self.assertEqual(_btc_three_state(context("bearish")), "bearish")
+        self.assertEqual(_btc_three_state(context("neutral", "neutral")), "neutral")
+        # Stage/gate closure must not overwrite the actual daily direction.
+        self.assertEqual(_btc_three_state(context("bullish", "range_or_choppy")), "bullish")
+        self.assertEqual(_btc_three_state(context("bearish", "late_or_extended")), "bearish")
+        self.assertEqual(_btc_three_state(context("unknown")), "unknown")
+        self.assertEqual(_btc_three_state(context("bullish", status="unavailable")), "unknown")
+
+    def test_btc_transition_notice_only_triggers_on_regime_nature_change(self):
+        # Legacy tuple/list keys may contain stage and gate fields; those must be ignored.
+        self.assertFalse(_btc_regime_transition_changed(
+            ["bullish", "bullish", "bullish", "early", "middle", True], "bullish"
+        ))
+        self.assertTrue(_btc_regime_transition_changed("bullish", "bearish"))
+        self.assertTrue(_btc_regime_transition_changed("bearish", "range"))
+        self.assertTrue(_btc_regime_transition_changed("range", "bullish"))
+        self.assertTrue(_btc_regime_transition_changed("bullish", "neutral"))
+        self.assertTrue(_btc_regime_transition_changed(None, "bearish"))
+        self.assertFalse(_btc_regime_transition_changed("bullish", "unknown"))
+
+    @patch("nexus.independent_runner._dispatch_engine2_refill", return_value=True)
+    @patch("nexus.independent_runner.send_telegram", return_value=True)
+    @patch("nexus.independent_runner.save_json")
+    @patch("nexus.independent_runner.load_json", return_value=({"last_btc_regime_key": "bullish"}, "state-sha"))
+    @patch("nexus.independent_runner._btc_summary", return_value={
+        "direction_fa": "نزولی", "stage_fa": "ابتدای روند", "scan_allowed": True,
+        "scan_reasons_fa": [],
+    })
+    @patch("nexus.independent_runner._btc_three_state", return_value="bearish")
+    @patch("nexus.independent_runner.MarketIntelligenceEngine")
+    def test_engine1_notifies_actual_daily_direction_change_without_touching_filters(
+        self, engine_class, direction, summary, load, save, send, dispatch
+    ):
+        engine_class.return_value.run.return_value = {"generated_at": "2026-12-16T00:00:00+00:00"}
+        run_engine1_cycle("token", "owner/repo")
+        send.assert_called_once()
+        message = send.call_args.args[0]
+        self.assertIn("جهت قبلی BTC: صعودی ← جهت جدید: نزولی", message)
+        self.assertIn("این اعلان فقط اطلاع‌رسانی تغییر جهت روزانه BTC است", message)
+        state_writes = [call.args[1] for call in save.call_args_list
+                        if call.args[0].endswith("engine1_state.json")]
+        self.assertEqual(state_writes[-1]["last_btc_regime_key"], "bearish")
+        dispatch.assert_called_once_with("token", "owner/repo", force_reselect=False)
+
+    @patch("nexus.independent_runner.requests.post")
+    def test_automatic_telegram_alerts_include_all_scanner_buttons(self, post):
+        post.return_value.status_code = 200
+        post.return_value.json.return_value = {"ok": True, "result": {}}
+        with patch.dict("os.environ", {
+            "TELEGRAM_BOT_TOKEN": "test-token", "TELEGRAM_CHAT_ID": "123"
+        }):
+            self.assertTrue(send_telegram("BTC daily direction changed"))
+        payload = post.call_args.kwargs["json"]
+        self.assertEqual(payload["reply_markup"], _telegram_inline_keyboard())
+        self.assertEqual(
+            [row[0]["callback_data"] for row in payload["reply_markup"]["inline_keyboard"]],
+            ["market_report", "show_top20", "entry_points", "full_scan", "signal_archive"],
+        )
+        post.reset_mock()
+        with patch.dict("os.environ", {
+            "TELEGRAM_BOT_TOKEN": "test-token", "TELEGRAM_CHAT_ID": "123"
+        }):
+            self.assertTrue(send_telegram("Signal report body", include_menu=False))
+        self.assertNotIn("reply_markup", post.call_args.kwargs["json"])
+
+    def test_engine2_watchlist_report_includes_full_btc_and_xaut_rows(self):
+        ratings = {tf: "BULLISH" for tf in ("5m", "15m", "30m", "1h", "4h", "1d")}
+        btc = {"symbol": "PF_XBTUSD", "data_status": "ok", "last_price": 90000,
+               "daily_trend": {"direction": "bullish", "trend_stage": "developing", "return_24h_pct": 2.0},
+               "timeframes": {"1h": {"trend_score": 70, "momentum_pct": {"1bar": 0.5}}},
+               "technical_rating": {"ratings": ratings}}
+        xaut = {"symbol": "PF_XAUTUSD", "data_status": "ok", "last_price": 2600,
+                "daily_trend": {"direction": "bearish", "trend_stage": "persistent", "return_24h_pct": -1.0},
+                "timeframes": {"1h": {"trend_score": -65, "momentum_pct": {"1bar": -0.3}}},
+                "technical_rating": {"ratings": {tf: "BEARISH" for tf in ratings}}}
+        report = _engine2_watchlist_report({
+            "btc_gate": {"active": True, "direction": "bullish", "stage_fa": "ابتدای روند"},
+            "market_context": {"btc": btc, "assets": {"PF_XAUTUSD": xaut}},
+            "active_candidates": [],
+        })
+        self.assertIn("🟢 PF_XBTUSD | رشد روزانه: +2.00% | رشد ساعتی: +0.50%", report)
+        self.assertIn("🔴 PF_XAUTUSD | رشد روزانه: -1.00% | رشد ساعتی: -0.30%", report)
+        self.assertIn("Technical Rating ALL [5m,15m,30m,1h,4h,1d]: 🟢🟢🟢🟢🟢🟢", report)
+        self.assertNotIn("5m=صعودی", report)
+        self.assertIn("روند روزانه BTC: صعودی | مرحله: ابتدای روند", report)
+
+    def test_signal_message_contains_btc_gold_and_asset_market_blocks(self):
+        snapshot = {"data_status": "ok", "symbol": "PF_XBTUSD", "live_price_at_signal": 100.0,
+                    "timeframes": {}, "daily_trend": {"direction": "bullish"}}
+        event = {
+            "symbol": "PF_TESTUSD", "direction": "bullish", "candidate_score": 81.5, "signal_at": "now",
+            "live_price": 100.0, "entry_price": 99.0, "entry_zone": {"low": 98.8, "high": 99.2},
+            "stop_loss": 97.0, "targets": {"tp1": 102.0}, "risk_pct_price": 2.0,
+            "recommended_leverage": 10.0, "margin_loss_pct_at_recommended_leverage": 20.0,
+            "trigger": "pullback", "entry_confluence_score": 4,
+            "entry_setup_confirmed": True,
+            "volume_ratio_5m": 1.35, "volume_confirmation_floor": 0.75,
+            "volume_ratio_15m": 1.60, "volume_participation_15m_confirmed": True,
+            "risk_reward": {"tp1": 1.8}, "nearest_target_reward_risk": 1.8,
+            "minimum_signal_reward_risk": 1.0,
+            "planned_entry": 99.0, "planned_entry_zone": {"low": 98.8, "high": 99.2},
+            "five_minute_trend_confirmed": True, "five_minute_volume_confirmed": True,
+            "entry_confluence_checks": {"macd": True, "sqzmom": True},
+            "macd_confirmation": "momentum_rising", "sqzmom_confirmation": "histogram_rising",
+            "btc_final_check": {"allowed": True, "reason": "btc_daily_direction_and_phase_confirmed",
+                                "btc_daily_direction": "bullish", "btc_daily_stage": "middle"},
+            "technical_rating": {"5m": "BULLISH", "15m": "NEUTRAL", "30m": "BEARISH",
+                                 "1h": "BULLISH", "4h": "BULLISH", "1d": "BEARISH"},
+            "btc_market": snapshot,
+            "gold_market": {**snapshot, "symbol": "PF_XAUTUSD"},
+            "asset_market": {**snapshot, "symbol": "PF_TESTUSD"},
+        }
+        message = _signal_message(event)
+        self.assertIn("🟢 PF_TESTUSD | رشد روزانه: ناموجود | رشد ساعتی: ناموجود", message)
+        self.assertNotIn("امتیاز:", message)
+        self.assertNotIn("81.5/100", message)
+        self.assertIn("🟢🟡🔴", message)
+        self.assertIn("بیت‌کوین", message)
+        self.assertIn("طلا / XAUT", message)
+        self.assertNotIn("ارز سیگنال", message)
+        self.assertIn("مجوز نهایی BTC بر اساس جهت روزانه: تأیید شد", message)
+        self.assertIn("حجم 5M: 1.35x میانگین (اطلاعاتی؛ شرط مستقل صدور سیگنال نیست)", message)
+        self.assertIn("حجم تریگر 15M: 1.60x میانگین | مشارکت در امتیاز تریگر: بله", message)
+        self.assertIn("نسبت سود به ریسک هدف‌ها: TP1 1.80R", message)
+        self.assertIn("محدوده مرجع اولیه: 98.8 تا 99.2", message)
+        self.assertIn("وضعیت تأیید ستاپ موتور سوم: تکمیل شده", message)
+        self.assertIn("مرحله: middle", message)
+        self.assertNotIn("SQZMOM", message)
+        self.assertNotIn("MACD", message)
+        self.assertNotIn("RSI", message)
+        self.assertNotIn("SMC", message)
+        self.assertNotIn("ADX", message)
+        self.assertNotIn("ATR", message)
+        self.assertNotIn("محرک ورود:", message)
+
+    def _run_btc_final_gate(self, profile=None, direction="bullish", stale_hours=24):
+        from unittest.mock import Mock
+        client = Mock()
+        now_ms = int(datetime.now(timezone.utc).timestamp() * 1000)
+        closed_1d = [{"time": now_ms - int(stale_hours * 3600 * 1000),
+                      "close": 100.0, "high": 101.0, "low": 99.0} for _ in range(90)]
+        client.get_candles.return_value = closed_1d
+        profile = profile or {"status": "ok", "direction": "bullish", "trend_stage": "persistent",
+                              "range_like": False, "late_or_extended": False}
+        with patch("nexus.independent_runner._closed_candles", return_value=closed_1d):
+            with patch("nexus.engine1._daily_trend_profile", return_value=profile):
+                return _btc_final_signal_gate(client, direction)
+
+    def test_btc_final_gate_uses_daily_direction_only_even_in_late_or_range_phase(self):
+        result = self._run_btc_final_gate(direction="bullish")
+        self.assertTrue(result["allowed"])
+        self.assertEqual(result["btc_daily_direction"], "bullish")
+        self.assertEqual(result["btc_daily_stage"], "persistent")
+
+    def test_btc_final_gate_rejects_daily_direction_change(self):
+        result = self._run_btc_final_gate(
+            profile={"status": "ok", "direction": "bearish", "trend_stage": "persistent",
+                     "range_like": False, "late_or_extended": False}, direction="bullish")
+        self.assertFalse(result["allowed"])
+        self.assertEqual(result["reason"], "btc_daily_direction_changed_or_unconfirmed")
+
+    def test_btc_final_gate_ignores_phase_but_requires_daily_direction_match(self):
+        for stage in ("late_or_extended", "range_or_choppy", "unknown"):
+            result = self._run_btc_final_gate(profile={
+                "status": "ok", "direction": "bullish", "trend_stage": stage,
+                "range_like": stage == "range_or_choppy",
+                "late_or_extended": stage == "late_or_extended",
+            })
+            self.assertTrue(result["allowed"], stage)
+        neutral = self._run_btc_final_gate(profile={
+            "status": "ok", "direction": "neutral", "trend_stage": "neutral",
+        })
+        self.assertFalse(neutral["allowed"])
+
+    def test_btc_final_gate_rejects_stale_daily_data(self):
+        result = self._run_btc_final_gate(stale_hours=72)
+        self.assertFalse(result["allowed"])
+        self.assertEqual(result["reason"], "btc_daily_data_stale")
+
+    @patch("nexus.independent_runner.EntryTradePlanner")
+    @patch("nexus.independent_runner.save_json")
+    @patch("nexus.independent_runner.send_telegram", return_value=True)
+    def test_engine3_never_plans_from_a_stale_engine2_handoff(self, send, save, planner_class):
+        candidate = {"candidate_id": "stale-1", "symbol": "PF_TESTUSD", "direction": "bearish"}
+        stale = (datetime.now(timezone.utc) - timedelta(minutes=31)).isoformat()
+        with patch("nexus.independent_runner.load_json", side_effect=[
+            ({
+                "selected_top_20": [candidate],
+                "generated_at": stale,
+                "source_engine1_generated_at": stale,
+                "source_engine1_fresh": True,
+                "btc_gate": {"active": True, "direction": "bearish", "stage": "early"},
+            }, "engine2-sha"),
+            ({"events": []}, "archive-sha"),
+        ]):
+            run_engine3_cycle("token", "owner/repo")
+        planner_class.assert_not_called()
+        send.assert_not_called()
+        statuses = [call.args[1] for call in save.call_args_list
+                    if call.args[0] == "data/engine3_status.json"]
+        self.assertEqual(statuses[-1]["reason"], "engine2_handoff_stale")
+        self.assertEqual(statuses[-1]["paused_candidate_count"], 1)
+        self.assertEqual(statuses[-1]["plans"], [])
+
+    @patch("nexus.independent_runner._load_ticker_prices", return_value={"PF_EXITUSD": 102.0})
+    @patch("nexus.independent_runner.EntryTradePlanner")
+    @patch("nexus.independent_runner.save_json")
+    @patch("nexus.independent_runner.send_telegram", return_value=True)
+    def test_engine3_immediately_invalidates_candidate_when_live_price_exits_1h_swing_box(
+        self, send, save, planner_class, prices
+    ):
+        now = datetime.now(timezone.utc).isoformat()
+        candidate = {
+            "candidate_id": "exit-live-1", "symbol": "PF_EXITUSD",
+            "direction": "bullish", "score": 80.0,
+            "swing_setup": {
+                "pivot_timeframe": "1h", "price_box_atr_timeframe": "1h",
+                "allowed_price_box_low": 99.0, "allowed_price_box_high": 101.0,
+                "supply_demand_zone_low": 99.5, "supply_demand_zone_high": 100.5,
+            },
+        }
+        planner_class.return_value.run.return_value = {"plans": [{
+            "symbol": "PF_EXITUSD", "direction": "bullish",
+            "status": "waiting_confirmation", "signal_gate_status": "waiting_for_15m_trigger",
+            "15m_trigger": {"confirmed": True, "checks": {}},
+            "5m_alignment": {"confirmed": False, "checks": {}},
+            "1m_macd_alignment": {"confirmed": False},
+            "entry_setup_confirmed": False, "entry": 100.0, "stop_loss": 98.0,
+            "targets": {"tp1": 105.0},
+        }]}
+        old_signature = runner._LAST_ENGINE3_STATUS_SIGNATURE
+        old_published = runner._LAST_ENGINE3_STATUS_PUBLISHED_AT
+        runner._LAST_ENGINE3_STATUS_SIGNATURE = None
+        runner._LAST_ENGINE3_STATUS_PUBLISHED_AT = 0.0
+        try:
+            with patch("nexus.independent_runner.load_json", side_effect=[
+                ({"generated_at": now, "source_engine1_generated_at": now,
+                  "source_engine1_fresh": True, "selected_top_20": [candidate],
+                  "btc_gate": {"active": True, "direction": "bullish", "stage": "persistent"}},
+                 "engine2-sha"),
+                ({"events": []}, "archive-sha"),
+                ({"resolved_candidates": {}, "candidate_windows": {}}, "state-sha"),
+            ]):
+                run_engine3_cycle("token", "owner/repo")
+        finally:
+            runner._LAST_ENGINE3_STATUS_SIGNATURE = old_signature
+            runner._LAST_ENGINE3_STATUS_PUBLISHED_AT = old_published
+        state_docs = [call.args[1] for call in save.call_args_list
+                      if call.args[0] == "data/engine3_state.json"]
+        status_docs = [call.args[1] for call in save.call_args_list
+                       if call.args[0] == "data/engine3_status.json"]
+        self.assertTrue(state_docs)
+        self.assertEqual(state_docs[-1]["candidate_windows"], {})
+        resolved = state_docs[-1]["resolved_candidates"]["exit-live-1"]
+        self.assertEqual(resolved["reason"], "swing_box_exit")
+        self.assertEqual(resolved["swing_setup"], candidate["swing_setup"])
+        self.assertTrue(status_docs)
+        self.assertEqual(status_docs[-1]["plans"][0]["status"], "invalidated")
+        self.assertEqual(status_docs[-1]["plans"][0]["signal_gate_status"], "swing_box_exit")
+        send.assert_not_called()
+
+    @patch("nexus.independent_runner._load_ticker_prices", return_value={})
+    @patch("nexus.independent_runner.EntryTradePlanner")
+    @patch("nexus.independent_runner.save_json")
+    @patch("nexus.independent_runner.send_telegram", return_value=True)
+    def test_engine3_keeps_planning_all_candidates_when_btc_gate_is_closed(self, send, save, planner_class, prices):
+        candidate = {"candidate_id": "paused-1", "symbol": "PF_TESTUSD", "direction": "bearish"}
+        planner_class.return_value.run.return_value = {"plans": [{
+            "symbol": "PF_TESTUSD", "direction": "bearish",
+            "status": "waiting_confirmation",
+            "signal_gate_status": "waiting_for_15m_trigger",
+            "15m_trigger": {"confirmed": False},
+            "5m_alignment": {"confirmed": False},
+            "1m_macd_alignment": {"confirmed": False},
+        }]}
+        with patch(
+            "nexus.independent_runner.load_json",
+            side_effect=[
+                ({"generated_at": datetime.now(timezone.utc).isoformat(),
+                  "source_engine1_generated_at": datetime.now(timezone.utc).isoformat(),
+                  "source_engine1_fresh": True, "selected_top_20": [candidate],
+                  "btc_gate": {"active": False, "direction": None, "stage": "range"}},
+                 "engine2-sha"),
+                ({"events": []}, "archive-sha"),
+                ({"resolved_candidates": {}}, "state-sha"),
+            ],
+        ):
+            run_engine3_cycle("token", "owner/repo")
+        planner_class.return_value.run.assert_called_once()
+        saved_status = [
+            call.args[1] for call in save.call_args_list
+            if call.args[0] == "data/engine3_status.json"
+        ]
+        self.assertEqual(len(saved_status), 1)
+        self.assertEqual(saved_status[0]["candidate_count"], 1)
+        self.assertEqual(len(saved_status[0]["plans"]), 1)
+        self.assertFalse(saved_status[0]["plans"][0]["condition_status"]["btc_daily_gate_active"])
+
+    def test_live_1h_swing_box_status_uses_immutable_candidate_bounds(self):
+        candidate = {"swing_setup": {
+            "pivot_timeframe": "1h", "price_box_atr_timeframe": "1h",
+            "allowed_price_box_low": 99.0, "allowed_price_box_high": 101.0,
+        }}
+        self.assertTrue(_candidate_swing_box_status(candidate, 100.0))
+        self.assertFalse(_candidate_swing_box_status(candidate, 102.0))
+        self.assertIsNone(_candidate_swing_box_status(candidate, None))
+        self.assertIsNone(_candidate_swing_box_status({"swing_setup": {
+            "pivot_timeframe": "15m",
+            "price_box_atr_timeframe": "15m",
+            "allowed_price_box_low": 99.0, "allowed_price_box_high": 101.0,
+        }}, 100.0))
+
+    @patch("nexus.independent_runner.EntryTradePlanner")
+    @patch("nexus.independent_runner.save_json")
+    @patch("nexus.independent_runner.send_telegram", return_value=True)
+    def test_engine3_does_not_reprocess_candidates_already_resolved(self, send, save, planner_class):
+        candidate = {"candidate_id": "resolved-1", "symbol": "PF_TESTUSD", "direction": "bullish"}
+        planner_class.return_value.run.return_value = {"plans": [{
+            "symbol": "PF_TESTUSD", "direction": "bullish", "status": "setup_ready",
+        }]}
+        with patch(
+            "nexus.independent_runner.load_json",
+            side_effect=[
+                ({"generated_at": datetime.now(timezone.utc).isoformat(),
+                  "source_engine1_generated_at": datetime.now(timezone.utc).isoformat(),
+                  "source_engine1_fresh": True, "selected_top_20": [candidate], "btc_gate": {"active": True, "direction": "bullish"}}, "engine2-sha"),
+                ({"events": []}, "archive-sha"),
+                ({"resolved_candidates": {"resolved-1": {
+                    "symbol": "PF_TESTUSD", "direction": "bullish",
+                    "reason": "engine3_invalidated", "resolved_at": datetime.now(timezone.utc).isoformat(),
+                }}, "candidate_windows": {"resolved-1": {"expires_at": datetime.now(timezone.utc).timestamp()+60}},
+                 }, "state-sha"),
+            ],
+        ):
+            run_engine3_cycle("token", "owner/repo")
+        planner_class.return_value.run.assert_called_once()
+        send.assert_not_called()
+        statuses = [call.args[1] for call in save.call_args_list
+                    if call.args[0] == "data/engine3_status.json"]
+        self.assertEqual(statuses[-1]["candidate_count"], 1)
+        self.assertEqual(statuses[-1]["plans"][0]["status"], "invalidated")
+
+    @patch("nexus.independent_runner._load_ticker_prices", return_value={"PF_TESTUSD": 102.0})
+    @patch("nexus.independent_runner.EntryTradePlanner")
+    @patch("nexus.independent_runner.save_json")
+    @patch("nexus.independent_runner.send_telegram", return_value=True)
+    def test_archived_signal_keeps_final_entry_and_confirmation_facts_in_latest_report(
+        self, send, save, planner_class, prices
+    ):
+        now = datetime.now(timezone.utc)
+        candidate = {
+            "candidate_id": "archived-signal-1", "symbol": "PF_TESTUSD",
+            "direction": "bullish", "expires_at": now.timestamp() + 3600,
+        }
+        planner_class.return_value.run.return_value = {"plans": [{
+            "symbol": "PF_TESTUSD", "direction": "bullish", "side": "long",
+            "status": "waiting_confirmation",
+            "signal_gate_status": "waiting_for_15m_trigger",
+            "entry_basis": "live_market_price_when_all_conditions_confirmed",
+            "entry": 99.0, "planned_entry": 99.0,
+            "entry_zone": {"low": 98.8, "high": 99.2},
+            "stop_loss": 97.0, "targets": {"tp1": 101.0},
+            "15m_trigger": {"confirmed": False},
+            "5m_alignment": {"confirmed": False},
+            "1m_macd_alignment": {"confirmed": False},
+        }]}
+        archived = {
+            "candidate_id": "archived-signal-1",
+            "symbol": "PF_TESTUSD", "direction": "bullish",
+            "signal_at": (now - timedelta(minutes=5)).isoformat(),
+            "delivery_status": "delivered",
+            "entry_basis": "live_market_price_when_all_conditions_confirmed",
+            "entry_price": 100.0, "live_price": 100.0,
+            "stop_loss": 98.0, "targets": {"tp1": 104.0},
+            "risk_pct_price": 2.0, "recommended_leverage": 10.0,
+            "margin_loss_pct_at_recommended_leverage": 20.0,
+            "15m_trigger": {"confirmed": True},
+            "5m_alignment": {"confirmed": True},
+            "1m_macd_alignment": {"confirmed": True},
+            "btc_gate": {"active": True, "direction": "bullish"},
+            "btc_final_check": {"allowed": True},
+        }
+        snapshots = []
+        def capture_save(path, document, *args, **kwargs):
+            snapshots.append((path, copy.deepcopy(document)))
+        with patch("nexus.independent_runner.load_json", side_effect=[
+            ({"generated_at": now.isoformat(),
+              "source_engine1_generated_at": now.isoformat(),
+              "source_engine1_fresh": True, "selected_top_20": [candidate],
+              "btc_gate": {"active": True, "direction": "bullish"}}, "engine2"),
+            ({"events": [archived]}, "archive"),
+            ({"resolved_candidates": {"archived-signal-1": {
+                "symbol": "PF_TESTUSD", "direction": "bullish",
+                "reason": "signal_issued", "resolved_at": now.isoformat(),
+            }}}, "state"),
+        ]):
+            with patch("nexus.independent_runner.save_json", side_effect=capture_save):
+                run_engine3_cycle("token", "owner/repo")
+        send.assert_not_called()
+        prices.assert_called_once()
+        status_docs = [doc for path, doc in snapshots if path == "data/engine3_status.json"]
+        plan = status_docs[-1]["plans"][0]
+        self.assertEqual(plan["status"], "signal_issued")
+        self.assertEqual(plan["entry"], 100.0)
+        self.assertEqual(plan["live_entry_price"], 100.0)
+        self.assertEqual(plan["stop_loss"], 98.0)
+        self.assertEqual(plan["targets"], {"tp1": 104.0})
+        self.assertTrue(plan["condition_status"]["15m_trigger"])
+        self.assertTrue(plan["condition_status"]["5m_alignment"])
+        self.assertTrue(plan["condition_status"]["1m_macd_alignment"])
+        self.assertTrue(plan["condition_status"]["btc_direction_matches"])
+        self.assertFalse(plan["condition_status"]["live_market_entry_validated"])
+        self.assertTrue(plan["condition_status"]["technical_confirmations_complete"])
+        self.assertEqual(plan["signal_delivery_status"], "delivered")
+        self.assertEqual(status_docs[-1]["signal_count"], 1)
+        self.assertEqual(status_docs[-1]["new_signal_count"], 0)
+
+    @patch("nexus.independent_runner.save_json")
+    def test_engine3_does_not_fall_back_to_noncanonical_active_candidates(self, save):
+        candidate = {"candidate_id": "legacy-only", "symbol": "PF_TESTUSD", "direction": "bullish"}
+        with patch("nexus.independent_runner.load_json", side_effect=[
+            ({"active_candidates": [candidate], "btc_gate": {"active": True, "direction": "bullish"}}, "engine2"),
+            ({"events": []}, "archive"),
+        ]):
+            with patch("nexus.independent_runner.EntryTradePlanner") as planner:
+                run_engine3_cycle("token", "owner/repo")
+        planner.assert_not_called()
+        status = [call.args[1] for call in save.call_args_list if call.args[0] == "data/engine3_status.json"]
+        self.assertEqual(status[-1]["candidate_count"], 0)
+
+    @patch("nexus.independent_runner._load_ticker_prices", return_value={})
+    @patch("nexus.independent_runner.EntryTradePlanner")
+    @patch("nexus.independent_runner.save_json")
+    def test_latest_engine2_handoff_removes_old_five_hour_and_trigger_baskets(
+        self, save, planner_class, prices
+    ):
+        now = datetime.now(timezone.utc)
+        current = {
+            "candidate_id": "still-selected", "symbol": "PF_CURRENTUSD",
+            "direction": "bearish", "expires_at": now.timestamp() + 4 * 60 * 60,
+        }
+        old_id = "removed-from-latest-list"
+        old_window = {
+            "symbol": "PF_OLDUSD", "direction": "bearish",
+            "first_seen_at": (now - timedelta(minutes=30)).isoformat(),
+            "expires_at": now.timestamp() + 4 * 60 * 60,
+            "candidate_snapshot": {
+                "candidate_id": old_id, "symbol": "PF_OLDUSD", "direction": "bearish",
+                "score": 71.0,
+            },
+            "pending_15m_trigger": {
+                "started_at": (now - timedelta(minutes=5)).isoformat(),
+                "expires_at": now.timestamp() + 55 * 60,
+                "direction": "bearish",
+            },
+        }
+        planner_class.return_value.run.return_value = {"plans": []}
+        snapshots = []
+
+        def capture_save(path, document, *args, **kwargs):
+            snapshots.append((path, copy.deepcopy(document)))
+
+        with patch("nexus.independent_runner.load_json", side_effect=[
+            ({"generated_at": now.isoformat(),
+              "source_engine1_generated_at": now.isoformat(),
+              "source_engine1_fresh": True,
+              "selected_top_20": [current],
+              "btc_gate": {"active": True, "direction": "bearish"}}, "engine2"),
+            ({"events": []}, "archive"),
+            ({"resolved_candidates": {}, "candidate_windows": {
+                old_id: old_window,
+                "still-selected": {"first_seen_at": now.isoformat(),
+                                   "expires_at": current["expires_at"]},
+            }}, "state"),
+        ]):
+            with patch("nexus.independent_runner.save_json", side_effect=capture_save):
+                run_engine3_cycle("token", "owner/repo")
+
+        planned = planner_class.return_value.run.call_args.args[0]["selected_top_20"]
+        self.assertEqual([item["candidate_id"] for item in planned], ["still-selected"])
+        state_docs = [doc for path, doc in snapshots if path == "data/engine3_state.json"]
+        self.assertTrue(state_docs)
+        self.assertNotIn(old_id, state_docs[-1]["candidate_windows"])
+        self.assertIn("still-selected", state_docs[-1]["candidate_windows"])
+
+    @patch("nexus.independent_runner._load_ticker_prices", return_value={})
+    @patch("nexus.independent_runner.EntryTradePlanner")
+    @patch("nexus.independent_runner.save_json")
+    def test_reused_candidate_id_cannot_keep_old_symbol_five_hour_or_trigger_basket(
+        self, save, planner_class, prices
+    ):
+        now = datetime.now(timezone.utc)
+        current = {
+            "candidate_id": "reused-id", "symbol": "PF_NEWUSD",
+            "direction": "bearish", "expires_at": now.timestamp() + 4 * 60 * 60,
+        }
+        old_window = {
+            "symbol": "PF_OLDUSD", "direction": "bearish",
+            "first_seen_at": (now - timedelta(minutes=30)).isoformat(),
+            "expires_at": now.timestamp() + 4 * 60 * 60,
+            "pending_15m_trigger": {
+                "started_at": (now - timedelta(minutes=5)).isoformat(),
+                "expires_at": now.timestamp() + 55 * 60,
+                "direction": "bearish",
+            },
+        }
+        planner_class.return_value.run.return_value = {"plans": []}
+        snapshots = []
+
+        def capture_save(path, document, *args, **kwargs):
+            snapshots.append((path, copy.deepcopy(document)))
+
+        with patch("nexus.independent_runner.load_json", side_effect=[
+            ({"generated_at": now.isoformat(),
+              "source_engine1_generated_at": now.isoformat(),
+              "source_engine1_fresh": True,
+              "selected_top_20": [current],
+              "btc_gate": {"active": True, "direction": "bearish"}}, "engine2"),
+            ({"events": []}, "archive"),
+            ({"resolved_candidates": {}, "candidate_windows": {
+                "reused-id": old_window,
+            }}, "state"),
+        ]):
+            with patch("nexus.independent_runner.save_json", side_effect=capture_save):
+                run_engine3_cycle("token", "owner/repo")
+
+        planned = planner_class.return_value.run.call_args.args[0]["selected_top_20"]
+        self.assertEqual([item["symbol"] for item in planned], ["PF_NEWUSD"])
+        state_docs = [doc for path, doc in snapshots if path == "data/engine3_state.json"]
+        self.assertTrue(state_docs)
+        fresh_window = state_docs[-1]["candidate_windows"]["reused-id"]
+        self.assertEqual(fresh_window["symbol"], "PF_NEWUSD")
+        self.assertNotIn("pending_15m_trigger", fresh_window)
+        self.assertNotIn("expires_at", fresh_window)
+
+    @patch("nexus.independent_runner._load_ticker_prices", return_value={})
+    @patch("nexus.independent_runner.EntryTradePlanner")
+    @patch("nexus.independent_runner.save_json")
+    def test_empty_new_engine2_list_keeps_existing_engine3_asset_until_its_own_five_hour_deadline(
+        self, save, planner_class, prices
+    ):
+        now = datetime.now(timezone.utc)
+        first_seen = now - timedelta(hours=2)
+        candidate = {
+            "candidate_id": "retained-window", "symbol": "PF_RETAINUSD",
+            "direction": "bullish", "score": 82.0,
+        }
+        window = {
+            "symbol": "PF_RETAINUSD", "direction": "bullish",
+            "first_seen_at": first_seen.isoformat(),
+            "expires_at": first_seen.timestamp() + 5 * 60 * 60,
+            "candidate_snapshot": candidate,
+        }
+        planner_class.return_value.run.return_value = {"plans": []}
+        snapshots = []
+
+        def capture_save(path, document, *args, **kwargs):
+            snapshots.append((path, copy.deepcopy(document)))
+
+        with patch("nexus.independent_runner.load_json", side_effect=[
+            ({"generated_at": now.isoformat(),
+              "source_engine1_generated_at": now.isoformat(),
+              "source_engine1_fresh": True,
+              "selected_top_20": [],
+              "btc_gate": {"active": True, "direction": "bullish"}}, "engine2"),
+            ({"events": []}, "archive"),
+            ({"resolved_candidates": {}, "candidate_windows": {
+                "retained-window": window,
+            }}, "state"),
+        ]):
+            with patch("nexus.independent_runner.save_json", side_effect=capture_save):
+                run_engine3_cycle("token", "owner/repo")
+
+        planner_class.return_value.run.assert_not_called()
+        state_docs = [doc for path, doc in snapshots if path == "data/engine3_state.json"]
+        self.assertTrue(state_docs)
+        self.assertEqual(state_docs[-1]["candidate_windows"], {})
+
+    @patch("nexus.independent_runner.save_json")
+    @patch("nexus.independent_runner.send_telegram", return_value=True)
+    def test_pending_signal_is_delivered_even_when_engine2_has_no_candidates(self, send, save):
+        pending = {
+            "delivery_status": "pending",
+            "symbol": "PF_TESTUSD",
+            "direction": "bullish",
+            "signal_at": "2026-12-15T12:00:00+00:00",
+        }
+        with patch(
+            "nexus.independent_runner.load_json",
+            side_effect=[
+                ({"selected_top_20": [], "generated_at": datetime.now(timezone.utc).isoformat(),
+                  "source_engine1_generated_at": datetime.now(timezone.utc).isoformat(),
+                  "source_engine1_fresh": True}, "engine2-sha"),
+                ({"events": [pending]}, "archive-sha"),
+                ({"resolved_candidates": {}, "candidate_windows": {
+                    "old-window": {"expires_at": datetime.now(timezone.utc).timestamp() + 3600,
+                                   "pending_15m_trigger": {"direction": "bullish"}}
+                }}, "state-sha"),
+            ],
+        ):
+            run_engine3_cycle("token", "owner/repo")
+        send.assert_called_once()
+        self.assertEqual(pending["delivery_status"], "delivered")
+        self.assertTrue(any(call.args[0] == "data/engine3_signal_archive.json" for call in save.call_args_list))
+
+    @patch("nexus.independent_runner.save_json")
+    @patch("nexus.independent_runner.send_telegram", return_value=True)
+    @patch("nexus.independent_runner.live_entry_confirmed", return_value=True)
+    @patch("nexus.independent_runner._load_ticker_prices", return_value={"PF_TESTUSD": 100.0})
+    @patch("nexus.independent_runner.EntryTradePlanner")
+    def test_three_confirmations_issue_signal_despite_recent_duplicate_when_btc_daily_direction_matches(
+        self, planner_class, prices, confirmed, send, save
+    ):
+        now = datetime.now(timezone.utc)
+        candidate = {
+            "candidate_id": "cooldown-candidate", "symbol": "PF_TESTUSD",
+            "direction": "bullish", "expires_at": now.timestamp() + 3600,
+        }
+        planner_class.return_value.run.return_value = {"plans": [{
+            "symbol": "PF_TESTUSD", "direction": "bullish", "side": "long",
+            "status": "waiting_confirmation", "entry_setup_confirmed": True,
+            "signal_gate_status": "waiting_for_final_btc_gate",
+            "entry": 100.0, "stop_loss": 98.0, "targets": {"tp1": 104.0},
+            "15m_trigger": {"confirmed": True},
+            "5m_alignment": {"confirmed": True},
+            "1m_macd_alignment": {"confirmed": True},
+        }]}
+        recent_event = {
+            "symbol": "PF_TESTUSD", "direction": "bullish",
+            "signal_at": (now - timedelta(minutes=30)).isoformat(),
+            "delivery_status": "delivered",
+        }
+        snapshots = []
+        def capture_save(path, document, *args, **kwargs):
+            snapshots.append((path, copy.deepcopy(document)))
+        with patch("nexus.independent_runner._btc_final_signal_gate", return_value={"allowed": True, "btc_daily_direction": "bullish"}) as btc_gate:
+            with patch("nexus.independent_runner.load_json", side_effect=[
+                ({"generated_at": now.isoformat(),
+                  "source_engine1_generated_at": now.isoformat(),
+                  "source_engine1_fresh": True, "selected_top_20": [candidate],
+                  "btc_gate": {"active": True, "direction": "bearish"}}, "engine2"),
+                ({"events": [recent_event]}, "archive"),
+                ({"events": [recent_event]}, "archive-current"),
+                ({"resolved_candidates": {}}, "state"),
+            ]):
+                with patch("nexus.independent_runner.save_json", side_effect=capture_save):
+                    run_engine3_cycle("token", "owner/repo")
+        confirmed.assert_called_once()
+        prices.assert_called_once()
+        btc_gate.assert_called_once()
+        send.assert_called_once()
+        status_docs = [doc for path, doc in snapshots if path == "data/engine3_status.json"]
+        self.assertEqual(status_docs[-1]["signal_count"], 1)
+        plan = status_docs[-1]["plans"][0]
+        self.assertEqual(plan["signal_gate_status"], "signal_issued")
+        self.assertEqual(plan["status"], "signal_issued")
+
+    @patch("nexus.independent_runner.save_json")
+    @patch("nexus.independent_runner.send_telegram", return_value=True)
+    @patch("nexus.independent_runner.live_entry_confirmed", return_value=True)
+    @patch("nexus.independent_runner._load_ticker_prices", return_value={"PF_TESTUSD": 100.0})
+    @patch("nexus.independent_runner.EntryTradePlanner")
+    def test_duplicate_cooldown_does_not_block_signal_after_three_conditions_and_btc_alignment(
+        self, planner_class, prices, confirmed, send, save
+    ):
+        now = datetime.now(timezone.utc)
+        candidate = {
+            "candidate_id": "cooldown-candidate", "symbol": "PF_TESTUSD",
+            "direction": "bullish", "expires_at": now.timestamp() + 3600,
+        }
+        planner_class.return_value.run.return_value = {"plans": [{
+            "symbol": "PF_TESTUSD", "direction": "bullish", "side": "long",
+            "status": "waiting_confirmation", "entry_setup_confirmed": True,
+            "signal_gate_status": "waiting_for_final_btc_gate",
+            "entry_basis": "live_market_price_when_all_conditions_confirmed",
+            "entry": 100.0, "stop_loss": 98.0, "targets": {"tp1": 103.0},
+            "15m_trigger": {"confirmed": True},
+            "5m_alignment": {"confirmed": True},
+            "1m_macd_alignment": {"confirmed": True},
+        }]}
+        recent_event = {
+            "symbol": "PF_TESTUSD", "direction": "bullish",
+            "signal_at": (now - timedelta(minutes=30)).isoformat(),
+            "delivery_status": "delivered",
+        }
+        snapshots = []
+        def capture_save(path, document, *args, **kwargs):
+            snapshots.append((path, copy.deepcopy(document)))
+        with patch("nexus.independent_runner._btc_final_signal_gate", return_value={"allowed": True}) as btc_gate:
+            with patch("nexus.independent_runner.load_json", side_effect=[
+                ({"generated_at": now.isoformat(),
+                  "source_engine1_generated_at": now.isoformat(),
+                  "source_engine1_fresh": True, "selected_top_20": [candidate],
+                  "btc_gate": {"active": True, "direction": "bullish"}}, "engine2"),
+                ({"events": [recent_event]}, "archive"),
+                ({"events": [recent_event]}, "archive-current"),
+                ({"resolved_candidates": {}}, "state"),
+            ]):
+                with patch("nexus.independent_runner.save_json", side_effect=capture_save):
+                    run_engine3_cycle("token", "owner/repo")
+        confirmed.assert_called_once()
+        prices.assert_called_once()
+        btc_gate.assert_called_once()
+        send.assert_called_once()
+        status_docs = [doc for path, doc in snapshots if path == "data/engine3_status.json"]
+        self.assertEqual(status_docs[-1]["signal_count"], 1)
+        plan = status_docs[-1]["plans"][0]
+        self.assertEqual(plan["signal_gate_status"], "signal_issued")
+        self.assertEqual(plan["status"], "signal_issued")
+
+    @patch("nexus.independent_runner.save_json")
+    @patch("nexus.independent_runner.send_telegram", return_value=True)
+    @patch("nexus.independent_runner.live_entry_confirmed", return_value=True)
+    @patch("nexus.independent_runner.EntryTradePlanner")
+    def test_new_signal_is_sent_in_the_same_engine3_cycle(self, planner_class, confirmed, send, save):
+        now = datetime.now(timezone.utc)
+        candidate = {
+            "candidate_id": "candidate-1",
+            "symbol": "PF_TESTUSD",
+            "direction": "bullish",
+            "technical_rating": {"5m": "BULLISH", "15m": "BEARISH", "30m": "NEUTRAL",
+                                 "1h": "BULLISH", "4h": "BULLISH", "1d": "BEARISH"},
+            "last_selected_at": (now - timedelta(minutes=25)).isoformat(),
+        }
+        planner = planner_class.return_value
+        planner.run.return_value = {"plans": [{
+            "symbol": "PF_TESTUSD",
+            "direction": "bullish",
+            "status": "setup_ready",
+            "entry_status": "entry_zone_reached_waiting_live_confirmation",
+            "side": "long",
+            "entry": 100.0,
+            "entry_zone": {"low": 99.5, "high": 100.5},
+            "stop_loss": 98.0,
+            "targets": {"tp1": 102.0},
+            "risk_pct_price": 2.0,
+            "recommended_leverage": 10.0,
+            "margin_loss_pct_at_recommended_leverage": 20.0,
+            "trigger": "breakout",
+            "volume_ratio_5m": 1.2,
+            "entry_basis": "test",
+            "15m_trigger": {"confirmed": True},
+            "5m_alignment": {"confirmed": True},
+            "1m_macd_alignment": {"confirmed": True},
+        }]}
+        planner.client.get_perpetual_tickers.return_value = [
+            {"symbol": "PF_TESTUSD", "last": 100.0}
+        ]
+        with patch("nexus.independent_runner._btc_final_signal_gate", return_value={"allowed": True}):
+            with patch(
+                "nexus.independent_runner.load_json",
+                side_effect=[
+                    ({"generated_at": datetime.now(timezone.utc).isoformat(),
+                  "source_engine1_generated_at": datetime.now(timezone.utc).isoformat(),
+                  "source_engine1_fresh": True, "selected_top_20": [candidate],
+                      "btc_gate": {"active": True, "direction": "bullish", "stage": "middle"}}, "engine2-sha"),
+                    ({"events": []}, "archive-sha"),
+                    ({"events": []}, "archive-current"),
+                    ({"resolved_candidates": {}, "candidate_windows": {
+                        "candidate-1": {
+                            "pending_15m_trigger": {
+                                "started_at": (now - timedelta(minutes=5)).isoformat(),
+                                "expires_at": (now + timedelta(minutes=55)).timestamp(),
+                                "direction": "bullish",
+                            }
+                        }
+                    }}, "state-sha"),
+                ],
+            ):
+                snapshots = []
+                def capture_save(path, document, *args, **kwargs):
+                    snapshots.append((path, copy.deepcopy(document)))
+                with patch("nexus.independent_runner.save_json", side_effect=capture_save):
+                    run_engine3_cycle("token", "owner/repo")
+        confirmed.assert_called_once()
+        send.assert_called_once()
+        initial_states = [doc for path, doc in snapshots if path == "data/engine3_state.json"]
+        self.assertGreaterEqual(len(initial_states), 1)
+        self.assertIn("candidate-1", initial_states[0]["candidate_windows"])
+        self.assertNotIn("expires_at", initial_states[0]["candidate_windows"]["candidate-1"])
+        self.assertNotIn("expires_at", candidate)
+        status_docs = [doc for path, doc in snapshots if path == "data/engine3_status.json"]
+        self.assertEqual(status_docs[-1]["plans"][0]["technical_rating"], candidate["technical_rating"])
+        self.assertTrue(status_docs[-1]["plans"][0]["live_price_inside_entry_zone"])
+        self.assertEqual(status_docs[-1]["plans"][0]["signal_gate_status"], "signal_issued")
+        self.assertEqual(status_docs[-1]["setup_ready_count"], status_docs[-1]["signal_count"])
+        self.assertEqual(status_docs[-1]["signal_count"], 1)
+        self.assertTrue(status_docs[-1]["plans"][0]["condition_status"]["btc_direction_matches"])
+        self.assertFalse(status_docs[-1]["plans"][0]["condition_status"]["live_market_entry_validated"])
+        self.assertTrue(status_docs[-1]["plans"][0]["condition_status"]["technical_confirmations_complete"])
+        self.assertIn("سیگنال در آرشیو ثبت شده", status_docs[-1]["plans"][0]["signal_gate_reason"])
+        archived_calls = [doc for path, doc in snapshots if path == "data/engine3_signal_archive.json"]
+        self.assertEqual(len(archived_calls), 2)
+        self.assertEqual(archived_calls[0]["events"][0]["delivery_status"], "pending")
+        self.assertEqual(archived_calls[1]["events"][0]["delivery_status"], "delivered")
+
+    @patch("nexus.independent_runner.save_json")
+    @patch("nexus.independent_runner.send_telegram", return_value=True)
+    @patch("nexus.independent_runner._load_ticker_prices", return_value={"PF_TESTUSD": 100.0})
+    @patch("nexus.independent_runner.EntryTradePlanner")
+    def test_old_expired_trigger_latch_does_not_override_rolling_seven_bar_gate(
+        self, planner_class, prices, send, save
+    ):
+        now = datetime.now(timezone.utc)
+        candidate = {
+            "candidate_id": "rolling-seven-bars", "symbol": "PF_TESTUSD",
+            "direction": "bearish", "expires_at": now.timestamp() + 4 * 60 * 60,
+        }
+        planner_class.return_value.run.return_value = {"plans": [{
+            "symbol": "PF_TESTUSD", "direction": "bearish", "status": "waiting_confirmation",
+            "15m_trigger": {"confirmed": False},
+            "5m_alignment": {"confirmed": True},
+            "1m_macd_alignment": {"confirmed": True},
+            "legacy_setup_ready": True,
+            "entry_zone": {"low": 99.5, "high": 100.5},
+        }]}
+        snapshots = []
+        def capture_save(path, document, *args, **kwargs):
+            snapshots.append((path, copy.deepcopy(document)))
+        with patch("nexus.independent_runner.load_json", side_effect=[
+            ({"generated_at": now.isoformat(),
+              "source_engine1_generated_at": now.isoformat(),
+              "source_engine1_fresh": True, "selected_top_20": [candidate]}, "engine2"),
+            ({"events": []}, "archive"),
+            ({"resolved_candidates": {}, "candidate_windows": {
+                "rolling-seven-bars": {
+                    "first_seen_at": (now - timedelta(hours=2)).isoformat(),
+                    "expires_at": candidate["expires_at"],
+                    "pending_15m_trigger": {
+                        "started_at": (now - timedelta(minutes=61)).isoformat(),
+                        "expires_at": (now - timedelta(minutes=1)).timestamp(),
+                        "direction": "bearish",
+                    },
+                }
+            }}, "state"),
+        ]):
+            with patch("nexus.independent_runner.save_json", side_effect=capture_save):
+                run_engine3_cycle("token", "owner/repo")
+        send.assert_not_called()
+        status_docs = [doc for path, doc in snapshots if path == "data/engine3_status.json"]
+        plan = status_docs[-1]["plans"][0]
+        self.assertEqual(plan["signal_gate_status"], "waiting_for_15m_trigger")
+        self.assertEqual(plan["trigger_window_policy"]["15m_lookback_closed_candles"], 7)
+        state_docs = [doc for path, doc in snapshots if path == "data/engine3_state.json"]
+        self.assertNotIn("pending_15m_trigger",
+                         state_docs[-1]["candidate_windows"]["rolling-seven-bars"])
+
+    @patch("nexus.independent_runner.send_telegram", return_value=True)
+    @patch("nexus.independent_runner.live_entry_confirmed", return_value=True)
+    @patch("nexus.independent_runner.EntryTradePlanner")
+    def test_candidate_waits_when_btc_daily_direction_does_not_match_after_setup(self, planner_class, confirmed, send):
+        candidate = {"candidate_id": "candidate-btc-mismatch", "symbol": "PF_TESTUSD", "direction": "bullish"}
+        planner = planner_class.return_value
+        planner.run.return_value = {"plans": [{
+            "symbol": "PF_TESTUSD", "direction": "bullish", "status": "setup_ready",
+            "entry_status": "entry_zone_reached_waiting_live_confirmation", "side": "long",
+            "entry": 100.0, "entry_zone": {"low": 99.5, "high": 100.5},
+            "stop_loss": 98.0, "targets": {"tp1": 102.0},
+            "15m_trigger": {"confirmed": True},
+            "5m_alignment": {"confirmed": True},
+            "1m_macd_alignment": {"confirmed": True},
+            "legacy_setup_ready": True,
+        }]}
+        planner.client.get_perpetual_tickers.return_value = [{"symbol": "PF_TESTUSD", "last": 100.0}]
+        snapshots = []
+        def capture_save(path, document, *args, **kwargs):
+            snapshots.append((path, copy.deepcopy(document)))
+        with patch("nexus.independent_runner._btc_final_signal_gate", return_value={
+            "allowed": False, "reason": "btc_direction_changed_or_unconfirmed",
+        }):
+            with patch("nexus.independent_runner.load_json", side_effect=[
+                ({"generated_at": datetime.now(timezone.utc).isoformat(),
+                  "source_engine1_generated_at": datetime.now(timezone.utc).isoformat(),
+                  "source_engine1_fresh": True, "selected_top_20": [candidate],
+                  "btc_gate": {"active": True, "direction": "bullish", "stage": "middle"}}, "engine2"),
+                ({"events": []}, "archive"),
+                ({"resolved_candidates": {}}, "state"),
+            ]):
+                with patch("nexus.independent_runner.save_json", side_effect=capture_save):
+                    run_engine3_cycle("token", "owner/repo")
+        confirmed.assert_called_once()
+        send.assert_not_called()
+        final_states = [doc for path, doc in snapshots if path == "data/engine3_state.json"]
+        self.assertNotIn("candidate-btc-mismatch", final_states[-1]["resolved_candidates"])
+        self.assertIn("candidate-btc-mismatch", final_states[-1]["candidate_windows"])
+        status_docs = [doc for path, doc in snapshots if path == "data/engine3_status.json"]
+        self.assertEqual(status_docs[-1]["plans"][0]["signal_gate_status"], "waiting_for_btc_daily_direction")
+
+    @patch("nexus.independent_runner.requests.post")
+    @patch("nexus.telegram_charts.fetch_asset_charts")
+    def test_signal_chart_retry_skips_photos_already_delivered(self, fetch_charts, post):
+        from nexus.independent_runner import _send_signal_chart_images
+        event = {"symbol": "PF_TESTUSD", "chart_delivered_symbols": ["PF_XBTUSD"]}
+        fetch_charts.return_value = (
+            {"PF_XAUTUSD": b"xaut", "PF_TESTUSD": b"asset"}, {}
+        )
+        post.return_value.raise_for_status.return_value = None
+        post.return_value.json.return_value = {"ok": True}
+        with patch.dict("os.environ", {"TELEGRAM_BOT_TOKEN": "token", "TELEGRAM_CHAT_ID": "123"}):
+            self.assertTrue(_send_signal_chart_images(event))
+        self.assertEqual(fetch_charts.call_args.args[0], ["PF_XAUTUSD", "PF_TESTUSD"])
+        self.assertEqual(event["chart_delivered_symbols"], ["PF_XBTUSD", "PF_XAUTUSD", "PF_TESTUSD"])
+        self.assertEqual(post.call_count, 2)
+        self.assertNotIn("reply_markup", post.call_args_list[0].kwargs["data"])
+        self.assertEqual(
+            json.loads(post.call_args_list[-1].kwargs["data"]["reply_markup"]),
+            _telegram_inline_keyboard(),
+        )
+
+    @patch("nexus.independent_runner.save_json")
+    @patch("nexus.independent_runner.send_telegram", return_value=True)
+    def test_pending_signal_helper_persists_delivery_confirmation(self, send, save):
+        events = [{
+            "delivery_status": "pending",
+            "symbol": "PF_TESTUSD",
+            "direction": "bearish",
+            "signal_at": "2026-12-15T12:00:00+00:00",
+        }]
+        delivered = _deliver_pending_signal_events(events, "token", "owner/repo")
+        self.assertEqual(delivered, 1)
+        self.assertEqual(events[0]["delivery_status"], "delivered")
+        self.assertIsNotNone(events[0]["delivered_at"])
+        self.assertFalse(send.call_args.kwargs["include_menu"])
+        save.assert_called_once()
+
+
+    def test_signal_gate_requires_preserved_setup_and_live_entry_zone(self):
+        plan = {
+            "status": "setup_ready",
+            "entry_basis": "live_market_price_when_all_conditions_confirmed",
+            "side": "long",
+            "entry": 99.0,
+            "planned_entry": 99.0,
+            "entry_zone": {"low": 98.8, "high": 99.2},
+            "planned_entry_zone": {"low": 98.8, "high": 99.2},
+            "stop_loss": 98.0,
+            "targets": {},
+            "15m_trigger": {"confirmed": True},
+            "5m_alignment": {"confirmed": True},
+            "1m_macd_alignment": {"confirmed": True},
+            "legacy_setup_ready": True,
+        }
+        self.assertTrue(live_entry_confirmed(plan, 99.0))
+        self.assertFalse(live_entry_confirmed(plan, None))
+        self.assertIn("entry_zone", plan)
+        self.assertEqual(plan["planned_entry"], 99.0)
+
+    def test_signal_gate_does_not_reject_nearest_target_below_one_risk_unit(self):
+        plan = {
+            "status": "setup_ready",
+            "entry_basis": "live_market_price_when_all_conditions_confirmed",
+            "side": "long",
+            "entry": 99.0,
+            "stop_loss": 98.0,
+            "targets": {"tp1": 100.5, "tp2": 104.0},
+            "15m_trigger": {"confirmed": True},
+            "5m_alignment": {"confirmed": True},
+            "1m_macd_alignment": {"confirmed": True},
+            "legacy_setup_ready": True,
+            "entry_zone": {"low": 98.5, "high": 100.5},
+        }
+        self.assertTrue(live_entry_confirmed(plan, 100.0))
+
+    def test_final_signal_geometry_reports_but_does_not_gate_rr_or_margin_loss(self):
+        from nexus.independent_runner import _final_signal_geometry
+        low_rr = {
+            "stop_loss": 90.0, "targets": {"tp1": 100.5},
+            "recommended_leverage": 10.0,
+        }
+        low_rr_result = _final_signal_geometry(low_rr, 100.0, "bullish")
+        self.assertTrue(low_rr_result["valid"], low_rr_result)
+        self.assertLess(low_rr_result["nearest_target_reward_risk"], 1.0)
+
+        wide_stop = {
+            "stop_loss": 50.0, "targets": {"tp1": 101.0},
+            "recommended_leverage": 10.0,
+        }
+        wide_stop_result = _final_signal_geometry(wide_stop, 100.0, "bullish")
+        self.assertTrue(wide_stop_result["valid"], wide_stop_result)
+        self.assertGreater(wide_stop_result["margin_loss_pct_at_recommended_leverage"], 30.0)
+
+    def test_signal_gate_does_not_apply_live_price_or_risk_cap_as_extra_conditions(self):
+        beyond_target = {
+            "status": "setup_ready", "entry_basis": "live_market_price_when_all_conditions_confirmed",
+            "side": "long", "entry": 99.0, "stop_loss": 97.0, "targets": {"tp1": 100.0},
+            "15m_trigger": {"confirmed": True},
+            "5m_alignment": {"confirmed": True},
+            "1m_macd_alignment": {"confirmed": True},
+            "legacy_setup_ready": True,
+            "entry_zone": {"low": 98.5, "high": 101.5},
+        }
+        self.assertTrue(live_entry_confirmed(beyond_target, 101.0))
+        too_wide = {
+            "status": "setup_ready", "entry_basis": "live_market_price_when_all_conditions_confirmed",
+            "side": "long", "entry": 99.0, "stop_loss": 95.0, "targets": {"tp1": 110.0},
+            "15m_trigger": {"confirmed": True},
+            "5m_alignment": {"confirmed": True},
+            "1m_macd_alignment": {"confirmed": True},
+            "legacy_setup_ready": True,
+            "entry_zone": {"low": 99.0, "high": 100.5},
+        }
+        self.assertTrue(live_entry_confirmed(too_wide, 100.0))
+
+
+
+    @patch("nexus.independent_runner._btc_final_signal_gate", return_value={"allowed": True, "btc_daily_direction": "bearish"})
+    @patch("nexus.independent_runner._load_ticker_prices", return_value={"PF_TESTUSD": 100.0})
+    @patch("nexus.independent_runner.EntryTradePlanner")
+    @patch("nexus.independent_runner.save_json")
+    def test_completed_three_confirmations_issue_signal_without_structural_target(
+        self, save, planner_class, prices, btc_gate
+    ):
+        now = datetime.now(timezone.utc)
+        candidate = {
+            "candidate_id": "target-not-yet-valid",
+            "symbol": "PF_TESTUSD",
+            "direction": "bearish",
+            "expires_at": now.timestamp() + 4 * 60 * 60,
+        }
+        planner_class.return_value.run.return_value = {"plans": [{
+            "symbol": "PF_TESTUSD", "direction": "bearish", "side": "short",
+            "status": "waiting_confirmation",
+            "signal_gate_status": "waiting_for_final_btc_gate",
+            "entry_setup_confirmed": True,
+            "entry_basis": "live_market_price_when_all_conditions_confirmed",
+            "entry": 101.0, "stop_loss": 102.0, "targets": {},
+            "15m_trigger": {"confirmed": True},
+            "5m_alignment": {"confirmed": True},
+            "1m_macd_alignment": {"confirmed": True},
+            "legacy_setup_ready": True,
+            "entry_zone": {"low": 99.5, "high": 100.5},
+        }]}
+        snapshots = []
+        def capture_save(path, document, *args, **kwargs):
+            snapshots.append((path, copy.deepcopy(document)))
+        with patch("nexus.independent_runner.load_json", side_effect=[
+            ({"generated_at": now.isoformat(),
+              "source_engine1_generated_at": now.isoformat(),
+              "source_engine1_fresh": True, "selected_top_20": [candidate],
+              "btc_gate": {"active": True, "direction": "bearish"}}, "engine2"),
+            ({"events": []}, "archive"),
+            ({"events": []}, "archive-current"),
+            ({"resolved_candidates": {}}, "state"),
+        ]):
+            with patch("nexus.independent_runner.save_json", side_effect=capture_save):
+                run_engine3_cycle("token", "owner/repo")
+        statuses = [doc for path, doc in snapshots if path == "data/engine3_status.json"]
+        plan = statuses[-1]["plans"][0]
+        self.assertTrue(plan["condition_status"]["15m_trigger"])
+        self.assertTrue(plan["condition_status"]["5m_alignment"])
+        self.assertTrue(plan["condition_status"]["1m_macd_alignment"])
+        self.assertTrue(plan["condition_status"]["btc_direction_matches"])
+        self.assertFalse(plan["condition_status"]["structural_target_available"])
+        self.assertFalse(plan["condition_status"]["live_market_entry_validated"])
+        self.assertTrue(plan["condition_status"]["technical_confirmations_complete"])
+        self.assertEqual(plan["signal_gate_status"], "signal_issued")
+        self.assertEqual(plan["status"], "signal_issued")
+        self.assertEqual(statuses[-1]["signal_count"], 1)
+        self.assertEqual(statuses[-1]["plans"][0]["targets"], {})
+        self.assertTrue(btc_gate.called)
+
+    @patch("nexus.independent_runner.send_telegram", return_value=True)
+    @patch("nexus.telegram_charts.fetch_asset_charts")
+    def test_signal_chart_does_not_finish_without_the_signal_asset_photo(self, fetch_charts, send):
+        from nexus.independent_runner import _send_signal_chart_images
+        event = {"symbol": "PF_TESTUSD"}
+        fetch_charts.return_value = (
+            {"PF_XBTUSD": b"btc", "PF_XAUTUSD": b"xaut"},
+            {"PF_TESTUSD": "ValueError: insufficient candles"},
+        )
+        with patch("nexus.independent_runner.requests.post") as post:
+            post.return_value.raise_for_status.return_value = None
+            post.return_value.json.return_value = {"ok": True}
+            with patch.dict("os.environ", {"TELEGRAM_BOT_TOKEN": "token", "TELEGRAM_CHAT_ID": "123"}):
+                self.assertFalse(_send_signal_chart_images(event))
+        self.assertEqual(event["chart_delivered_symbols"], ["PF_XBTUSD", "PF_XAUTUSD"])
+        self.assertEqual(post.call_count, 2)
+        self.assertTrue(send.called)
+
+    @patch("nexus.independent_runner.send_telegram", return_value=True)
+    @patch("nexus.telegram_charts.fetch_asset_charts")
+    def test_signal_chart_requires_a_resolvable_signal_symbol(self, fetch_charts, send):
+        from nexus.independent_runner import _send_signal_chart_images
+        with patch.dict("os.environ", {"TELEGRAM_BOT_TOKEN": "token", "TELEGRAM_CHAT_ID": "123"}):
+            self.assertFalse(_send_signal_chart_images({"direction": "bullish"}))
+        fetch_charts.assert_not_called()
+        send.assert_called_once()
+
+    @patch("nexus.independent_runner.send_telegram", return_value=True)
+    @patch("nexus.telegram_charts.fetch_asset_charts")
+    def test_signal_chart_retry_accepts_already_delivered_signal_asset(self, fetch_charts, send):
+        from nexus.independent_runner import _send_signal_chart_images
+        event = {
+            "symbol": "PF_TESTUSD",
+            "chart_delivered_symbols": ["PF_XAUTUSD", "PF_TESTUSD"],
+        }
+        fetch_charts.return_value = ({"PF_XBTUSD": b"btc"}, {})
+        with patch("nexus.independent_runner.requests.post") as post:
+            post.return_value.raise_for_status.return_value = None
+            post.return_value.json.return_value = {"ok": True}
+            with patch.dict("os.environ", {"TELEGRAM_BOT_TOKEN": "token", "TELEGRAM_CHAT_ID": "123"}):
+                self.assertTrue(_send_signal_chart_images(event))
+        self.assertEqual(event["chart_delivered_symbols"], ["PF_XBTUSD", "PF_XAUTUSD", "PF_TESTUSD"])
+        self.assertEqual(post.call_count, 1)
+        self.assertEqual(json.loads(post.call_args.kwargs["data"]["reply_markup"]), _telegram_inline_keyboard())
+        send.assert_not_called()
+
+
+if __name__ == "__main__":
+    unittest.main()
