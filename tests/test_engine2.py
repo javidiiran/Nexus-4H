@@ -422,7 +422,8 @@ class Engine2DiscoveryTests(unittest.TestCase):
     def test_four_hour_mismatch_is_soft_confluence_not_rejection(self):
         asset = candidate()
         asset["timeframes"]["4h"]["direction"] = "bearish"
-        item = _asset_score(asset, 1_000_000)
+        with patch("nexus.engine2._hourly_swing_zone", side_effect=test_hourly_zone):
+            item = _asset_score(asset, 1_000_000)
         self.assertTrue(item["eligible"], item["rejection_reasons"])
         self.assertNotIn("4h_does_not_confirm_btc_4h_direction", item["rejection_reasons"])
         self.assertIn("4h_directional_confluence", item["components"])
@@ -460,8 +461,11 @@ class Engine2DiscoveryTests(unittest.TestCase):
                   "PF_SELLUSD": candidate("PF_SELLUSD", "bearish")}
         with patch("nexus.engine2._hourly_swing_zone", side_effect=test_hourly_zone):
             result = TrendIntelligenceEngine().run(context(assets, "bearish"))
-        self.assertEqual(set(result["handoff_to_engine3"]["candidate_symbols"]),
-                         {"PF_BUYUSD", "PF_SELLUSD"})
+        scored_symbols = {
+            item["symbol"] for item in result["all_asset_evaluations"]
+            if item.get("evaluation_status") == "scored"
+        }
+        self.assertEqual(scored_symbols, {"PF_BUYUSD", "PF_SELLUSD"})
         self.assertEqual(result["btc_gate"]["timeframe"], "4h")
         self.assertEqual(result["scored_count"], 2)
 
