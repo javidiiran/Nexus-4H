@@ -141,19 +141,23 @@ def _btc_report_direction(frame: dict[str, Any]) -> str:
 
 
 def _btc_report_stage(frame: dict[str, Any]) -> str:
-    raw = (frame.get("trend_stage_fa") or frame.get("stage_fa")
-           or frame.get("trend_lifecycle_stage_fa") or frame.get("stage")
-           or frame.get("trend_stage") or frame.get("trend_lifecycle_stage"))
-    if isinstance(raw, str) and any("\u0600" <= char <= "\u06ff" for char in raw):
-        return raw
-    return {
+    raw = (frame.get("stage") or frame.get("trend_stage")
+           or frame.get("trend_lifecycle_stage"))
+    normalized = {
         "developing": "ابتدای روند", "early": "ابتدای روند", "early_trend": "ابتدای روند",
         "persistent": "میانه روند سالم", "middle": "میانه روند سالم", "mid": "میانه روند",
         "late_or_extended": "انتهای روند/کشیده", "late": "انتهای روند/کشیده",
         "range_or_choppy": "رنج", "range": "رنج", "neutral": "خنثی",
         "transition": "گذار / بدون روند معتبر", "mixed": "مختلط / بدون روند غالب",
         "strong_trend": "روند قدرتمند",
-    }.get(raw, "نامشخص")
+    }
+    if raw in normalized:
+        return normalized[raw]
+    for key in ("trend_stage_fa", "stage_fa", "trend_lifecycle_stage_fa"):
+        value = frame.get(key)
+        if isinstance(value, str) and value:
+            return value
+    return "نامشخص"
 
 
 def format_btc_regime_report_lines(btc: dict[str, Any] | None, include_smc: bool = False) -> list[str]:
