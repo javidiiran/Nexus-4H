@@ -233,8 +233,14 @@ def send_market_report() -> None:
         if stamp.tzinfo is None:
             stamp = stamp.replace(tzinfo=timezone.utc)
         age_seconds = (datetime.now(timezone.utc) - stamp).total_seconds()
+        try:
+            engine2_snapshot = github_read_json("data/engine2_candidates.json")
+            btc_gate = engine2_snapshot.get("btc_gate") or {}
+        except Exception:
+            btc_gate = {}
+        context["btc_gate"] = btc_gate
         from main import build_engine1_report
-        report = build_engine1_report(context)
+        report = build_engine1_report(context, btc_gate=btc_gate)
         if age_seconds < -5 * 60 or age_seconds > 15 * 60:
             report = (
                 "⚠️ snapshot موتور اول تازه نیست؛ گزارش زیر فقط آخرین داده ذخیره‌شده را نشان می‌دهد و برای تصمیم ورود لحظه‌ای معتبر نیست.\n\n"
@@ -312,11 +318,16 @@ def send_top20_candidates() -> None:
         selected_at_tehran = selected_at.astimezone(ZoneInfo("Asia/Tehran")).strftime("%Y-%m-%d %H:%M:%S")
     except (TypeError, ValueError):
         selected_at_tehran = "نامشخص"
-    from main import format_market_asset_summary
+    from main import (
+        format_btc_regime_report_lines,
+        format_final_direction_permission_lines,
+        format_market_asset_summary,
+    )
     btc_context = engine1_context.get("btc") or {}
     xaut_context = (engine1_context.get("assets") or {}).get("PF_XAUTUSD") or {}
-    from main import format_btc_regime_report_lines
     lines = [
+        *format_final_direction_permission_lines(gate),
+        *format_btc_regime_report_lines(btc_context),
         "📊 NEXUS FUTURES | لیست ۲۰ ارز | آخرین انتخاب موتور دوم",
         f"زمان تشکیل فهرست و آماده‌سازی ستاپ‌ها: {selected_at_tehran} (وقت تهران)",
         *format_btc_regime_report_lines(btc_context, include_smc=False),
@@ -357,7 +368,6 @@ def send_top20_candidates() -> None:
     from main import format_asset_summary
     for item in candidates:
         lines.append(format_asset_summary(item))
-    lines.extend(["", f"جهت مجاز نهایی برای کل فهرست: {direction_fa} | مجوز ۴ساعته BTC: {'فعال' if gate.get('active') else 'بسته'}"])
     send_report("\n".join(lines), include_menu=False)
     # The report remains a read-only snapshot; charts are fetched separately from Kraken.
     send_asset_chart_photos(["PF_XBTUSD", "PF_XAUTUSD"] + [item.get("symbol") for item in candidates],
@@ -397,13 +407,20 @@ def send_entry_points_report() -> None:
 
     if status.get("reason") == "engine2_handoff_stale":
         gate = status.get("btc_gate") or {}
+        market_context = status.get("market_context") or {}
+        from main import format_btc_regime_report_lines, format_final_direction_permission_lines
+        report_header = "\n".join(
+            format_final_direction_permission_lines(gate)
+            + format_btc_regime_report_lines(market_context.get("btc") or {})
+        )
         direction = {"bullish": "صعودی", "bearish": "نزولی"}.get(gate.get("direction"), "نامشخص")
         stage = gate.get("stage_fa", gate.get("stage", "نامشخص"))
         reason = ("خروجی موتور دوم قدیمی است" if status.get("reason") == "engine2_handoff_stale"
                   else "مجوز جهت روزانه BTC بسته است")
         send_report(
-            "🎯 NEXUS FUTURES | وضعیت موتور سوم\n"
-            f"{reason} | جهت BTC: {direction} | مرحله: {stage}\n"
+            report_header + "\n"
+            + "🎯 NEXUS FUTURES | وضعیت موتور سوم\n"
+            + f"{reason} | جهت BTC: {direction} | مرحله: {stage}\n"
             f"آخرین بررسی: {checked_at or 'نامشخص'}\n"
             "چکر تازگی منبع: قدیمی ✗ | گزارش ورود تا دریافت handoff تازه قابل اقدام نیست.\n"
             "هیچ سیگنال جدیدی صادر نمی‌شود؛ پس از دریافت داده تازه، برنامه‌ها دوباره محاسبه می‌شوند."
@@ -430,9 +447,17 @@ def send_entry_points_report() -> None:
             and bool(plan.get("targets"))),
     )
     if not plans:
+        market_context = status.get("market_context") or {}
+        gate = status.get("btc_gate") or {}
+        from main import format_btc_regime_report_lines, format_final_direction_permission_lines
+        report_header = "\n".join(
+            format_final_direction_permission_lines(gate)
+            + format_btc_regime_report_lines(market_context.get("btc") or {})
+        )
         send_report(
-            "🎯 NEXUS FUTURES | گزارش نقطه ورود ۲۰ ارز\n"
-            f"در آخرین snapshot موتور سوم برنامه‌ای ذخیره نشده است. تعداد اعلام‌شده: {expected_count or 0} | زمان بررسی: {checked_at or 'نامشخص'}\n"
+            report_header + "\n"
+            + "🎯 NEXUS FUTURES | گزارش نقطه ورود ۲۰ ارز\n"
+            + f"در آخرین snapshot موتور سوم برنامه‌ای ذخیره نشده است. تعداد اعلام‌شده: {expected_count or 0} | زمان بررسی: {checked_at or 'نامشخص'}\n"
             + ("چکر تازگی: تازه ✓" if age_seconds <= 300 and age_seconds >= -60 else "چکر تازگی: قدیمی ✗")
         )
         return
@@ -523,6 +548,7 @@ def send_entry_points_report() -> None:
         "structural_target_count": structural_target_count,
         "fully_planned_count": fully_planned_count,
         "plans": plans,
+        "btc_gate": gate,
     }
     report = build_entry_report(result, six_tf=None, market_context=market_context)
     prefix = (
@@ -547,7 +573,16 @@ def send_signal_archive_report() -> None:
             raise
         archive = {"events": []}
     events = sorted(archive.get("events") or [], key=lambda x: x.get("signal_at") or "")
+    try:
+        latest_status = github_read_json("data/engine3_status.json")
+    except Exception:
+        latest_status = {}
+    latest_gate = latest_status.get("btc_gate") or {}
+    latest_btc = (latest_status.get("market_context") or {}).get("btc") or {}
+    from main import format_btc_regime_report_lines, format_final_direction_permission_lines
     lines = [
+        *format_final_direction_permission_lines(latest_gate),
+        *format_btc_regime_report_lines(latest_btc),
         "📚 NEXUS FUTURES | آرشیو سیگنال‌های نهایی موتور سوم",
         f"تعداد سیگنال‌های ثبت‌شده: {len(events)}",
         "این آرشیو فقط سیگنال‌هایی را نشان می‌دهد که شروط ورود موتور سوم را تکمیل کرده‌اند.",
