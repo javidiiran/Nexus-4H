@@ -293,7 +293,7 @@ def send_top20_candidates() -> None:
          str(item.get("direction") or ""))
         for item in (document.get("active_candidates") or [])
     ]
-    btc_daily_direction = ((engine1_context.get("btc") or {}).get("daily_trend") or {}).get("direction")
+    btc_4h_direction = ((engine1_context.get("btc") or {}).get("four_hour_trend") or {}).get("direction")
     gate_open = bool(gate.get("active"))
     if (
         len(candidates) > 20
@@ -302,7 +302,7 @@ def send_top20_candidates() -> None:
         or selected_identity != active_identity
         or any(not item[0] for item in selected_identity)
     ):
-        send_report("📊 NEXUS FUTURES | لیست ۲۰ ارز\nخروجی موتور دوم با قرارداد فهرست یگانهٔ ۲۰تایی یا مجوز جهت روزانه سازگار نیست؛ فهرست ناقص/بازسازی‌شده نمایش داده نشد.")
+        send_report("📊 NEXUS FUTURES | لیست ۲۰ ارز\nخروجی موتور دوم با قرارداد فهرست یگانهٔ ۲۰تایی یا مجوز جهت ۴ساعته سازگار نیست؛ فهرست ناقص/بازسازی‌شده نمایش داده نشد.")
         return
     direction_fa = {"bullish": "صعودی", "bearish": "نزولی"}.get(permitted_direction, "نامشخص")
     try:
@@ -347,17 +347,17 @@ def send_top20_candidates() -> None:
             f"آخرین snapshot موتور اول: {latest_engine1_at or 'نامشخص'}."
         )
     if (permitted_direction not in ("bullish", "bearish")
-            or btc_daily_direction != permitted_direction
+            or btc_4h_direction != permitted_direction
             or any(item.get("direction") != permitted_direction for item in candidates)):
-        lines.append("⚠️ جهت روزانه BTC با جهت فهرست منطبق نیست؛ این فهرست فقط برای مشاهده است و نباید سیگنال جهت‌دار صادر کند.")
+        lines.append("⚠️ جهت ۴ساعته BTC با جهت فهرست منطبق نیست؛ این فهرست فقط برای مشاهده است و نباید سیگنال جهت‌دار صادر کند.")
     elif not gate_open:
-        lines.append("ℹ️ پذیرش نامزد جدید به‌علت مرحله روند روزانه متوقف است؛ نامزدهای باقی‌مانده تا زمانی که جهت روزانه BTC تغییر نکرده و قیمت در باکس سویینگ باشد حفظ می‌شوند.")
+        lines.append("ℹ️ پذیرش نامزد جدید به‌علت مرحله روند ۴ساعته متوقف است؛ نامزدهای باقی‌مانده تا زمانی که جهت ۴ساعته BTC تغییر نکرده و قیمت در باکس سویینگ باشد حفظ می‌شوند.")
     if not candidates:
-        lines.append("در آخرین بسته موتور دوم نامزد هم‌جهتی وجود ندارد یا مجوز روزانهٔ BTC بسته است.")
+        lines.append("در آخرین بسته موتور دوم نامزد هم‌جهتی وجود ندارد یا مجوز ۴ساعته BTC بسته است.")
     from main import format_asset_summary
     for item in candidates:
         lines.append(format_asset_summary(item))
-    lines.extend(["", f"جهت مجاز نهایی برای کل فهرست: {direction_fa} | مجوز روزانه BTC: {'فعال' if gate.get('active') else 'بسته'}"])
+    lines.extend(["", f"جهت مجاز نهایی برای کل فهرست: {direction_fa} | مجوز ۴ساعته BTC: {'فعال' if gate.get('active') else 'بسته'}"])
     send_report("\n".join(lines), include_menu=False)
     # The report remains a read-only snapshot; charts are fetched separately from Kraken.
     send_asset_chart_photos(["PF_XBTUSD", "PF_XAUTUSD"] + [item.get("symbol") for item in candidates],
@@ -506,11 +506,11 @@ def send_entry_points_report() -> None:
             warnings.append("⚠️ فهرست موتور دوم پس از snapshot موتور سوم تغییر کرده است؛ این گزارش آخرین برنامه‌های محاسبه‌شدهٔ موتور سوم را نشان می‌دهد، نه نامزدهای هنوز پردازش‌نشدهٔ چرخه جدید.")
 
     market_context = status.get("market_context") or {}
-    btc_daily = ((market_context.get("btc") or {}).get("daily_trend") or {})
+    btc_four_hour = ((market_context.get("btc") or {}).get("four_hour_trend") or {})
     gate = status.get("btc_gate") or {}
     permitted_direction = gate.get("direction") if gate.get("direction") in ("bullish", "bearish") else None
-    if permitted_direction not in ("bullish", "bearish") or btc_daily.get("direction") != permitted_direction:
-        warnings.append("⚠️ جهت روزانه BTC در snapshot با جهت نامزدها منطبق نیست؛ هیچ‌یک از برنامه‌ها به‌معنای مجوز سیگنال نیست.")
+    if permitted_direction not in ("bullish", "bearish") or btc_four_hour.get("direction") != permitted_direction:
+        warnings.append("⚠️ جهت ۴ساعته BTC در snapshot با جهت نامزدها منطبق نیست؛ هیچ‌یک از برنامه‌ها به‌معنای مجوز سیگنال نیست.")
     elif any(plan.get("direction") != permitted_direction for plan in plans):
         warnings.append("⚠️ دست‌کم یک نامزد با جهت مجاز BTC هم‌جهت نیست؛ گزارش برای مشاهده حفظ شده ولی سیگنال صادر نمی‌شود.")
 
@@ -766,7 +766,7 @@ def handle_update(update: dict[str, Any]) -> bool:
             trigger_full_scan()
             telegram("sendMessage", {
                 "chat_id": CHAT_ID,
-                "text": "🔄 درخواست بازانتخاب کامل فهرست ۲۰ ارز به موتور دوم ارسال شد. موتور دوم از آخرین snapshot موتور اول استفاده می‌کند و فقط اگر داده‌ها تازه باشند، فهرست را از ابتدا امتیازدهی و بازسازی می‌کند؛ در صورت قدیمی یا نامعتبر بودن snapshot، انتخاب متوقف می‌شود. تنها مجوز انتخاب جدید، روند روزانه BTC در جهت صعودی یا نزولی و مرحله ابتدای یا میانه روند است. روند خنثی، رنج یا انتهای روند، پذیرش نامزد جدید را متوقف می‌کند. نامزدهای قبلی فقط تا زمان تغییر جهت روزانه BTC، تغییر جهت ۱H/۴H خود ارز یا خروج قیمت از باکس ثابت سویینگ ۱H حفظ می‌شوند. موتور سوم برای همه نامزدهای باقی‌مانده برنامه اولیه ورود/حدضرر/اهداف را محاسبه می‌کند؛ سپس با تریگر بسته‌شده ۱۵ دقیقه، تأیید ۵ دقیقه، هم‌جهتی MACD یک‌دقیقه و تأیید نهایی جهت روزانه BTC، سیگنال را با قیمت لحظه‌ای بازار همان زمان صادر می‌کند و منتظر لمس محدوده Limit نمی‌ماند.",
+                "text": "🔄 درخواست بازانتخاب کامل فهرست ۲۰ ارز به موتور دوم ارسال شد. موتور دوم از آخرین snapshot موتور اول استفاده می‌کند و فقط اگر داده‌ها تازه باشند، فهرست را از ابتدا امتیازدهی و بازسازی می‌کند؛ در صورت قدیمی یا نامعتبر بودن snapshot، انتخاب متوقف می‌شود. تنها مجوز انتخاب جدید، روند ۴ساعته BTC در جهت صعودی یا نزولی و مرحله ابتدای یا میانه روند است. روند خنثی، رنج یا انتهای روند، پذیرش نامزد جدید را متوقف می‌کند. نامزدهای قبلی فقط تا زمان تغییر جهت ۴ساعته BTC، تغییر جهت ۱H/۴H خود ارز یا خروج قیمت از باکس ثابت سویینگ ۱H حفظ می‌شوند. موتور سوم برای همه نامزدهای باقی‌مانده برنامه اولیه ورود/حدضرر/اهداف را محاسبه می‌کند؛ سپس با تریگر بسته‌شده ۱۵ دقیقه، تأیید ۵ دقیقه، هم‌جهتی MACD یک‌دقیقه و تأیید نهایی جهت روزانه BTC، سیگنال را با قیمت لحظه‌ای بازار همان زمان صادر می‌کند و منتظر لمس محدوده Limit نمی‌ماند.",
                 "reply_markup": keyboard(),
             })
         elif action == "entry_points":
