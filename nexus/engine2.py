@@ -208,7 +208,7 @@ def _hourly_swing_zone(asset: dict[str, Any], direction: str) -> dict[str, Any]:
     score: candidates up to 2 ATR from the box remain eligible for ranking.
     """
     if direction not in ("bullish", "bearish"):
-        return {"qualified": False, "reason": "btc_direction_unavailable"}
+        return {"qualified": False, "reason": "btc_1h_direction_unavailable"}
     candles = _hourly_candles(asset)
     price = _number(asset.get("last_price")) or _number(asset.get("last_closed_price"))
     if len(candles) < 80 or price is None or price <= 0:
@@ -445,7 +445,7 @@ def _asset_score(asset: dict[str, Any], max_quote_volume: float,
     price = _number(asset.get("last_price")) or _number(asset.get("last_closed_price"))
     candles = _hourly_candles(asset)
     quote_volume = _number((asset.get("derivatives") or {}).get("quote_volume_24h"))
-    zone = _hourly_swing_zone(asset, direction) if _directional(direction) else {"qualified": False, "reason": "btc_direction_unavailable"}
+    zone = _hourly_swing_zone(asset, direction) if _directional(direction) else {"qualified": False, "reason": "btc_1h_direction_unavailable"}
     # Engine 2 discovers location only. Pivot/reversal confirmation belongs
     # to Engine 3 and must never veto a structurally valid near-zone candidate.
     reversal = {
@@ -566,7 +566,7 @@ def _asset_score(asset: dict[str, Any], max_quote_volume: float,
 
 
 class TrendIntelligenceEngine:
-    """Engine 2: BTC 4H permission -> soft 1H price-area discovery -> top-20 ranking."""
+    """Engine 2: BTC 4H permission -> copied 1H soft-zone discovery -> top-20 ranking."""
 
     @staticmethod
     def _btc_gate(context: dict[str, Any]) -> dict[str, Any]:
@@ -691,7 +691,7 @@ class TrendIntelligenceEngine:
                 zone_rejections[reason] = zone_rejections.get(reason, 0)+1
 
         return {
-            "schema_version": SCHEMA_VERSION, "engine": "btc_4h_soft_1h_zone_discovery_ranker",
+            "schema_version": SCHEMA_VERSION, "engine": "btc_1h_soft_zone_discovery_ranker",
             "generated_at": engine1_context.get("generated_at"),
             "source_schema": engine1_context.get("schema_version"),
             "btc_gate": btc_gate,
@@ -699,16 +699,16 @@ class TrendIntelligenceEngine:
                                  "trigger_confirmed": False, "direction": direction},
             "market_direction_gate": {
                 "active": gate_active,
-                "market_state": "btc_bullish_4h" if direction == "bullish" and gate_active else
-                                "btc_bearish_4h" if direction == "bearish" and gate_active else "btc_4h_gate_closed",
+                "market_state": f"btc_bullish_{btc_gate.get('timeframe', '1h')}" if direction == "bullish" and gate_active else
+                                f"btc_bearish_{btc_gate.get('timeframe', '1h')}" if direction == "bearish" and gate_active else f"btc_{btc_gate.get('timeframe', '1h')}_gate_closed",
                 "dominant_direction": direction if gate_active else None,
                 "excluded_before_scoring_count": len(assets)-len(scoring_assets),
-                "policy": "BTC 4H direction is the sole permitted direction. Engine 2 discovers 1H support/resistance price-interaction areas and scores proximity smoothly up to 2 ATR; no confirmed pivot or reversal is required. Engine 3 owns pivot, reversal and entry confirmation. Daily/1H ADX-ER, 24h aligned change, zone quality and liquidity rank candidates.",
+                "policy": f"BTC {str(btc_gate.get('timeframe') or '1h').upper()} direction is the sole permitted direction. Engine 2 discovers 1H support/resistance price-interaction areas and scores proximity smoothly up to 2 ATR; no confirmed pivot or reversal is required. Engine 3 owns pivot, reversal and entry confirmation. Daily/1H ADX-ER, 24h aligned change, zone quality and liquidity rank candidates.",
             },
             "selection_policy": {
                 "max_selected": MAX_CANDIDATES, "discovery_timeframe": "1h",
                 "entry_timeframe_owner": "engine3",
-                "ranking_priority": ["BTC_4H_direction", "1h_price_interaction_area", "soft_price_proximity_up_to_2_ATR",
+                "ranking_priority": [f"BTC_{str(btc_gate.get('timeframe') or '1h').upper()}_direction", "1h_price_interaction_area", "soft_price_proximity_up_to_2_ATR",
                                      "aligned_24h_return",
                                      "daily_and_hourly_ADX_ER", "zone_quality", "liquidity"],
                 "score_weights": {"aligned_24h_return": 10, "daily_adx_er": 18,
@@ -735,7 +735,7 @@ class TrendIntelligenceEngine:
                 "wave2_watchlist": [],
             },
             "handoff_to_engine3": {
-                "instruction": "Engine 2 hands off BTC-1H-direction candidates with a valid 1H price-interaction area and soft proximity score. Engine 3 confirms pivots, reversal, entry timing and final signal.",
+                "instruction": f"Engine 2 hands off BTC-{str(btc_gate.get('timeframe') or '1h').upper()}-direction candidates with a valid 1H price-interaction area and soft proximity score. Engine 3 confirms pivots, reversal, entry timing and final signal.",
                 "candidate_symbols": [x["symbol"] for x in selected],
                 "wave2_review_symbols": [],
             },
