@@ -31,7 +31,7 @@ class TelegramReportTests(unittest.TestCase):
             for tf in ("5m", "15m", "30m", "1h", "4h", "1d")
         }}
         report = build_telegram_report(
-            ranked, six_tf, market_context={"btc": {"daily_trend": {"direction": "bullish"}}}
+            ranked, six_tf, market_context={"btc": {"four_hour_trend": {"direction": "bullish"}, "daily_trend": {"direction": "bullish"}}}
         )
         self.assertIn("🟢 PF_TESTUSD", report)
         self.assertLess(report.index("جهت غالب بازار:"), report.index("PF_TESTUSD"))
@@ -72,7 +72,8 @@ class TelegramReportTests(unittest.TestCase):
                        "bullish_count": 70, "bullish_pct": 58.3,
                        "bearish_count": 30, "bearish_pct": 25.0,
                        "neutral_count": 20},
-            "btc": {"timeframes": {
+            "btc": {"four_hour_trend": {"direction": "bullish", "trend_stage": "persistent"},
+                    "timeframes": {
                 "1h": {"direction": "صعودی", "trend_score": 72, "trend_stage": "ابتدا"},
                 "4h": {"direction": "صعودی", "trend_score": 68},
             }, "daily_trend": {"direction": "صعودی", "trend_stage": "ابتدا"}},
@@ -173,7 +174,7 @@ class TelegramReportTests(unittest.TestCase):
             "rank": 1, "symbol": "PF_TESTUSD", "direction": "bullish",
             "phase": "early_trend", "score": 80, "daily": {}, "hourly": {}, "evidence": []
         }]}
-        engine2 = build_telegram_report(ranked, six_tf, {"btc": {"daily_trend": {"direction": "bullish"}}})
+        engine2 = build_telegram_report(ranked, six_tf, {"btc": {"four_hour_trend": {"direction": "bullish"}, "daily_trend": {"direction": "bullish"}}})
         self.assertIn("⚪⚪⚪⚪⚪⚪", engine2)
         self.assertIn("Technical Rating ALL", engine2)
         self.assertIn("PF_TESTUSD", engine2)

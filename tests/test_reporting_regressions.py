@@ -16,7 +16,7 @@ class ReportingRegressionTests(unittest.TestCase):
             }],
         }
         report = build_telegram_report(ranked, {}, {
-            "market": {}, "btc": {"daily_trend": {"direction": "bullish"}}, "assets": {}
+            "market": {}, "btc": {"four_hour_trend": {"direction": "bullish"}, "daily_trend": {"direction": "bullish"}}, "assets": {}
         })
         self.assertNotIn("هشدار امتیاز بسیار بالا", report)
         self.assertIn("PF_TESTUSD", report)

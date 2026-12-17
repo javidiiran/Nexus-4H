@@ -954,6 +954,7 @@ def run_engine2_cycle(token: str, repository: str) -> None:
     previous_four_hour_direction = str(
         previous.get("btc_4h_direction")
         or previous_four_hour_profile.get("direction")
+        or previous.get("btc_daily_direction")
         or (previous.get("btc_gate") or {}).get("direction")
         or "unknown"
     ).lower()
