@@ -215,11 +215,16 @@ def build_market_context_header(
     ]
 
 
-def build_engine1_report(context: dict[str, Any], six_tf: dict[str, dict[str, Any]] | None = None, btc_gate: dict[str, Any] | None = None) -> str:
+def build_engine1_report(
+    context: dict[str, Any],
+    six_tf: dict[str, dict[str, Any]] | None = None,
+    btc_gate: dict[str, Any] | None = None,
+) -> str:
     market = context.get("market") or {}
     btc = context.get("btc") or {}
-    btc_daily = btc.get("daily_trend") or {}
     lines = [
+        *format_final_direction_permission_lines(btc_gate or context.get("btc_gate")),
+        *format_btc_regime_report_lines(btc),
         "🌐 NEXUS FUTURES | موتور اول: گزارش هوشمندی بازار",
         "✅ اسکن موتور اول کامل شد.",
         f"زمان تولید: {context.get('generated_at', 'نامشخص')}",
@@ -231,7 +236,6 @@ def build_engine1_report(context: dict[str, Any], six_tf: dict[str, dict[str, An
         "",
         "BTC:",
         format_market_asset_summary("PF_XBTUSD", btc, six_tf),
-        *format_btc_regime_report_lines(btc),
         "طلا XAUT:",
         format_market_asset_summary("PF_XAUTUSD", (context.get("assets") or {}).get("PF_XAUTUSD"), six_tf),
         "",
@@ -247,10 +251,12 @@ def build_market_state_change_report(
     previous_state: str,
     context: dict[str, Any],
     six_tf: dict[str, dict[str, Any]],
+    btc_gate: dict[str, Any] | None = None,
 ) -> str:
     market = context.get("market") or {}
     current_state = market.get("market_state", market.get("regime", "range"))
-    labels = {        "strong_bullish": "صعودی قدرتمند",
+    labels = {
+        "strong_bullish": "صعودی قدرتمند",
         "strong_bearish": "نزولی قدرتمند",
         "range": "رنج / بدون جهت غالب",
     }
@@ -261,6 +267,8 @@ def build_market_state_change_report(
     net_breadth = bullish_pct - bearish_pct
     universe_count = market.get("perpetual_universe_count", 0)
     return "\n".join([
+        *format_final_direction_permission_lines(btc_gate or context.get("btc_gate")),
+        *format_btc_regime_report_lines(btc),
         "🔔 NEXUS FUTURES | تغییر وضعیت رژیم بازار",
         f"وضعیت قبلی: {labels.get(previous_state, previous_state)}",
         f"وضعیت جدید: {labels.get(current_state, current_state)}",
@@ -273,34 +281,51 @@ def build_market_state_change_report(
         "",
         "بیت‌کوین (BTC):",
         format_market_asset_summary("PF_XBTUSD", btc, six_tf),
-        *format_btc_regime_report_lines(btc, include_smc=False),
         "",
         "طلا (XAUT):",
         format_market_asset_summary("PF_XAUTUSD", xaut, six_tf),
-
         "",
         "این پیام فقط هنگام تغییر واقعی یکی از سه وضعیت بازار ارسال می‌شود.",
     ])
 
 
-def build_telegram_report(ranked: dict[str, Any], six_tf: dict[str, dict[str, Any]] | None = None, market_context: dict[str, Any] | None = None, previous_scan_at: str | None = None) -> str:
-    """Create a concise Persian Telegram report with evidence for every selected asset."""
+def build_telegram_report(
+    ranked: dict[str, Any],
+    six_tf: dict[str, dict[str, Any]] | None = None,
+    market_context: dict[str, Any] | None = None,
+    previous_scan_at: str | None = None,
+) -> str:
+    """Create the Engine 2 report with the actual permission followed by BTC 1D/4H/1H context."""
     selected = ranked.get("selected_top_20") or []
     market = (market_context or {}).get("market") or {}
     btc = (market_context or {}).get("btc") or {}
-    btc_four_hour = btc.get("four_hour_trend") or {}
-    permitted_direction = btc_four_hour.get("direction")
-    permitted_direction_fa = {"bullish": "صعودی", "bearish": "نزولی"}.get(permitted_direction, "نامشخص")
-    permitted_stage_fa = btc_four_hour.get("trend_stage_fa", btc_four_hour.get("trend_stage", "نامشخص"))
+    gate = ranked.get("btc_gate") or (market_context or {}).get("btc_gate") or {}
+    timeframe = str(gate.get("timeframe") or ("4h" if btc.get("four_hour_trend") else "1h")).lower()
+    permission_frame = _btc_report_frame(btc, timeframe)
+    permitted_direction = gate.get("direction") or permission_frame.get("direction")
+    permitted_direction = {"صعودی": "bullish", "نزولی": "bearish"}.get(
+        permitted_direction, permitted_direction
+    )
     if permitted_direction in ("bullish", "bearish"):
-        selected = [x for x in selected if x.get("direction") == permitted_direction]
+        selected = [item for item in selected if item.get("direction") == permitted_direction]
     else:
         selected = []
     xaut = ((market_context or {}).get("assets") or {}).get("PF_XAUTUSD") or {}
+    previous_age = selected_list_age_minutes(previous_scan_at)
+    if previous_age is not None and previous_age > 30:
+        previous_scan_text = (
+            f"⚠️ فهرست قبلی {previous_age:.0f} دقیقه عمر داشت و از حد ۳۰ دقیقه عبور کرده بود؛ "
+            "در این چرخه از نو اسکن و جایگزین شد."
+        )
+    elif previous_age is not None:
+        previous_scan_text = f"فهرست قبلی در این چرخه به‌روزرسانی شد؛ عمر پیش از بازسازی: {previous_age:.0f} دقیقه."
+    else:
+        previous_scan_text = "این نخستین فهرست ثبت‌شده است یا زمان فهرست قبلی موجود نیست."
+    permission_timeframe = {"1h": "یک‌ساعته", "4h": "چهارساعته", "1d": "روزانه"}.get(timeframe, "نامشخص")
     lines = [
-        "🧠 NEXUS FUTURES | گزارش مغز روند",
+        *format_final_direction_permission_lines(gate),
         *format_btc_regime_report_lines(btc),
-        f"مجوز اسکن موتور دوم بر اساس روند ۴ساعته BTC: {permitted_direction_fa} | مرحله: {permitted_stage_fa}",
+        "🧠 NEXUS FUTURES | گزارش مغز روند",
         "━━ بیت‌کوین (BTC) ━━",
         format_market_asset_summary("PF_XBTUSD", btc, six_tf),
         "━━ طلا (XAUT) ━━",
@@ -310,16 +335,10 @@ def build_telegram_report(ranked: dict[str, Any], six_tf: dict[str, dict[str, An
         f"مرحله روند بازار: {('روند صعودی قدرتمند' if market.get('market_phase') == 'strong_bullish_trend' else 'روند نزولی قدرتمند' if market.get('market_phase') == 'strong_bearish_trend' else 'رنج یا گذار')}",
         f"پهنای بازار: صعودی {market.get('bullish_count', 0)} ({market.get('bullish_pct', 0)}%) | نزولی {market.get('bearish_count', 0)} ({market.get('bearish_pct', 0)}%) | خنثی {market.get('neutral_count', 0)}",
         f"زمان تشکیل فهرست جدید (تهران): {tehran_timestamp(ranked.get('generated_at'))}",
-        (
-            f"⚠️ فهرست قبلی {selected_list_age_minutes(previous_scan_at):.0f} دقیقه عمر داشت و از حد ۳۰ دقیقه عبور کرده بود؛ در این چرخه از نو اسکن و جایگزین شد."
-            if selected_list_age_minutes(previous_scan_at) is not None and selected_list_age_minutes(previous_scan_at) > 30
-            else f"فهرست قبلی در این چرخه به‌روزرسانی شد؛ عمر پیش از بازسازی: {selected_list_age_minutes(previous_scan_at):.0f} دقیقه."
-            if selected_list_age_minutes(previous_scan_at) is not None
-            else "این نخستین فهرست ثبت‌شده است یا زمان فهرست قبلی موجود نیست."
-        ),
+        previous_scan_text,
         "",
         f"ارزیابی کل بازار: {ranked.get('universe_count', 0)} ارز | واجد شرایط: {ranked.get('eligible_count', 0)} | انتخاب نهایی: {len(selected)} از ۲۰",
-        "مجوز اصلی انتخاب بیست ارز فقط روند ۴ساعته BTC است: جهت صعودی/نزولی معتبر در ابتدای یا میانه روند. رنج، خنثی، انتهای روند یا داده قدیمی/نامعتبر، انتخاب را متوقف می‌کند. همه ارزهای منتخب باید دقیقاً هم‌جهت با جهت مجاز ۴ساعته BTC باشند.",
+        f"مجوز اصلی انتخاب فهرست بر اساس روند {permission_timeframe} BTC است؛ رنج، خنثی، انتهای روند یا داده قدیمی/نامعتبر، انتخاب را متوقف می‌کند. همه ارزهای منتخب باید دقیقاً هم‌جهت با جهت مجاز BTC باشند.",
         "توجه: این فهرست نامزد بررسی ورود است، نه دستور معامله.",
         "",
         "📋 فهرست بیست ارز منتخب:",
@@ -333,7 +352,6 @@ def build_telegram_report(ranked: dict[str, Any], six_tf: dict[str, dict[str, An
         "موتور دوم فهرست نامزدها را انتخاب می‌کند؛ برنامه ورود هر نامزد در دکمه مستقل «نقطه ورود» ارائه می‌شود.",
     ])
     return "\n".join(lines)
-
 
 
 def build_entry_report(
