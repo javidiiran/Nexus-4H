@@ -419,12 +419,20 @@ class Engine2DiscoveryTests(unittest.TestCase):
         self.assertTrue(noisy_item["eligible"])
         self.assertGreater(good_item["trend_quality"]["score"], noisy_item["trend_quality"]["score"])
 
-    def test_four_hour_mismatch_rejects_candidate(self):
+    def test_four_hour_mismatch_is_soft_confluence_not_rejection(self):
         asset = candidate()
         asset["timeframes"]["4h"]["direction"] = "bearish"
         item = _asset_score(asset, 1_000_000)
-        self.assertFalse(item["eligible"])
-        self.assertIn("4h_does_not_confirm_btc_4h_direction", item["rejection_reasons"])
+        self.assertTrue(item["eligible"], item["rejection_reasons"])
+        self.assertNotIn("4h_does_not_confirm_btc_4h_direction", item["rejection_reasons"])
+        self.assertIn("4h_directional_confluence", item["components"])
+
+    def test_candidate_without_4h_confirmation_can_still_be_discovered(self):
+        asset = candidate()
+        asset["timeframes"]["4h"] = {"status": "insufficient_history", "direction": "unknown"}
+        with patch("nexus.engine2._hourly_swing_zone", side_effect=test_hourly_zone):
+            item = _asset_score(asset, 1_000_000)
+        self.assertTrue(item["eligible"], item["rejection_reasons"])
 
     def test_hourly_reversal_is_not_an_engine2_admission_gate(self):
         asset = candidate()
@@ -447,13 +455,15 @@ class Engine2DiscoveryTests(unittest.TestCase):
         self.assertGreaterEqual(trigger["confirmation_count"], 2)
         self.assertTrue(trigger["qualified"], trigger)
 
-    def test_btc_permission_uses_4h_direction_and_asset_hourly_confirmation(self):
+    def test_btc_4h_permission_scans_assets_without_asset_4h_direction_gate(self):
         assets = {"PF_BUYUSD": candidate("PF_BUYUSD", "bullish"),
                   "PF_SELLUSD": candidate("PF_SELLUSD", "bearish")}
         with patch("nexus.engine2._hourly_swing_zone", side_effect=test_hourly_zone):
             result = TrendIntelligenceEngine().run(context(assets, "bearish"))
-        self.assertEqual(result["handoff_to_engine3"]["candidate_symbols"], ["PF_SELLUSD"])
+        self.assertEqual(set(result["handoff_to_engine3"]["candidate_symbols"]),
+                         {"PF_BUYUSD", "PF_SELLUSD"})
         self.assertEqual(result["btc_gate"]["timeframe"], "4h")
+        self.assertEqual(result["scored_count"], 2)
 
     def test_btc_4h_gate_ignores_daily_and_1h_context(self):
         data = context({"PF_TESTUSD": candidate(direction="bearish")}, "bearish")
