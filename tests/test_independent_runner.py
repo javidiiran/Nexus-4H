@@ -829,25 +829,22 @@ class AutomaticSignalGateTests(unittest.TestCase):
         self.assertTrue(live_entry_confirmed(plan, 500.5))
 
 
-    def test_btc_market_state_uses_daily_direction_and_lifecycle_only(self):
+    def test_btc_market_state_uses_four_hour_direction_and_lifecycle_only(self):
         def context(direction, stage="persistent", status="ok"):
             return {"btc": {"four_hour_trend": {
-                "status": "ok", "direction": "bullish", "trend_stage": "persistent",
+                "status": status, "direction": direction, "trend_stage": stage,
                 "last_closed_candle_time": int(datetime.now(timezone.utc).timestamp() * 1000) - 4 * 3600 * 1000,
             }, "daily_trend": {
-                "status": status, "direction": direction,
-                "trend_stage": stage,
+                "status": "ok", "direction": "bullish", "trend_stage": "developing",
                 "last_closed_candle_time": int(datetime.now(timezone.utc).timestamp() * 1000) - 24 * 3600 * 1000,
-                "range_like": stage == "range_or_choppy",
-                "late_or_extended": stage == "late_or_extended",
             }, "regime_analysis": {"timeframes": {
                 "1h": {"status": "ok", "direction": "bearish", "stage": "late"},
-                "4h": {"status": "ok", "direction": "bullish", "stage": "range"},
+                "4h": {"status": "ok", "direction": direction, "stage": stage},
             }}}}
         self.assertEqual(_btc_three_state(context("bullish")), "bullish")
         self.assertEqual(_btc_three_state(context("bearish")), "bearish")
         self.assertEqual(_btc_three_state(context("neutral", "neutral")), "neutral")
-        # Stage/gate closure must not overwrite the actual daily direction.
+        # Stage/gate labels must not overwrite the actual BTC 4H direction.
         self.assertEqual(_btc_three_state(context("bullish", "range_or_choppy")), "bullish")
         self.assertEqual(_btc_three_state(context("bearish", "late_or_extended")), "bearish")
         self.assertEqual(_btc_three_state(context("unknown")), "unknown")
