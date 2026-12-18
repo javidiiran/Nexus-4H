@@ -455,6 +455,12 @@ def _asset_score(asset: dict[str, Any], max_quote_volume: float,
     rejects = []
     if asset.get("data_status") != "ok":
         rejects.append("asset_data_unavailable")
+    # Nexus 4H uses BTC 4H as market permission, but each asset must also
+    # independently confirm that direction on its own 1H trend.
+    # A missing/invalid 1H trend is not treated as alignment.
+    asset_1h_direction = str(h1.get("direction") or "").lower()
+    if h1.get("status") != "ok" or asset_1h_direction != direction:
+        rejects.append("asset_1h_trend_not_aligned_with_permitted_direction")
     if len(candles) < 80:
         rejects.append("insufficient_closed_1h_ohlcv")
     if price is None or price <= 0:
