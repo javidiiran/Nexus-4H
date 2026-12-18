@@ -945,8 +945,8 @@ class AutomaticSignalGateTests(unittest.TestCase):
             "five_minute_trend_confirmed": True, "five_minute_volume_confirmed": True,
             "entry_confluence_checks": {"macd": True, "sqzmom": True},
             "macd_confirmation": "momentum_rising", "sqzmom_confirmation": "histogram_rising",
-            "btc_final_check": {"allowed": True, "reason": "btc_daily_direction_and_phase_confirmed",
-                                "btc_daily_direction": "bullish", "btc_daily_stage": "middle"},
+            "btc_final_check": {"allowed": True, "reason": "btc_4h_direction_confirmed",
+                                "btc_4h_direction": "bullish", "btc_4h_stage": "middle"},
             "technical_rating": {"5m": "BULLISH", "15m": "NEUTRAL", "30m": "BEARISH",
                                  "1h": "BULLISH", "4h": "BULLISH", "1d": "BEARISH"},
             "btc_market": snapshot,
@@ -967,7 +967,7 @@ class AutomaticSignalGateTests(unittest.TestCase):
         self.assertIn("نسبت سود به ریسک هدف‌ها: TP1 1.80R", message)
         self.assertIn("محدوده مرجع اولیه: 98.8 تا 99.2", message)
         self.assertIn("وضعیت تأیید ستاپ موتور سوم: تکمیل شده", message)
-        self.assertIn("مرحله: middle", message)
+        self.assertIn("مرحله (اطلاعاتی): middle", message)
         self.assertNotIn("SQZMOM", message)
         self.assertNotIn("MACD", message)
         self.assertNotIn("RSI", message)
@@ -1134,7 +1134,7 @@ class AutomaticSignalGateTests(unittest.TestCase):
         self.assertEqual(len(saved_status), 1)
         self.assertEqual(saved_status[0]["candidate_count"], 1)
         self.assertEqual(len(saved_status[0]["plans"]), 1)
-        self.assertFalse(saved_status[0]["plans"][0]["condition_status"]["btc_daily_gate_active"])
+        self.assertFalse(saved_status[0]["plans"][0]["condition_status"]["btc_4h_gate_active"])
 
     def test_live_1h_swing_box_status_uses_immutable_candidate_bounds(self):
         candidate = {"swing_setup": {
@@ -1724,7 +1724,7 @@ class AutomaticSignalGateTests(unittest.TestCase):
         self.assertNotIn("candidate-btc-mismatch", final_states[-1]["resolved_candidates"])
         self.assertIn("candidate-btc-mismatch", final_states[-1]["candidate_windows"])
         status_docs = [doc for path, doc in snapshots if path == "data/engine3_status.json"]
-        self.assertEqual(status_docs[-1]["plans"][0]["signal_gate_status"], "waiting_for_btc_daily_direction")
+        self.assertEqual(status_docs[-1]["plans"][0]["signal_gate_status"], "waiting_for_btc_4h_direction")
 
     @patch("nexus.independent_runner.requests.post")
     @patch("nexus.telegram_charts.fetch_asset_charts")
