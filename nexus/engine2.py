@@ -10,6 +10,7 @@ from math import log1p
 from typing import Any
 
 from .technical_ratings import TV_INTERVAL_COLUMNS
+from .fatigue_guard import evaluate_hourly_fatigue
 
 SCHEMA_VERSION = "nexus.engine2.soft-zone-discovery.v3"
 MAX_CANDIDATES = 20
@@ -452,9 +453,12 @@ def _asset_score(asset: dict[str, Any], max_quote_volume: float,
         "qualified": False, "continuation_confirmed": False,
         "confirmation_count": 0, "reason": "pivot_and_reversal_deferred_to_engine3",
     }
+    fatigue = evaluate_hourly_fatigue(candles, direction) if _directional(direction) else {"status": "unknown", "score": None, "blocked": False, "reversal_confirmed": False}
     rejects = []
     if asset.get("data_status") != "ok":
         rejects.append("asset_data_unavailable")
+    if fatigue.get("blocked"):
+        rejects.append("hourly_reversal_guard_blocked" if fatigue.get("reversal_confirmed") else "hourly_fatigue_guard_blocked")
     # Nexus 4H: the asset's own 4H and 1H trends must both agree with
     # the permitted BTC 4H direction. Missing/invalid data never passes.
     tfs = asset.get("timeframes") or {}
@@ -543,6 +547,7 @@ def _asset_score(asset: dict[str, Any], max_quote_volume: float,
             key for key, ok in (reversal.get("confirmations") or {}).items() if ok
         ],
         "components": components, "trend_quality": quality,
+        "hourly_fatigue_guard": fatigue,
         "daily": {
             "adx14": quality["daily"].get("adx"), "efficiency_ratio_7d": daily.get("efficiency_ratio_7d"),
             "efficiency_ratio_14d": quality["daily"].get("er"),
