@@ -808,10 +808,10 @@ class AutomaticSignalGateTests(unittest.TestCase):
         value.update(updates)
         return value
 
-    def test_signal_requires_three_triggers_legacy_setup_and_live_entry_zone(self):
+    def test_signal_requires_three_triggers_and_live_market_price(self):
         self.assertTrue(live_entry_confirmed(self.plan(), 100.0))
         self.assertFalse(live_entry_confirmed(self.plan(), None))
-        self.assertFalse(live_entry_confirmed(self.plan(), 101.0))
+        self.assertTrue(live_entry_confirmed(self.plan(), 101.0))
 
     def test_no_signal_when_any_one_of_three_technical_confirmations_is_missing(self):
         for key in ("15m_trigger", "5m_alignment", "1m_macd_alignment"):
@@ -886,7 +886,7 @@ class AutomaticSignalGateTests(unittest.TestCase):
         self.assertEqual(state_writes[-1]["last_btc_regime_key"], "bearish")
         self.assertFalse(state_writes[-1]["last_notification_delivered"])
         self.assertTrue(state_writes[-1]["last_notification_suppressed"])
-        dispatch.assert_called_once_with("token", "owner/repo", force_reselect=False)
+        dispatch.assert_called_once_with("token", "owner/repo", force_reselect=False, source_generated_at="2026-12-16T00:00:00+00:00")
 
     @patch("nexus.independent_runner.requests.post")
     def test_automatic_telegram_alerts_include_all_scanner_buttons(self, post):
@@ -964,7 +964,7 @@ class AutomaticSignalGateTests(unittest.TestCase):
         self.assertIn("بیت‌کوین", message)
         self.assertIn("طلا / XAUT", message)
         self.assertNotIn("ارز سیگنال", message)
-        self.assertIn("مجوز نهایی BTC بر اساس جهت روزانه: تأیید شد", message)
+        self.assertIn("مجوز نهایی BTC بر اساس جهت چهارساعته: تأیید شد", message)
         self.assertIn("حجم 5M: 1.35x میانگین (اطلاعاتی؛ شرط مستقل صدور سیگنال نیست)", message)
         self.assertIn("حجم تریگر 15M: 1.60x میانگین | مشارکت در امتیاز تریگر: بله", message)
         self.assertIn("نسبت سود به ریسک هدف‌ها: TP1 1.80R", message)
