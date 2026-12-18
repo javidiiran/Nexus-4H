@@ -152,5 +152,32 @@ class Engine2RewriteTests(unittest.TestCase):
             self.assertEqual(result["selected_count"],0)
 
 
+    def test_asset_requires_own_1h_trend_to_match_btc_4h_permission(self):
+        for permitted, asset_direction in (
+            ("bullish", "bearish"),
+            ("bearish", "bullish"),
+            ("bullish", "neutral"),
+            ("bearish", None),
+        ):
+            asset = make_asset("bullish" if permitted == "bullish" else "bearish")
+            frame = asset["timeframes"]["1h"]
+            frame["direction"] = asset_direction
+            item = _asset_score(asset, 2_000_000, direction_override=permitted)
+            self.assertFalse(item["eligible"], (permitted, asset_direction, item))
+            self.assertIn(
+                "asset_1h_trend_not_aligned_with_permitted_direction",
+                item["rejection_reasons"],
+            )
+
+    def test_asset_1h_trend_data_must_be_valid(self):
+        asset = make_asset("bullish")
+        asset["timeframes"]["1h"]["status"] = "unavailable"
+        item = _asset_score(asset, 2_000_000, direction_override="bullish")
+        self.assertFalse(item["eligible"])
+        self.assertIn(
+            "asset_1h_trend_not_aligned_with_permitted_direction",
+            item["rejection_reasons"],
+        )
+
 if __name__ == "__main__":
     unittest.main()
