@@ -941,12 +941,11 @@ def run_engine2_cycle(token: str, repository: str) -> None:
     previous_four_hour_direction = str(
         previous.get("btc_4h_direction")
         or previous_four_hour_profile.get("direction")
-        or previous.get("btc_daily_direction")
         or (previous.get("btc_gate") or {}).get("direction")
         or "unknown"
     ).lower()
     gate_reasons = set(current_gate.get("rejection_reasons") or [])
-    daily_direction_unchanged = (
+    four_hour_direction_unchanged = (
         four_hour_direction in ("bullish", "bearish")
         and four_hour_direction == previous_four_hour_direction
         and "btc_4h_data_unavailable" not in gate_reasons
@@ -1011,7 +1010,7 @@ def run_engine2_cycle(token: str, repository: str) -> None:
                 "reason": "btc_direction_changed",
             }
             continue
-        if not daily_direction_unchanged:
+        if not four_hour_direction_unchanged:
             continue
         if not fresh:
             continue
