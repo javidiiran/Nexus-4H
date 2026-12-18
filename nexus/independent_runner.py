@@ -468,20 +468,16 @@ def _btc_summary(context: dict[str, Any]) -> dict[str, Any]:
 
 
 def _btc_three_state(context: dict[str, Any]) -> str:
-    """Return the actual daily BTC direction, independent of Engine 2 scan permission.
-
-    A bullish/bearish daily trend remains that direction even when its lifecycle
-    stage temporarily closes the scan gate. This value is used only for notices.
-    """
-    daily = ((context.get("btc") or {}).get("daily_trend") or {})
-    if daily.get("status") != "ok":
+    """Return the actual BTC 4H direction; lifecycle stage is report-only."""
+    four_hour = ((context.get("btc") or {}).get("four_hour_trend") or {})
+    if four_hour.get("status") != "ok":
         return "unknown"
-    direction = str(daily.get("direction") or "unknown").lower()
+    direction = str(four_hour.get("direction") or "unknown").lower()
     if direction in ("bullish", "bearish"):
         return direction
     if direction in ("neutral", "range", "sideways"):
         return "neutral" if direction == "neutral" else "range"
-    stage = str(daily.get("trend_stage") or "").lower()
+    stage = str(four_hour.get("trend_stage") or "").lower()
     if stage in ("range", "range_or_choppy", "neutral"):
         return "range"
     return "unknown"
@@ -1574,7 +1570,7 @@ def run_engine3_cycle(token: str, repository: str) -> None:
             "paused_candidates": len(candidates),
         }, ensure_ascii=False), flush=True)
         return
-    # BTC daily direction is a final signal gate, not a setup-planning gate.
+    # BTC 4H direction is a final signal gate, not a setup-planning gate.
     # Keep calculating and publishing provisional plans for every Engine 2
     # candidate even while BTC is neutral/opposite; only final signal issuance
     # is blocked later by _btc_final_signal_gate().
@@ -1823,12 +1819,12 @@ def run_engine3_cycle(token: str, repository: str) -> None:
         plan["btc_final_check"] = btc_check
         if not btc_check.get("allowed"):
             plan["status"] = "waiting_confirmation"
-            plan["signal_gate_status"] = "waiting_for_btc_daily_direction"
-            plan["plan_status"] = "technical_conditions_confirmed_waiting_btc_daily_alignment"
+            plan["signal_gate_status"] = "waiting_for_btc_4h_direction"
+            plan["plan_status"] = "technical_conditions_confirmed_waiting_btc_4h_alignment"
             plan["entry_setup_confirmed"] = True
             plan["reason"] = (
-                "سه تأیید تکنیکال کامل است؛ منتظر هم‌جهتی روند روزانه BTC هستیم: "
-                + str(btc_check.get("reason") or "داده روزانه تأیید نشد")
+                "سه تأیید تکنیکال کامل است؛ منتظر هم‌جهتی روند چهارساعته BTC هستیم: "
+                + str(btc_check.get("reason") or "جهت چهارساعته تأیید نشد")
             )
             continue
         geometry = _final_signal_geometry(plan, live_price, direction)
@@ -2009,7 +2005,7 @@ def run_engine3_cycle(token: str, repository: str) -> None:
         elif plan.get("signal_gate_status") in (
             "waiting_for_15m_trigger", "waiting_for_5m_alignment",
             "waiting_for_1m_trend_alignment", "waiting_for_final_btc_gate",
-            "waiting_for_btc_daily_direction", "waiting_for_two_post_trigger_confirmations",
+            "waiting_for_btc_4h_direction", "waiting_for_two_post_trigger_confirmations",
             "trigger_basket_expired_or_inactive",
             "waiting_for_structural_target", "waiting_for_15m_swing",
             "waiting_for_valid_live_entry_price", "waiting_for_valid_live_risk_geometry",
@@ -2039,8 +2035,8 @@ def run_engine3_cycle(token: str, repository: str) -> None:
                 "15m_trigger": bool((plan.get("15m_trigger") or {}).get("confirmed")),
                 "5m_alignment": bool((plan.get("5m_alignment") or {}).get("confirmed")),
                 "1m_macd_alignment": bool((plan.get("1m_macd_alignment") or {}).get("confirmed")),
-                "btc_daily_gate_active": bool(btc_gate.get("active")),
-                "btc_daily_gate_direction": btc_gate.get("direction"),
+                "btc_4h_gate_active": bool(btc_gate.get("active")),
+                "btc_4h_gate_direction": btc_gate.get("direction"),
                 "btc_direction_matches": bool(
                     (btc_gate.get("direction") == "bullish" and
                      str(plan.get("direction") or candidate.get("direction") or "").lower() in {"bullish", "long", "buy"})
@@ -2135,8 +2131,8 @@ def run_engine3_cycle(token: str, repository: str) -> None:
                         "15m_trigger": bool((archived_event.get("15m_trigger") or {}).get("confirmed")),
                         "5m_alignment": bool((archived_event.get("5m_alignment") or {}).get("confirmed")),
                         "1m_macd_alignment": bool((archived_event.get("1m_macd_alignment") or {}).get("confirmed")),
-                        "btc_daily_gate_active": bool(archived_btc_gate.get("active")),
-                        "btc_daily_gate_direction": archived_btc_gate.get("direction"),
+                        "btc_4h_gate_active": bool(archived_btc_gate.get("active")),
+                        "btc_4h_gate_direction": archived_btc_gate.get("direction"),
                         "btc_direction_matches": bool(archived_btc_check.get("allowed")),
                         "structural_target_available": bool(archived_targets),
                         "protective_stop_available": isinstance(archived_stop, (int, float)),
