@@ -143,13 +143,11 @@ class Engine2RewriteTests(unittest.TestCase):
         self.assertIn("components",item)
         self.assertIsInstance(item["eligible"],bool)
 
-    def test_neutral_or_late_btc_does_not_admit_new_candidates(self):
-        for stage in ("late","range","transition"):
-            result=TrendIntelligenceEngine().run(
-                make_context({"PF_TESTUSD":make_asset("bullish")},"bullish",stage)
-            )
-            self.assertFalse(result["btc_gate"]["active"])
-            self.assertEqual(result["selected_count"],0)
+    def test_btc_directional_permission_ignores_lifecycle_stage(self):
+        for stage in ("late","range","transition","unknown"):
+            gate=TrendIntelligenceEngine._btc_gate(make_context({}, "bullish", stage))
+            self.assertTrue(gate["active"], (stage, gate))
+            self.assertEqual(gate["direction"], "bullish")
 
 
     def test_asset_requires_own_1h_trend_to_match_btc_4h_permission(self):
