@@ -816,8 +816,8 @@ def run_engine2_cycle(token: str, repository: str) -> None:
         }
     else:
         fresh = True
-        # Apply the BTC 4H direction/stage gate before optional Futures
-        # fallback requests. A closed gate stops new Engine 2 admissions.
+        # Apply the BTC 4H direction gate before optional Futures
+        # fallback requests. Lifecycle stage is informational only.
         gate_precheck = TrendIntelligenceEngine._btc_gate(context)
         if gate_precheck.get("active"):
             fallback = supplement_missing_engine1_futures_data(context)
@@ -931,8 +931,8 @@ def run_engine2_cycle(token: str, repository: str) -> None:
         }
 
     gate_open = bool((raw_result.get("btc_gate") or {}).get("active"))
-    # A changed BTC daily direction clears old candidates. A paused daily
-    # stage stops new admissions but does not erase incumbents inside their 1H box.
+    # A changed BTC 4H direction clears old candidates. Lifecycle stage
+    # does not pause admissions or alter the permitted direction.
     four_hour_direction = str(
         ((context.get("btc") or {}).get("four_hour_trend") or {}).get("direction") or "unknown"
     ).lower()
@@ -953,9 +953,8 @@ def run_engine2_cycle(token: str, repository: str) -> None:
         and "btc_4h_data_stale" not in gate_reasons
         and "btc_4h_has_no_directional_trend" not in gate_reasons
     )
-    # Incumbents persist on their original multi-day 1h swing box while the BTC daily
-    # direction is unchanged. A late daily stage pauses new admissions, but
-    # does not force an otherwise-valid incumbent out of its swing box.
+    # Incumbents persist on their original multi-day 1h swing box while the BTC 4H
+    # direction is unchanged; lifecycle stage is not an admission or retention gate.
     # Iterate prior incumbents even when BTC direction changed so the
     # change is recorded and the old direction is removed deterministically.
     previous_active = (
@@ -1125,7 +1124,7 @@ def run_engine2_cycle(token: str, repository: str) -> None:
         "selection_diagnostics": raw_result.get("selection_diagnostics") or {},
         "futures_fallback": raw_result.get("futures_fallback") or context.get("futures_fallback") or {},
         "candidate_set_hash": _candidate_set_hash(active[:MAX_ACTIVE_CANDIDATES], gate),
-        "policy": "New selection is owned by Engine 2: BTC 4H direction and developing/persistent stage; repeated 1h price-interaction clusters form support/resistance boxes. Price inside the box or up to 2 ATR away is scored continuously; pivot/reversal confirmation is deferred to Engine 3. Daily and hourly ADX/ER, aligned 24h return, zone quality, liquidity and optional 15m/30m swings rank candidates only. Incumbents persist only while BTC 4H direction and candidate direction remain unchanged and live price remains inside the immutable admission-time 1h box; preselection filters do not requalify incumbents. Engine 3 owns pivot, reversal, entry and final signal confirmation.",
+        "policy": "New selection is owned by Engine 2: BTC 4H direction only (lifecycle stage is informational); repeated 1h price-interaction clusters form support/resistance boxes. Price inside the box or up to 2 ATR away is scored continuously; pivot/reversal confirmation is deferred to Engine 3. Daily and hourly ADX/ER, aligned 24h return, zone quality, liquidity and optional 15m/30m swings rank candidates only. Incumbents persist only while BTC 4H direction and candidate direction remain unchanged and live price remains inside the immutable admission-time 1h box; preselection filters do not requalify incumbents. Engine 3 owns pivot, reversal, entry and final signal confirmation.",
     }
     document["telegram_delivery_status"] = "manual_only"
     document["telegram_delivery_mode"] = "manual_only"
@@ -1332,7 +1331,7 @@ def _signal_message(event: dict[str, Any]) -> str:
         f"حجم تریگر 15M: {volume_15m_text}",
         f"حجم 5M: {volume_5m_text}",
         f"وضعیت تأیید ستاپ موتور سوم: {'تکمیل شده' if event.get('entry_setup_confirmed', True) else 'در انتظار تکمیل'}",
-        f"مجوز نهایی BTC بر اساس جهت روزانه: {'تأیید شد' if event.get('btc_final_check', {}).get('allowed') else 'تأیید نشد'} | جهت BTC: {event.get('btc_final_check', {}).get('btc_daily_direction', 'نامشخص')} | مرحله: {event.get('btc_final_check', {}).get('btc_daily_stage', 'نامشخص')}",
+        f"مجوز نهایی BTC بر اساس جهت چهارساعته: {'تأیید شد' if event.get('btc_final_check', {}).get('allowed') else 'تأیید نشد'} | جهت BTC: {event.get('btc_final_check', {}).get('btc_4h_direction', 'نامشخص')} | مرحله (اطلاعاتی): {event.get('btc_final_check', {}).get('btc_4h_stage', 'نامشخص')}",
     ]
     lines.extend(_format_market_snapshot("بیت‌کوین", event.get("btc_market") or {}))
     lines.extend(_format_market_snapshot("طلا / XAUT", event.get("gold_market") or {}))
@@ -1494,28 +1493,31 @@ def _deliver_pending_signal_events(
 
 
 def _btc_final_signal_gate(client: KrakenPublicClient, direction: str) -> dict[str, Any]:
-    """Recheck BTC daily direction and lifecycle immediately before a final signal."""
+    """Recheck BTC 4H direction immediately before a final signal; stage is informational only."""
     checked_at = utc_now().isoformat()
     try:
         now_ms = int(utc_now().timestamp() * 1000)
-        raw_1d = client.get_candles(BTC_SYMBOL, "1d", lookback_hours=24 * 90)
-        closed_1d = _closed_candles(raw_1d, 24 * 3600, now_ms)
-        if len(closed_1d) < 22:
-            return {"allowed": False, "reason": "btc_daily_candles_unavailable", "checked_at": checked_at}
-        if now_ms - int(closed_1d[-1].get("time") or 0) > 48 * 3600 * 1000:
-            return {"allowed": False, "reason": "btc_daily_data_stale", "checked_at": checked_at}
-        from .engine1 import _daily_trend_profile
-        daily = _daily_trend_profile(closed_1d)
-        btc_direction = daily.get("direction", "unknown")
-        stage = daily.get("trend_stage", "unknown")
-        # Engine 3's final market gate is daily direction only. Daily stage
-        # controls new Engine 2 admissions; it does not veto an existing
-        # candidate's already-confirmed 15M/5M/1M entry sequence.
-        allowed = daily.get("status") == "ok" and btc_direction == direction
-        reason = ("btc_daily_direction_confirmed" if allowed else
-                  "btc_daily_direction_changed_or_unconfirmed")
-        return {"allowed": allowed, "reason": reason, "btc_daily_direction": btc_direction,
-                "btc_daily_stage": stage, "checked_at": checked_at}
+        raw_1h = client.get_candles(BTC_SYMBOL, "1h", lookback_hours=24 * 14)
+        raw_4h = client.get_candles(BTC_SYMBOL, "4h", lookback_hours=24 * 60)
+        closed_1h = _closed_candles(raw_1h, 3600, now_ms)
+        closed_4h = _closed_candles(raw_4h, 4 * 3600, now_ms)
+        if len(closed_1h) < 80 or len(closed_4h) < 80:
+            return {"allowed": False, "reason": "btc_4h_candles_unavailable", "checked_at": checked_at}
+        if now_ms - int(closed_4h[-1].get("time") or 0) > 8 * 3600 * 1000:
+            return {"allowed": False, "reason": "btc_4h_data_stale", "checked_at": checked_at}
+        from .btc_regime import analyze_btc_market_regime
+        regime = analyze_btc_market_regime(closed_1h, closed_4h)
+        four_hour = (regime.get("timeframes") or {}).get("4h") or {}
+        btc_direction = four_hour.get("direction", "unknown")
+        stage = four_hour.get("stage", "unknown")
+        # Direction alone determines permission. Late/range/transition lifecycle
+        # labels remain diagnostic and cannot veto an otherwise directional 4H trend.
+        allowed = (regime.get("status") == "ok" and four_hour.get("status") == "ok"
+                   and btc_direction == direction)
+        reason = ("btc_4h_direction_confirmed" if allowed else
+                  "btc_4h_direction_changed_or_unconfirmed")
+        return {"allowed": allowed, "reason": reason, "btc_4h_direction": btc_direction,
+                "btc_4h_stage": stage, "checked_at": checked_at}
     except Exception as exc:
         return {"allowed": False, "reason": f"btc_final_check_failed:{type(exc).__name__}", "checked_at": checked_at}
 
