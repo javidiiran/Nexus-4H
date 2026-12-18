@@ -1356,6 +1356,22 @@ def _load_ticker_prices(client: KrakenPublicClient, symbols: list[str]) -> dict[
     return prices
 
 
+def _notify_signal_chart_pending(event: dict[str, Any], reason: str) -> None:
+    """Notify once when required signal charts are incomplete; retry notice if Telegram fails."""
+    if event.get("chart_pending_notice_sent"):
+        return
+    try:
+        if send_telegram(
+            "⚠️ تحویل تصاویر سیگنال هنوز کامل نشده است.\n"
+            f"نماد: {event.get('symbol') or event.get('asset_symbol') or 'نامشخص'}\n"
+            f"علت: {reason}\nتصاویر ناقص در چرخه بعدی دوباره تلاش می‌شوند.",
+            include_menu=False,
+        ):
+            event["chart_pending_notice_sent"] = True
+    except Exception as exc:
+        print(f"signal delivery: chart warning could not be sent: {type(exc).__name__}: {exc}", flush=True)
+
+
 def _send_signal_chart_images(event: dict[str, Any]) -> bool:
     """Deliver BTC, XAUT and the signalled asset; retry only missing photos."""
     token = os.environ.get("TELEGRAM_BOT_TOKEN", "")
@@ -1372,7 +1388,9 @@ def _send_signal_chart_images(event: dict[str, Any]) -> bool:
         or candidate.get("symbol") or asset.get("symbol") or ""
     ).strip().upper()
     if not signal_symbol:
+        reason = "نماد ارز سیگنال مشخص نیست"
         print("signal delivery: signal symbol is missing; chart delivery remains pending.", flush=True)
+        _notify_signal_chart_pending(event, reason)
         return False
     symbols = list(dict.fromkeys(
         [item for item in (BTC_SYMBOL, "PF_XAUTUSD") if item != signal_symbol] + [signal_symbol]
@@ -1419,6 +1437,7 @@ def _send_signal_chart_images(event: dict[str, Any]) -> bool:
             all_failures[signal_symbol] = "تصویر ارز سیگنال دریافت یا ارسال نشد"
         failed_text = " | ".join(f"{symbol}: {reason}" for symbol, reason in all_failures.items())
         print("signal delivery: chart images incomplete; retry remains pending: " + failed_text, flush=True)
+        _notify_signal_chart_pending(event, failed_text or "تصویر ارز سیگنال دریافت یا ارسال نشد")
         return False
     if not available and remaining:
         print("signal delivery: chart images unavailable; retry remains pending.", flush=True)
@@ -1449,9 +1468,11 @@ def _deliver_pending_signal_events(
                 continue
         if delivery_status == "charts_pending":
             previously_delivered_charts = list(event.get("chart_delivered_symbols") or [])
+            previously_warned = bool(event.get("chart_pending_notice_sent"))
             try:
                 if not _send_signal_chart_images(event):
                     changed = changed or event.get("chart_delivered_symbols", []) != previously_delivered_charts
+                    changed = changed or bool(event.get("chart_pending_notice_sent")) != previously_warned
                     continue
                 event["delivery_status"] = "delivered"
                 event["delivered_at"] = utc_now().isoformat()
