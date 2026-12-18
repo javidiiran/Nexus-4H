@@ -791,9 +791,9 @@ class MarketIntelligenceEngine:
             "lifecycle_evidence": btc_4h_stage.get("trend_lifecycle_evidence") or {},
         }
         btc_scan_direction = btc_state["four_hour_trend"].get("direction")
-        btc_scan_stage = btc_state["four_hour_trend"].get("trend_stage")
         swing_scan_symbols = []
-        if btc_scan_direction in ("bullish", "bearish") and btc_scan_stage in ("developing", "persistent"):
+        # Scan preselection follows BTC 4H direction only; lifecycle stage is report context.
+        if btc_scan_direction in ("bullish", "bearish"):
             for sym, asset in assets.items():
                 daily = asset.get("daily_trend") or {}
                 tfs = asset.get("timeframes") or {}
