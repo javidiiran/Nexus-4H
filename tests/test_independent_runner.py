@@ -1985,7 +1985,10 @@ class AutomaticSignalGateTests(unittest.TestCase):
         })
         self.assertEqual(set(record), {
             "symbol", "direction", "signal_at", "signal_price",
-            "price_after_1h", "price_after_6h", "price_after_12h", "price_after_24h",
+            "price_after_1h", "price_after_1h_at", "price_after_1h_status",
+            "price_after_6h", "price_after_6h_at", "price_after_6h_status",
+            "price_after_12h", "price_after_12h_at", "price_after_12h_status",
+            "price_after_24h", "price_after_24h_at", "price_after_24h_status",
         })
         self.assertEqual(record["symbol"], "PF_TESTUSD")
         self.assertEqual(record["direction"], "bullish")
@@ -2025,7 +2028,7 @@ class AutomaticSignalGateTests(unittest.TestCase):
                 [event], client, "token", "owner/repo"
             )
         self.assertTrue(changed)
-        self.assertEqual(client.args, ("PF_TESTUSD", "1m", 48))
+        self.assertEqual(client.args, ("PF_TESTUSD", "1m", 26))
         for field, price in expected.items():
             self.assertEqual(event[field], price)
         save.assert_called_once()
