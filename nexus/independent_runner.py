@@ -477,14 +477,11 @@ def _btc_three_state(context: dict[str, Any]) -> str:
         return direction
     if direction in ("neutral", "range", "sideways"):
         return "neutral" if direction == "neutral" else "range"
-    stage = str(four_hour.get("trend_stage") or "").lower()
-    if stage in ("range", "range_or_choppy", "neutral"):
-        return "range"
     return "unknown"
 
 
 def _btc_regime_transition_changed(previous: Any, current: str) -> bool:
-    """Notify only when the actual daily BTC direction/regime changes."""
+    """Notify only when the actual BTC 4H direction/regime changes."""
     if isinstance(previous, (list, tuple)):
         previous = previous[0] if previous else None
     if current not in ("bullish", "bearish", "neutral", "range"):
