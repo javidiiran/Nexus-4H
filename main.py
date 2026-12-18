@@ -184,7 +184,7 @@ def format_final_direction_permission_lines(
     status = "فعال" if active is True and direction != "بدون جهت مجاز" else "بسته" if active is False else "نامشخص"
     stage = gate.get("stage_fa") or _btc_report_stage({"stage": gate.get("stage")})
     return [
-        f"جهت مجاز نهایی برای کل فهرست: {direction} | مجوز {timeframe_label} BTC: {status} | مرحله مجوز: {stage}"
+        f"جهت مجاز نهایی برای کل فهرست: {direction} | مجوز {timeframe_label} BTC: {status} | مرحله (اطلاعاتی): {stage}"
     ]
 
 
