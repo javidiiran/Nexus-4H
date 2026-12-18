@@ -496,8 +496,8 @@ def _publish_btc_lifecycle_transition(context: dict[str, Any], state: dict[str, 
     btc = context.get("btc") or {}
     profile = btc.get("four_hour_trend") or {}
     if profile.get("status") != "ok":
-        return None, None
-    return profile.get("direction"), profile.get("trend_stage")
+        return False
+    direction, stage = profile.get("direction"), profile.get("trend_stage")
     direction = str(direction or "").strip().lower()
     direction_map = {"bullish": "صعودی", "bearish": "نزولی",
                      "neutral": "خنثی", "range": "خنثی", "sideways": "خنثی"}
@@ -516,10 +516,8 @@ def _publish_btc_lifecycle_transition(context: dict[str, Any], state: dict[str, 
     previous_stage_key = state.get(stage_key)
     current_stage_key = f"{direction}:{stage_raw}" if stage_fa else None
     direction_changed = previous_direction is not None and previous_direction != direction
-    stage_changed = (
-        previous_direction == direction and current_stage_key is not None
-        and previous_stage_key is not None and previous_stage_key != current_stage_key
-    )
+    stage_changed = (previous_direction == direction and current_stage_key is not None
+                     and previous_stage_key is not None and previous_stage_key != current_stage_key)
     if previous_direction is None:
         state[direction_key] = direction
         if current_stage_key:
@@ -528,7 +526,7 @@ def _publish_btc_lifecycle_transition(context: dict[str, Any], state: dict[str, 
     if direction_changed or stage_changed:
         dot = "🟢" if direction == "bullish" else "🔴" if direction == "bearish" else "🟡"
         lines = [
-            f"{dot} ₿ NEXUS FUTURES | گزارش مستقل تغییر روند بیت‌کوین ({tf.upper()})",
+            f"{dot} ₿ NEXUS FUTURES | گزارش مستقل تغییر روند بیت‌کوین (4H)",
             f"جهت فعلی BTC: {direction_map[direction]}",
         ]
         if direction_changed:
@@ -537,11 +535,10 @@ def _publish_btc_lifecycle_transition(context: dict[str, Any], state: dict[str, 
                 lines.append(f"مرحله آغازین جهت جدید: {stage_fa}")
         elif stage_changed:
             previous_stage = str(previous_stage_key).split(":", 1)[-1]
-            previous_stage_fa = stage_map.get(previous_stage, "نامشخص")
-            lines.append(f"تغییر مرحله روند {direction_map[direction]}: {previous_stage_fa} ← {stage_fa}")
+            lines.append(f"تغییر مرحله روند {direction_map[direction]}: {stage_map.get(previous_stage, 'نامشخص')} ← {stage_fa}")
         lines.append("این گزارش صرفاً اطلاع‌رسانی است؛ هیچ اثری بر جهت مجاز، فیلترها، فهرست ارزها یا صدور سیگنال ندارد.")
         try:
-            if not send_telegram("\\n".join(lines), include_menu=False):
+            if not send_telegram("\n".join(lines), include_menu=False):
                 return False
         except Exception as exc:
             print(f"BTC lifecycle notification failed: {type(exc).__name__}: {exc}", flush=True)
