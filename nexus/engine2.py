@@ -583,7 +583,7 @@ class TrendIntelligenceEngine:
 
     @staticmethod
     def _btc_gate(context: dict[str, Any]) -> dict[str, Any]:
-        """Use BTC 4H direction/stage as the sole market permission for new discovery."""
+        """Use BTC 4H direction alone as the market permission; stage is informational."""
         btc = context.get("btc") or {}
         four_hour = btc.get("four_hour_trend") or {}
         direction = str(four_hour.get("direction") or "unknown").lower()
