@@ -455,12 +455,16 @@ def _asset_score(asset: dict[str, Any], max_quote_volume: float,
     rejects = []
     if asset.get("data_status") != "ok":
         rejects.append("asset_data_unavailable")
-    # Nexus 4H uses BTC 4H as market permission, but each asset must also
-    # independently confirm that direction on its own 1H trend.
-    # A missing/invalid 1H trend is not treated as alignment.
+    # Nexus 4H: the asset's own 4H and 1H trends must both agree with
+    # the permitted BTC 4H direction. Missing/invalid data never passes.
+    tfs = asset.get("timeframes") or {}
+    h1, h4 = tfs.get("1h") or {}, tfs.get("4h") or {}
     asset_1h_direction = str(h1.get("direction") or "").lower()
+    asset_4h_direction = str(h4.get("direction") or "").lower()
     if h1.get("status") != "ok" or asset_1h_direction != direction:
         rejects.append("asset_1h_trend_not_aligned_with_permitted_direction")
+    if h4.get("status") != "ok" or asset_4h_direction != direction:
+        rejects.append("asset_4h_trend_not_aligned_with_permitted_direction")
     if len(candles) < 80:
         rejects.append("insufficient_closed_1h_ohlcv")
     if price is None or price <= 0:
@@ -474,8 +478,6 @@ def _asset_score(asset: dict[str, Any], max_quote_volume: float,
         "score": 0.0, "daily": {}, "1h": {}, "4h": {},
     }
     daily = asset.get("daily_trend") or {}
-    tfs = asset.get("timeframes") or {}
-    h1, h4 = tfs.get("1h") or {}, tfs.get("4h") or {}
     daily_return = _number(daily.get("return_24h_pct"))
     aligned_return = (daily_return or 0.0) * (1 if direction == "bullish" else -1)
     # Daily ADX/ER and hourly ADX/ER are major ranking features, not gates.
@@ -697,7 +699,7 @@ class TrendIntelligenceEngine:
                 zone_rejections[reason] = zone_rejections.get(reason, 0)+1
 
         return {
-            "schema_version": SCHEMA_VERSION, "engine": "btc_1h_soft_zone_discovery_ranker",
+            "schema_version": SCHEMA_VERSION, "engine": "btc_4h_permission_dual_asset_trend_discovery_ranker",
             "generated_at": engine1_context.get("generated_at"),
             "source_schema": engine1_context.get("schema_version"),
             "btc_gate": btc_gate,
@@ -709,10 +711,11 @@ class TrendIntelligenceEngine:
                                 f"btc_bearish_{btc_gate.get('timeframe', '1h')}" if direction == "bearish" and gate_active else f"btc_{btc_gate.get('timeframe', '1h')}_gate_closed",
                 "dominant_direction": direction if gate_active else None,
                 "excluded_before_scoring_count": len(assets)-len(scoring_assets),
-                "policy": f"BTC {str(btc_gate.get('timeframe') or '1h').upper()} direction is the sole permitted direction. Engine 2 discovers 1H support/resistance price-interaction areas and scores proximity smoothly up to 2 ATR; no confirmed pivot or reversal is required. Engine 3 owns pivot, reversal and entry confirmation. Daily/1H ADX-ER, 24h aligned change, zone quality and liquidity rank candidates.",
+                "policy": f"BTC {str(btc_gate.get('timeframe') or '4h').upper()} direction is the sole permitted direction; each asset must independently align on both 4H and 1H. Engine 2 discovers 1H support/resistance price-interaction areas and scores proximity smoothly up to 2 ATR; no confirmed pivot or reversal is required. Engine 3 owns pivot, reversal and entry confirmation. Daily/1H ADX-ER, 24h aligned change, zone quality and liquidity rank candidates.",
             },
             "selection_policy": {
                 "max_selected": MAX_CANDIDATES, "discovery_timeframe": "1h",
+                "required_asset_trend_alignment": ["4h", "1h"],
                 "entry_timeframe_owner": "engine3",
                 "ranking_priority": [f"BTC_{str(btc_gate.get('timeframe') or '1h').upper()}_direction", "1h_price_interaction_area", "soft_price_proximity_up_to_2_ATR",
                                      "aligned_24h_return",
