@@ -1,0 +1,13 @@
+{
+  "schema_version": "nexus.telegram.delivery.v1",
+  "delivery_id": "171629697178-f6be1968448f",
+  "sent_at": "2026-12-18T17:16:29.697163+00:00",
+  "source": "telegram_controller",
+  "kind": "text",
+  "text": "🗑 آرشیو سیگنال‌های نهایی پاک شد. تعداد سیگنال‌های حذف‌شده: 93",
+  "caption": "",
+  "telegram_message_id": 5625,
+  "telegram_date": 1797614189,
+  "telegram_chat_id": 5910093286,
+  "image_path": null
+}
