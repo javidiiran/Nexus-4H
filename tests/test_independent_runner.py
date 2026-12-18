@@ -1087,6 +1087,7 @@ class AutomaticSignalGateTests(unittest.TestCase):
                   "btc_gate": {"active": True, "direction": "bullish", "stage": "persistent"}},
                  "engine2-sha"),
                 ({"events": []}, "archive-sha"),
+                ({"events": []}, "pending-sha"),
                 ({"resolved_candidates": {}, "candidate_windows": {}}, "state-sha"),
             ]):
                 run_engine3_cycle("token", "owner/repo")
@@ -1130,6 +1131,7 @@ class AutomaticSignalGateTests(unittest.TestCase):
                   "btc_gate": {"active": False, "direction": None, "stage": "range"}},
                  "engine2-sha"),
                 ({"events": []}, "archive-sha"),
+                ({"events": []}, "pending-sha"),
                 ({"resolved_candidates": {}}, "state-sha"),
             ],
         ):
@@ -1173,6 +1175,7 @@ class AutomaticSignalGateTests(unittest.TestCase):
                   "source_engine1_generated_at": datetime.now(timezone.utc).isoformat(),
                   "source_engine1_fresh": True, "selected_top_20": [candidate], "btc_gate": {"active": True, "direction": "bullish"}}, "engine2-sha"),
                 ({"events": []}, "archive-sha"),
+                ({"events": []}, "pending-sha"),
                 ({"resolved_candidates": {"resolved-1": {
                     "symbol": "PF_TESTUSD", "direction": "bullish",
                     "reason": "engine3_invalidated", "resolved_at": datetime.now(timezone.utc).isoformat(),
@@ -1444,7 +1447,8 @@ class AutomaticSignalGateTests(unittest.TestCase):
                 ({"selected_top_20": [], "generated_at": datetime.now(timezone.utc).isoformat(),
                   "source_engine1_generated_at": datetime.now(timezone.utc).isoformat(),
                   "source_engine1_fresh": True}, "engine2-sha"),
-                ({"events": [pending]}, "archive-sha"),
+                ({"events": []}, "archive-sha"),
+                ({"events": [pending]}, "pending-sha"),
                 ({"resolved_candidates": {}, "candidate_windows": {
                     "old-window": {"expires_at": datetime.now(timezone.utc).timestamp() + 3600,
                                    "pending_15m_trigger": {"direction": "bullish"}}
@@ -1608,7 +1612,7 @@ class AutomaticSignalGateTests(unittest.TestCase):
                   "source_engine1_fresh": True, "selected_top_20": [candidate],
                       "btc_gate": {"active": True, "direction": "bullish", "stage": "middle"}}, "engine2-sha"),
                     ({"events": []}, "archive-sha"),
-                    ({"events": []}, "archive-current"),
+                    ({"events": []}, "pending-sha"),
                     ({"resolved_candidates": {}, "candidate_windows": {
                         "candidate-1": {
                             "pending_15m_trigger": {
@@ -1618,6 +1622,7 @@ class AutomaticSignalGateTests(unittest.TestCase):
                             }
                         }
                     }}, "state-sha"),
+                    ({"events": []}, "archive-current"),
                 ],
             ):
                 snapshots = []
@@ -1773,10 +1778,10 @@ class AutomaticSignalGateTests(unittest.TestCase):
         }]
         delivered = _deliver_pending_signal_events(events, "token", "owner/repo")
         self.assertEqual(delivered, 1)
-        self.assertEqual(events[0]["delivery_status"], "delivered")
-        self.assertIsNotNone(events[0]["delivered_at"])
+        self.assertEqual(events, [])
         self.assertFalse(send.call_args.kwargs["include_menu"])
         save.assert_called_once()
+        self.assertEqual(save.call_args.args[0], runner.ENGINE3_PENDING_DELIVERY_PATH)
 
 
     def test_signal_gate_requires_preserved_setup_and_live_entry_zone(self):
