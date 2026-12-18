@@ -489,6 +489,71 @@ def _btc_regime_transition_changed(previous: Any, current: str) -> bool:
     return previous != current
 
 
+
+def _publish_btc_lifecycle_transition(context: dict[str, Any], state: dict[str, Any],
+                                      token: str, repository: str) -> bool:
+    """Report only the existing Engine 1 BTC direction/stage outputs; never gates scanning."""
+    btc = context.get("btc") or {}
+    profile = btc.get("four_hour_trend") or {}
+    if profile.get("status") != "ok":
+        return None, None
+    return profile.get("direction"), profile.get("trend_stage")
+    direction = str(direction or "").strip().lower()
+    direction_map = {"bullish": "صعودی", "bearish": "نزولی",
+                     "neutral": "خنثی", "range": "خنثی", "sideways": "خنثی"}
+    if direction not in direction_map:
+        return False
+    stage_raw = str(stage or "").strip().lower()
+    stage_map = {
+        "early": "شروع / انتقال", "developing": "شروع / انتقال",
+        "middle": "ادامه", "persistent": "ادامه",
+        "late": "خستگی", "late_or_extended": "خستگی",
+    }
+    stage_fa = stage_map.get(stage_raw) if direction in ("bullish", "bearish") else None
+    direction_key = "btc_lifecycle_4h_direction"
+    stage_key = "btc_lifecycle_4h_stage_key"
+    previous_direction = state.get(direction_key)
+    previous_stage_key = state.get(stage_key)
+    current_stage_key = f"{direction}:{stage_raw}" if stage_fa else None
+    direction_changed = previous_direction is not None and previous_direction != direction
+    stage_changed = (
+        previous_direction == direction and current_stage_key is not None
+        and previous_stage_key is not None and previous_stage_key != current_stage_key
+    )
+    if previous_direction is None:
+        state[direction_key] = direction
+        if current_stage_key:
+            state[stage_key] = current_stage_key
+        return False
+    if direction_changed or stage_changed:
+        dot = "🟢" if direction == "bullish" else "🔴" if direction == "bearish" else "🟡"
+        lines = [
+            f"{dot} ₿ NEXUS FUTURES | گزارش مستقل تغییر روند بیت‌کوین ({tf.upper()})",
+            f"جهت فعلی BTC: {direction_map[direction]}",
+        ]
+        if direction_changed:
+            lines.append(f"تغییر جهت: {direction_map.get(previous_direction, 'نامشخص')} ← {direction_map[direction]}")
+            if stage_fa:
+                lines.append(f"مرحله آغازین جهت جدید: {stage_fa}")
+        elif stage_changed:
+            previous_stage = str(previous_stage_key).split(":", 1)[-1]
+            previous_stage_fa = stage_map.get(previous_stage, "نامشخص")
+            lines.append(f"تغییر مرحله روند {direction_map[direction]}: {previous_stage_fa} ← {stage_fa}")
+        lines.append("این گزارش صرفاً اطلاع‌رسانی است؛ هیچ اثری بر جهت مجاز، فیلترها، فهرست ارزها یا صدور سیگنال ندارد.")
+        try:
+            if not send_telegram("\\n".join(lines), include_menu=False):
+                return False
+        except Exception as exc:
+            print(f"BTC lifecycle notification failed: {type(exc).__name__}: {exc}", flush=True)
+            return False
+    state[direction_key] = direction
+    if current_stage_key:
+        state[stage_key] = current_stage_key
+    elif direction == "neutral":
+        state[stage_key] = None
+    return True
+
+
 def _snapshot_tf(snapshot: dict[str, Any], timeframe: str) -> dict[str, Any]:
     return (snapshot.get("timeframes") or {}).get(timeframe) or {}
 
@@ -560,22 +625,14 @@ def run_engine1_cycle(token: str, repository: str) -> None:
     summary = _btc_summary(context)
     state, _ = load_json(ENGINE1_STATE_PATH, token, repository, default={})
     state = state if isinstance(state, dict) else {}
-    three_state = _btc_three_state(context)
-    previous = state.get("last_btc_regime_key")
-    previous_state = previous[0] if isinstance(previous, (list, tuple)) and previous else (
-        previous if isinstance(previous, str) else state.get("last_btc_three_state")
-    )
-    transition_changed = _btc_regime_transition_changed(previous_state, three_state)
+    # Independent lifecycle notifications are report-only and use BTC 4H output.
+    _publish_btc_lifecycle_transition(context, state, token, repository)
     state.update({
-        "last_btc_regime_key": three_state if three_state in ("bullish", "bearish", "neutral", "range") else previous,
-        "last_btc_three_state": three_state if three_state in ("bullish", "bearish", "neutral", "range") else state.get("last_btc_three_state", previous_state),
         "last_btc_summary": summary,
-        "last_notification_delivered": False,
-        "last_notification_suppressed": bool(transition_changed),
         "updated_at": utc_now().isoformat(),
     })
     save_json(ENGINE1_STATE_PATH, state, token, repository,
-              "Persist NEXUS Engine 1 BTC regime transition state")
+              "Persist independent NEXUS BTC 4H lifecycle report state")
     force_reselect = os.environ.get("NEXUS_FORCE_RESELECT", "").strip().lower() in ("1", "true", "yes")
     if _dispatch_engine2_refill(
         token, repository, force_reselect=force_reselect,
