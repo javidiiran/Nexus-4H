@@ -1,0 +1,13 @@
+{
+  "schema_version": "nexus.telegram.delivery.v1",
+  "delivery_id": "093905370516-584827c14882",
+  "sent_at": "2026-12-18T09:39:05.370498+00:00",
+  "source": "telegram_controller",
+  "kind": "photo",
+  "text": "",
+  "caption": "لیست ۲۰ ارز | ۵۰ کندل ۱ساعته و اندیکاتورها | PF_ALICEUSD",
+  "telegram_message_id": 5513,
+  "telegram_date": 1797586745,
+  "telegram_chat_id": 5910093286,
+  "image_path": "data/telegram_archive/2026/12/18/093905370516-584827c14882.image.PF_ALICEUSD.png"
+}
