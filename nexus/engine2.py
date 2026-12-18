@@ -606,12 +606,8 @@ class TrendIntelligenceEngine:
         if age_ms is None or age_ms < -5 * 60 * 1000 or age_ms > 8 * 3600 * 1000:
             reasons.append("btc_4h_data_stale")
 
-        if four_hour.get("late_or_extended") is True or stage in ("late", "late_or_extended"):
-            reasons.append("btc_4h_trend_is_late")
-        elif four_hour.get("range_like") is True or stage in ("range", "range_or_choppy", "neutral"):
-            reasons.append("btc_4h_is_neutral_or_range")
-        elif stage not in ("developing", "persistent"):
-            reasons.append("btc_4h_trend_stage_unavailable")
+        # BTC permission is direction-only. Keep lifecycle stage for reporting,
+        # but never use it to block discovery when the 4H trend is directional.
 
         reasons = list(dict.fromkeys(reasons))
         stage_fa = {
