@@ -1,8 +1,6 @@
 import unittest
 from unittest.mock import patch
 from nexus.engine3 import (EntryTradePlanner, LEVERAGE, _directional_momentum_state, _hourly_swing_levels, _limit_entry_zone, _plan_one, _plan_one_triggered, _recent_volume_ratio, _sqzmom_series, _smc_order_block, _valid_entry_zone, _macd_color_transition_filter)
-from unittest.mock import patch
-from nexus.engine3 import (EntryTradePlanner, LEVERAGE, _directional_momentum_state, _hourly_swing_levels, _limit_entry_zone, _plan_one, _plan_one_triggered, _recent_volume_ratio, _sqzmom_series, _smc_order_block, _valid_entry_zone, _15m_trigger_confirmation, _five_minute_alignment, _trigger_in_recent_seven_with_followthrough, _macd_line_aligned)
 
 
 def candle(ts, value, volume=1000):
