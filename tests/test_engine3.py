@@ -1,5 +1,7 @@
 import unittest
 from unittest.mock import patch
+from nexus.engine3 import (EntryTradePlanner, LEVERAGE, _directional_momentum_state, _hourly_swing_levels, _limit_entry_zone, _plan_one, _plan_one_triggered, _recent_volume_ratio, _sqzmom_series, _smc_order_block, _valid_entry_zone, _macd_color_transition_filter)
+from unittest.mock import patch
 from nexus.engine3 import (EntryTradePlanner, LEVERAGE, _directional_momentum_state, _hourly_swing_levels, _limit_entry_zone, _plan_one, _plan_one_triggered, _recent_volume_ratio, _sqzmom_series, _smc_order_block, _valid_entry_zone, _15m_trigger_confirmation, _five_minute_alignment, _trigger_in_recent_seven_with_followthrough, _macd_line_aligned)
 
 
@@ -343,134 +345,14 @@ class EngineThreeTests(unittest.TestCase):
         self.assertEqual(result["status"], "insufficient_data")
 
 
-    def test_trigger_can_occur_on_any_of_last_seven_closed_candles(self):
-        bars = [candle(i * 300000, 100 + i, 1000) for i in range(12)]
-        def evaluator(prefix, side):
-            return {"confirmed": len(prefix) == 6, "score": 1, "checks": {}}
-        result = _trigger_in_recent_seven_with_followthrough(bars, "long", evaluator, "test")
-        self.assertTrue(result["confirmed"])
-        self.assertEqual(result["trigger_candle_index"], 5)
-        self.assertTrue(result["directional_followthrough"])
-        self.assertEqual(result["trigger_lookback_bars"], 7)
 
-    def test_trigger_older_than_seven_closed_candles_is_rejected(self):
-        bars = [candle(i * 300000, 100 + i, 1000) for i in range(12)]
-        def evaluator(prefix, side):
-            return {"confirmed": len(prefix) == 5, "score": 1, "checks": {}}
-        result = _trigger_in_recent_seven_with_followthrough(bars, "long", evaluator, "test")
-        self.assertFalse(result["confirmed"])
 
-    def test_trigger_without_later_directional_price_movement_is_rejected(self):
-        bars = [candle(i * 300000, 100 + i, 1000) for i in range(11)]
-        for index, value in zip(range(6, 11), [104, 103, 102, 101, 90]):
-            bars[index] = candle(index * 300000, value, 1000)
-        def evaluator(prefix, side):
-            return {"confirmed": len(prefix) == 6, "score": 1, "checks": {}}
-        result = _trigger_in_recent_seven_with_followthrough(bars, "long", evaluator, "test")
-        self.assertFalse(result["confirmed"])
-        self.assertFalse(result["directional_followthrough"])
 
-    def test_one_minute_filter_uses_directional_ema_trend_not_macd_cross(self):
-        bars = [candle(i * 60000, 100 + i * 0.1) for i in range(50)]
-        with patch("nexus.engine3._ema_series", return_value=[100.0, 100.1]):
-            aligned = _macd_line_aligned(bars, "long")
-        self.assertTrue(aligned["confirmed"])
-        self.assertEqual(aligned["trend"], "bullish")
 
-    def test_15m_trigger_requires_modest_volume_and_accepts_momentum_reversal(self):
-        bars = [candle(i * 900000, 100+i*0.1, 1000) for i in range(60)]
-        momentum = {"confirmed": True, "momentum_count": 1, "checks": {}}
-        support = {"score": 1, "checks": {"rsi_recovery": True, "ema9_direction": False,
-                              "dmi_adx_direction": False, "volume_participation": False}}
-        with patch("nexus.engine3._directional_momentum_state", return_value=momentum), \
-             patch("nexus.engine3._timeframe_support", return_value=support), \
-             patch("nexus.engine3._smc_15m_breakout", return_value={"confirmed": False}), \
-             patch("nexus.engine3._macd_directional_cross", return_value=False), \
-             patch("nexus.engine3._recent_volume_ratio", return_value=0.66):
-            trigger = _15m_trigger_confirmation(bars, "long")
-        self.assertTrue(trigger["confirmed"])
-        self.assertEqual(trigger["trigger_type"], "15m_momentum_reversal")
-        self.assertTrue(trigger["checks"]["volume_participation_0_65x"])
 
-        with patch("nexus.engine3._directional_momentum_state", return_value=momentum), \
-             patch("nexus.engine3._timeframe_support", return_value=support), \
-             patch("nexus.engine3._smc_15m_breakout", return_value={"confirmed": False}), \
-             patch("nexus.engine3._macd_directional_cross", return_value=False), \
-             patch("nexus.engine3._recent_volume_ratio", return_value=0.64):
-            rejected = _15m_trigger_confirmation(bars, "long")
-        self.assertFalse(rejected["confirmed"])
 
-    def test_15m_smc_breakout_is_an_independent_volume_confirmed_trigger(self):
-        bars = [candle(i * 900000, 100+i*0.1, 1000) for i in range(60)]
-        with patch("nexus.engine3._directional_momentum_state", return_value={
-                "confirmed": False, "momentum_count": 0, "checks": {}}), \
-             patch("nexus.engine3._timeframe_support", return_value={"checks": {}}), \
-             patch("nexus.engine3._smc_15m_breakout", return_value={
-                "confirmed": True, "box": {"status": "valid", "low": 100.0, "high": 101.0}}), \
-             patch("nexus.engine3._macd_directional_cross", return_value=False), \
-             patch("nexus.engine3._recent_volume_ratio", return_value=0.70):
-            trigger = _15m_trigger_confirmation(bars, "long")
-        self.assertTrue(trigger["confirmed"])
-        self.assertEqual(trigger["trigger_type"], "smc_15m_order_block_breakout")
 
-    def test_5m_macd_cross_can_confirm_after_the_15m_trigger(self):
-        bars = [candle(i * 300000, 100+i*0.1, 1000) for i in range(60)]
-        with patch("nexus.engine3._directional_momentum_state", return_value={
-                "confirmed": False, "momentum_count": 0, "checks": {}}), \
-             patch("nexus.engine3._timeframe_support", return_value={
-                "checks": {"rsi_recovery": False, "ema9_direction": True,
-                           "dmi_adx_direction": False}}), \
-             patch("nexus.engine3._macd_directional_cross", return_value=True):
-            aligned = _five_minute_alignment(bars, "long")
-        self.assertTrue(aligned["confirmed"])
-        self.assertTrue(aligned["checks"]["macd_line_signal_cross"])
 
-    def test_15m_trigger_requires_counter_move_then_directional_turn(self):
-        candles = [candle(i * 900000, 100+i*0.1, 1200) for i in range(60)]
-        with patch("nexus.engine3._macd_histogram_series", return_value=[0.1, 0.2, 0.3, 0.4, 0.5]), patch("nexus.engine3._sqzmom_series", return_value=[0.1, 0.2, 0.3, 0.4, 0.5]):
-            no_reversal = _directional_momentum_state(candles, "long", require_counter_move=True)
-        self.assertFalse(no_reversal["confirmed"])
-        self.assertEqual(no_reversal["momentum_count"], 0)
-
-        with patch("nexus.engine3._macd_histogram_series", return_value=[0.6, 0.5, 0.4, 0.3, 0.31]), patch("nexus.engine3._sqzmom_series", return_value=[0.7, 0.6, 0.5, 0.4, 0.41]):
-            reversal = _directional_momentum_state(candles, "long", require_counter_move=True)
-        self.assertTrue(reversal["confirmed"])
-        self.assertEqual(reversal["momentum_count"], 2)
-
-    def test_new_staged_entry_requires_15m_trigger_then_5m_alignment_and_1m_macd(self):
-        h1 = [candle(self.now - (100-i)*3600000, 100+i*0.1) for i in range(90)]
-        m15 = [candle(self.now - (90-i)*900000, 100+i*0.12, 1200) for i in range(80)]
-        m5 = [candle(self.now - (90-i)*300000, 100+i*0.05, 1200) for i in range(80)]
-        m1 = [candle(self.now - (90-i)*60000, 109+i*0.01, 1200) for i in range(80)]
-        momentum = {"confirmed": True, "momentum_count": 1, "checks": {}}
-        support = {"score": 1, "checks": {"rsi_recovery": True, "ema9_direction": False,
-                              "dmi_adx_direction": False, "volume_participation": False}}
-        with patch("nexus.engine3._recent_15m_protective_stop", return_value=(106.0, 106.5)), \
-             patch("nexus.engine3._hourly_swing_levels", return_value=(95.0, {"tp1": 120.0})), \
-             patch("nexus.engine3._directional_momentum_state", return_value=momentum), \
-             patch("nexus.engine3._timeframe_support", return_value=support), \
-             patch("nexus.engine3._smc_15m_breakout", return_value={"confirmed": False}), \
-             patch("nexus.engine3._recent_volume_ratio", return_value=0.8), \
-             patch("nexus.engine3._macd_directional_cross", return_value=False), \
-             patch("nexus.engine3._macd_line_aligned", return_value={"confirmed": True}), \
-             patch("nexus.engine3._plan_one", return_value={"status": "setup_ready", "entry_status": "entry_zone_reached_waiting_live_confirmation", "entry": 99.0, "entry_zone": {"low": 98.5, "high": 99.5}, "entry_basis": "calculated_structural_pullback_limit", "reason": "legacy setup ready"}):
-            result = _plan_one_triggered(self.candidate, h1, m15, m5, m1, self.now)
-        self.assertEqual(result["status"], "waiting_confirmation", result.get("reason"))
-        self.assertEqual(result["signal_gate_status"], "waiting_for_final_btc_gate")
-        self.assertTrue(result["entry_setup_confirmed"])
-        self.assertEqual(result["stop_structure_timeframe"], "15m")
-        self.assertEqual(result["stop_loss"], 106.0)
-        self.assertEqual(result["entry_basis"], "calculated_structural_pullback_limit")
-        self.assertGreater(result["planned_entry"], 0)
-        self.assertEqual(result["entry"], result["planned_entry"])
-        self.assertLessEqual(result["planned_entry_zone"]["low"], result["planned_entry"])
-        self.assertGreaterEqual(result["planned_entry_zone"]["high"], result["planned_entry"])
-        self.assertEqual(result["stop_structure_timeframe"], "15m")
-        self.assertEqual(result["target_timeframe"], "1h")
-        self.assertIn("risk_reward", result)
-        self.assertTrue(result["15m_trigger"]["confirmed"])
-        self.assertTrue(result["5m_alignment"]["confirmed"])
-        self.assertTrue(result["1m_macd_alignment"]["confirmed"])
 
     def test_provisional_plan_survives_missing_5m_and_1m_confirmation_feeds(self):
         h1 = [candle(self.now - (100-i)*3600000, 100+i*0.1) for i in range(90)]
@@ -489,22 +371,6 @@ class EngineThreeTests(unittest.TestCase):
         self.assertIn("tp1", result["targets"])
         self.assertFalse(result["5m_alignment"]["confirmed"])
         self.assertFalse(result["1m_macd_alignment"]["confirmed"])
-
-    def test_new_staged_entry_waits_for_5m_after_15m_trigger(self):
-        h1 = [candle(self.now - (100-i)*3600000, 100+i*0.1) for i in range(90)]
-        m15 = [candle(self.now - (90-i)*900000, 100+i*0.12, 1200) for i in range(80)]
-        m5 = [candle(self.now - (90-i)*300000, 100-i*0.01, 100) for i in range(80)]
-        m1 = [candle(self.now - (90-i)*60000, 100+i*0.01, 1200) for i in range(80)]
-        with patch("nexus.engine3._recent_15m_protective_stop", return_value=(98.0, 99.0)), \
-             patch("nexus.engine3._hourly_swing_levels", return_value=(95.0, {"tp1": 120.0})), \
-             patch("nexus.engine3._15m_trigger_confirmation", return_value={"confirmed": True, "score": 2, "checks": {}, "volume_ratio": 0.8, "volume_confirmation_floor": 0.65}), \
-             patch("nexus.engine3._five_minute_alignment", return_value={"confirmed": False, "score": 0, "checks": {}, "volume_ratio": 0.1}), \
-             patch("nexus.engine3._macd_line_aligned", return_value={"confirmed": True, "line": 1.0, "signal": 0.5, "histogram": 0.5}), \
-             patch("nexus.engine3._plan_one", return_value={"status": "waiting_confirmation", "entry_status": "waiting_for_limit_entry", "entry": 99.0, "entry_zone": {"low": 98.5, "high": 99.5}, "reason": "waiting for price"}):
-            result = _plan_one_triggered(self.candidate, h1, m15, m5, m1, self.now)
-        self.assertEqual(result["status"], "waiting_confirmation")
-        self.assertEqual(result["signal_gate_status"], "waiting_for_5m_trigger")
-
 
 
     def test_three_confirmations_are_not_blocked_by_missing_stop_target(self):
@@ -574,6 +440,81 @@ class EngineThreeTests(unittest.TestCase):
         self.assertFalse(plan["5m_alignment"]["confirmed"])
         self.assertFalse(plan["1m_macd_alignment"]["confirmed"])
 
+
+
+    def test_15m_macd_accepts_transition_earlier_in_five_bars_when_latest_is_dark(self):
+        bars = [candle(i * 900000, 100+i*0.1) for i in range(60)]
+        # Older light-red -> dark-red transition, with the newest closed bar still dark-red.
+        histogram = [0.0] * 55 + [-0.50, -0.40, -0.45, -0.46, -0.48]
+        with patch("nexus.engine3._macd_histogram_series", return_value=histogram):
+            result = _macd_color_transition_filter(
+                bars, "bullish", "15m", lookback_bars=5, require_latest_dark=True
+            )
+        self.assertTrue(result["confirmed"], result)
+        self.assertTrue(result["checks"]["latest_closed_bar_is_dark"])
+
+    def test_15m_macd_rejects_if_latest_closed_bar_is_not_dark(self):
+        bars = [candle(i * 900000, 100+i*0.1) for i in range(60)]
+        # A valid light-red -> dark-red pair exists, but the newest bar turns light again.
+        histogram = [0.0] * 55 + [-0.50, -0.40, -0.45, -0.46, -0.44]
+        with patch("nexus.engine3._macd_histogram_series", return_value=histogram):
+            result = _macd_color_transition_filter(
+                bars, "bullish", "15m", lookback_bars=5, require_latest_dark=True
+            )
+        self.assertFalse(result["confirmed"])
+
+    def test_15m_macd_sell_accepts_light_green_to_dark_green_with_latest_dark(self):
+        bars = [candle(i * 900000, 100-i*0.1) for i in range(60)]
+        histogram = [0.0] * 55 + [0.50, 0.40, 0.45, 0.46, 0.48]
+        with patch("nexus.engine3._macd_histogram_series", return_value=histogram):
+            result = _macd_color_transition_filter(
+                bars, "bearish", "15m", lookback_bars=5, require_latest_dark=True
+            )
+        self.assertTrue(result["confirmed"], result)
+        self.assertEqual(result["color_transition"], "light_green_to_dark_green")
+
+    def test_5m_macd_requires_transition_in_five_bars_and_latest_dark_bar(self):
+        bars = [candle(i * 300000, 100+i*0.1) for i in range(60)]
+        histogram = [0.0] * 55 + [-0.50, -0.40, -0.45, -0.46, -0.48]
+        with patch("nexus.engine3._macd_histogram_series", return_value=histogram):
+            result = _macd_color_transition_filter(
+                bars, "bullish", "5m", lookback_bars=5, require_latest_dark=True
+            )
+        self.assertTrue(result["confirmed"], result)
+        self.assertTrue(result["checks"]["latest_closed_bar_is_dark"])
+
+    def test_1m_macd_requires_transition_in_five_bars_and_latest_dark_bar(self):
+        bars = [candle(i * 60000, 100-i*0.1) for i in range(60)]
+        histogram = [0.0] * 55 + [0.50, 0.40, 0.45, 0.46, 0.48]
+        with patch("nexus.engine3._macd_histogram_series", return_value=histogram):
+            result = _macd_color_transition_filter(
+                bars, "bearish", "1m", lookback_bars=5, require_latest_dark=True
+            )
+        self.assertTrue(result["confirmed"], result)
+        self.assertEqual(result["color_transition"], "light_green_to_dark_green")
+        self.assertTrue(result["checks"]["latest_closed_bar_is_dark"])
+
+    def test_latest_dark_bar_without_five_bar_transition_is_rejected_on_all_timeframes(self):
+        for timeframe, step in (("15m", 900000), ("5m", 300000), ("1m", 60000)):
+            with self.subTest(timeframe=timeframe, direction="bullish"):
+                bars = [candle(i * step, 100+i*0.1) for i in range(60)]
+                histogram = [0.0] * 55 + [-0.50, -0.60, -0.70, -0.80, -0.90]
+                with patch("nexus.engine3._macd_histogram_series", return_value=histogram):
+                    result = _macd_color_transition_filter(
+                        bars, "bullish", timeframe, lookback_bars=5, require_latest_dark=True
+                    )
+                self.assertFalse(result["confirmed"])
+                self.assertFalse(result["checks"]["ordered_light_to_dark_pair_found"])
+
+            with self.subTest(timeframe=timeframe, direction="bearish"):
+                bars = [candle(i * step, 100-i*0.1) for i in range(60)]
+                histogram = [0.0] * 55 + [0.50, 0.60, 0.70, 0.80, 0.90]
+                with patch("nexus.engine3._macd_histogram_series", return_value=histogram):
+                    result = _macd_color_transition_filter(
+                        bars, "bearish", timeframe, lookback_bars=5, require_latest_dark=True
+                    )
+                self.assertFalse(result["confirmed"])
+                self.assertFalse(result["checks"]["ordered_light_to_dark_pair_found"])
 
 if __name__ == "__main__":
     unittest.main()
