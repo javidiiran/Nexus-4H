@@ -1,0 +1,13 @@
+{
+  "schema_version": "nexus.telegram.delivery.v1",
+  "delivery_id": "080952118271-5728e286cb0d",
+  "sent_at": "2026-12-22T08:09:52.118254+00:00",
+  "source": "telegram_controller",
+  "kind": "photo",
+  "text": "",
+  "caption": "لیست ۲۰ ارز | ۵۰ کندل ۱ساعته و اندیکاتورها | PF_GALAUSD",
+  "telegram_message_id": 5643,
+  "telegram_date": 1797926992,
+  "telegram_chat_id": 5910093286,
+  "image_path": "data/telegram_archive/2026/12/22/080952118271-5728e286cb0d.image.PF_GALAUSD.png"
+}
