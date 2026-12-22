@@ -355,25 +355,27 @@ class EngineThreeTests(unittest.TestCase):
     def test_provisional_plan_survives_missing_5m_and_1m_confirmation_feeds(self):
         h1 = [candle(self.now - (100-i)*3600000, 100+i*0.1) for i in range(90)]
         m15 = [candle(self.now - (90-i)*900000, 100+i*0.12, 1200) for i in range(80)]
+        def filter_result(candles, direction, timeframe, lookback_bars=5, require_latest_dark=False):
+            return {"confirmed": timeframe == "15m", "timeframe": timeframe,
+                    "score": int(timeframe == "15m"), "checks": {}}
         with patch("nexus.engine3._recent_15m_protective_stop", return_value=(106.0, 106.5)), \
              patch("nexus.engine3._hourly_swing_levels", return_value=(95.0, {"tp1": 120.0})), \
-             patch("nexus.engine3._15m_trigger_confirmation", return_value={"confirmed": True, "score": 2, "checks": {}, "volume_ratio": 0.8, "volume_confirmation_floor": 0.65}), \
-             patch("nexus.engine3._five_minute_alignment", return_value={"confirmed": False, "score": 0, "checks": {}, "volume_ratio": None}), \
-             patch("nexus.engine3._macd_line_aligned", return_value={"confirmed": False, "line": None, "signal": None, "histogram": None}), \
+             patch("nexus.engine3._macd_color_transition_filter", side_effect=filter_result), \
              patch("nexus.engine3._plan_one", return_value={"status": "waiting_confirmation", "entry_status": "waiting_for_limit_entry", "entry": 99.0, "entry_zone": {"low": 98.5, "high": 99.5}, "reason": "waiting for price"}):
             result = _plan_one_triggered(self.candidate, h1, m15, [], [], self.now)
         self.assertEqual(result["status"], "waiting_confirmation")
-        self.assertEqual(result["signal_gate_status"], "waiting_for_5m_trigger")
+        self.assertEqual(result["signal_gate_status"], "waiting_for_5m_macd_color_transition")
         self.assertGreater(result["planned_entry"], 0)
         self.assertIsNotNone(result["stop_loss"])
         self.assertIn("tp1", result["targets"])
+        self.assertTrue(result["15m_trigger"]["confirmed"])
         self.assertFalse(result["5m_alignment"]["confirmed"])
         self.assertFalse(result["1m_macd_alignment"]["confirmed"])
 
 
     def test_three_confirmations_are_not_blocked_by_missing_stop_target(self):
         candles = [candle(self.now - (70-i)*60000, 100+i*0.1) for i in range(70)]
-        confirmed = {"confirmed": True, "score": 1, "checks": {}, "volume_ratio": None}
+        confirmed = {"confirmed": True, "score": 1, "checks": {}}
         with patch("nexus.engine3._closed_candles", return_value=candles), \
              patch("nexus.engine3._ema", side_effect=lambda values, period: 110.0 if period == 20 else 100.0), \
              patch("nexus.engine3._ema_series", return_value=[100.0] * 70), \
@@ -382,18 +384,10 @@ class EngineThreeTests(unittest.TestCase):
              patch("nexus.engine3._smc_order_block", return_value={"status": "none"}), \
              patch("nexus.engine3._limit_entry_zone", return_value=None), \
              patch("nexus.engine3._hourly_swing_levels", return_value=(None, {})), \
-             patch("nexus.engine3._directional_momentum_state", return_value=confirmed), \
-             patch("nexus.engine3._15m_trigger_confirmation", return_value=confirmed), \
-             patch("nexus.engine3._five_minute_alignment", return_value=confirmed), \
-             patch("nexus.engine3._timeframe_support", return_value={
-                 "score": 1, "checks": {"rsi_recovery": True, "ema9_direction": False,
-                            "dmi_adx_direction": False}}), \
-             patch("nexus.engine3._recent_volume_ratio", return_value=0.8), \
-             patch("nexus.engine3._macd_line_aligned", return_value=confirmed), \
+             patch("nexus.engine3._macd_color_transition_filter", return_value=confirmed), \
              patch("nexus.engine3._plan_one", return_value={"status": "setup_ready", "entry_status": "entry_zone_reached_waiting_live_confirmation", "entry": 99.0, "entry_zone": {"low": 98.5, "high": 99.5}, "reason": "legacy setup ready"}):
             result = _plan_one_triggered(
-                self.candidate,
-                candles, candles, candles, candles, self.now
+                self.candidate, candles, candles, candles, candles, self.now
             )
         self.assertEqual(result["signal_gate_status"], "waiting_for_final_btc_gate")
         self.assertTrue(result["15m_trigger"]["confirmed"])
@@ -402,6 +396,7 @@ class EngineThreeTests(unittest.TestCase):
         self.assertFalse(result["structural_diagnostics"]["protective_stop_available"])
         self.assertFalse(result["structural_diagnostics"]["hourly_target_available"])
         self.assertTrue(result["structural_diagnostics"]["one_hour_trend_supports_direction"])
+
 
     def test_planner_keeps_provisional_plan_when_5m_and_1m_fetches_fail(self):
         now_ms = int(__import__("time").time() * 1000)
