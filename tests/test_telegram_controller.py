@@ -13,7 +13,7 @@ class TelegramControllerTests(unittest.TestCase):
     def test_keyboard_exposes_watchlist_scan_archive_and_clear_control(self):
         rows = keyboard()["inline_keyboard"]
         self.assertEqual([row[0]["callback_data"] for row in rows],
-                         ["market_report", "show_top20", "entry_points", "full_scan", "signal_archive", "clear_signal_archive"])
+                         ["current_assets", "market_report", "show_top20", "entry_points", "full_scan", "signal_archive", "clear_signal_archive"])
 
     @patch("telegram_controller.telegram")
     @patch("telegram_controller.clear_final_signal_archive")
@@ -60,6 +60,14 @@ class TelegramControllerTests(unittest.TestCase):
         self.assertEqual(stored["events"], [])
         self.assertTrue(stored["cleared_at"])
         self.assertEqual(stored["schema_version"], "nexus.engine3.signals.v2")
+
+    @patch("telegram_controller.send_current_assets_report")
+    def test_current_btc_status_button_reads_saved_snapshot_report(self, report):
+        update = {"callback_query": {"id": "q-btc-current", "data": "current_assets",
+                  "message": {"chat": {"id": 123}}}}
+        with patch("telegram_controller.CHAT_ID", "123"):
+            self.assertTrue(handle_update(update))
+        report.assert_called_once_with()
 
     @patch("telegram_controller.telegram")
     @patch("telegram_controller.trigger_full_scan")
