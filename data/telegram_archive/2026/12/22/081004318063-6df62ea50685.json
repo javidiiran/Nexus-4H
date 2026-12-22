@@ -1,0 +1,13 @@
+{
+  "schema_version": "nexus.telegram.delivery.v1",
+  "delivery_id": "081004318063-6df62ea50685",
+  "sent_at": "2026-12-22T08:10:04.318046+00:00",
+  "source": "telegram_controller",
+  "kind": "photo",
+  "text": "",
+  "caption": "لیست ۲۰ ارز | ۵۰ کندل ۱ساعته و اندیکاتورها | PF_NEARUSD",
+  "telegram_message_id": 5646,
+  "telegram_date": 1797927004,
+  "telegram_chat_id": 5910093286,
+  "image_path": "data/telegram_archive/2026/12/22/081004318063-6df62ea50685.image.PF_NEARUSD.png"
+}
