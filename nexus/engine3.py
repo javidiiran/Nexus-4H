@@ -131,6 +131,164 @@ def _macd_histogram_series(candles: list[dict]) -> list[float]:
     return [line[offset + i] - signal[i] for i in range(len(signal))]
 
 
+
+
+def _macd_color_transition_filter(
+    candles: list[dict], direction: str, timeframe: str, lookback_bars: int = 5,
+    require_latest_dark: bool = False,
+) -> dict[str, Any]:
+    """Detect the ordered MACD histogram color transition on closed candles.
+
+    On every entry timeframe (15M, 5M and 1M), the light -> dark pair may
+    occur anywhere in the last five closed candles, but the newest closed bar
+    must also remain dark and on the correct side of zero.
+    """
+    side = "long" if direction == "bullish" else "short" if direction == "bearish" else None
+    empty = {
+        "confirmed": False, "timeframe": timeframe, "direction": direction,
+        "lookback_closed_candles": lookback_bars, "color_transition": None, "score": 0,
+        "trigger_candle_time_ms": None, "histogram": None,
+        "histogram_previous": None, "checks": {},
+    }
+    if side is None or len(candles) < 36:
+        return {**empty, "reason": "insufficient_closed_candles_or_invalid_direction"}
+    histogram = _macd_histogram_series(candles)
+    if len(histogram) < 3:
+        return {**empty, "reason": "macd_histogram_warmup_incomplete"}
+    offset = len(candles) - len(histogram)
+    transition = "light_red_to_dark_red" if side == "long" else "light_green_to_dark_green"
+    if require_latest_dark:
+        # First find the light -> dark pair within the last N closed candles.
+        # The preceding candle is used only to classify the light bar.
+        first_pair_current = max(1, len(histogram) - max(1, int(lookback_bars)) + 1)
+        pair_found = False
+        for index in range(len(histogram) - 1, first_pair_current - 1, -1):
+            older, previous, current = (
+                float(histogram[index - 2]), float(histogram[index - 1]), float(histogram[index])
+            )
+            if side == "long":
+                pair_found = previous < 0 and previous > older and current < 0 and current < previous
+            else:
+                pair_found = previous > 0 and previous < older and current > 0 and current > previous
+            if pair_found:
+                break
+        if not pair_found:
+            return {
+                **empty,
+                "histogram_previous": float(histogram[-2]),
+                "histogram": float(histogram[-1]),
+                "checks": {
+                    "five_closed_candles_checked": True,
+                    "ordered_light_to_dark_pair_found": False,
+                    "latest_closed_bar_checked": False,
+                },
+                "reason": "required_light_to_dark_pair_not_found_in_last_five_closed_candles",
+            }
+
+        # Only after the pair is found, independently validate the newest closed bar.
+        latest_previous, latest = float(histogram[-2]), float(histogram[-1])
+        latest_is_dark = (
+            latest < 0 and latest < latest_previous
+            if side == "long" else latest > 0 and latest > latest_previous
+        )
+        if not latest_is_dark:
+            return {
+                **empty,
+                "histogram_previous": latest_previous, "histogram": latest,
+                "checks": {
+                    "five_closed_candles_checked": True,
+                    "ordered_light_to_dark_pair_found": True,
+                    "latest_closed_bar_is_dark": False,
+                    "latest_closed_bar_correct_zero_line_side": bool(
+                        latest < 0 if side == "long" else latest > 0
+                    ),
+                },
+                "reason": "latest_closed_bar_is_not_dark_in_signal_direction",
+            }
+
+        candle_index = offset + len(histogram) - 1
+        raw_time = candles[candle_index].get("time")
+        try:
+            stamp = int(float(raw_time))
+            if stamp < 10_000_000_000:
+                stamp *= 1000
+        except (TypeError, ValueError, OverflowError):
+            stamp = None
+        return {
+            "confirmed": True, "timeframe": timeframe, "direction": direction,
+            "lookback_closed_candles": lookback_bars,
+            "color_transition": transition,
+            "zero_line_side": "below_zero" if side == "long" else "above_zero",
+            "trigger_candle_time_ms": stamp,
+            "trigger_candle_close_time_ms": (
+                stamp + {"15m": 900, "5m": 300, "1m": 60}.get(timeframe, 0) * 1000
+                if stamp is not None else None
+            ),
+            "histogram_previous": latest_previous, "histogram": latest, "score": 1,
+            "checks": {
+                "five_closed_candles_checked": True,
+                "ordered_light_to_dark_pair_found": True,
+                "latest_closed_bar_is_dark": True,
+                "latest_closed_bar_correct_zero_line_side": True,
+            },
+            "reason": "five_bar_transition_and_latest_closed_dark_bar_confirmed",
+        }
+
+    first_current = max(2, len(histogram) - max(1, int(lookback_bars)))
+    for index in range(len(histogram) - 1, first_current - 1, -1):
+        older, previous, current = (
+            float(histogram[index - 2]), float(histogram[index - 1]), float(histogram[index])
+        )
+        if side == "long":
+            previous_color = previous < 0 and previous > older
+            current_color = current < 0 and current < previous
+            transition = "light_red_to_dark_red"
+        else:
+            previous_color = previous > 0 and previous < older
+            current_color = current > 0 and current > previous
+            transition = "light_green_to_dark_green"
+        if previous_color and current_color:
+            candle_index = offset + index
+            raw_time = candles[candle_index].get("time")
+            try:
+                stamp = int(float(raw_time))
+                if stamp < 10_000_000_000:
+                    stamp *= 1000
+            except (TypeError, ValueError, OverflowError):
+                stamp = None
+            return {
+                "confirmed": True, "timeframe": timeframe, "direction": direction,
+                "lookback_closed_candles": lookback_bars,
+                "color_transition": transition, "zero_line_side": "below_zero" if side == "long" else "above_zero",
+                "trigger_candle_time_ms": stamp,
+                "trigger_candle_close_time_ms": (
+                    stamp + {"15m": 900, "5m": 300, "1m": 60}.get(timeframe, 0) * 1000
+                    if stamp is not None else None
+                ),
+                "histogram_previous": previous, "histogram": current, "score": 1,
+                "checks": {
+                    "previous_bar_correct_zero_line_side": True,
+                    "previous_bar_light_color": True,
+                    "current_bar_correct_zero_line_side": True,
+                    "current_bar_dark_color": True,
+                },
+                "reason": "ordered_macd_histogram_color_transition_confirmed",
+            }
+    return {
+        **empty,
+        "histogram_previous": float(histogram[-2]),
+        "histogram": float(histogram[-1]),
+        "checks": {
+            "zero_line_side": all(
+                value < 0 for value in histogram[-lookback_bars:]
+            ) if side == "long" else all(
+                value > 0 for value in histogram[-lookback_bars:]
+            ),
+            "required_color_transition": False,
+        },
+        "reason": "required_macd_histogram_color_transition_not_found_in_last_five_closed_candles",
+    }
+
 def _momentum_turn(values: list[float], side: str, lookback: int = 8) -> bool:
     """Detect counter-momentum followed by two closed bars turning toward the trade."""
     if len(values) < 5:
@@ -443,159 +601,6 @@ def _directional_momentum_state(candles: list[dict], side: str,
     }
 
 
-def _macd_line_aligned(candles: list[dict], side: str) -> dict[str, Any]:
-    """1M is only a directional trend-alignment filter, not an independent trigger."""
-    closes = [float(x["close"]) for x in candles]
-    ema9 = _ema_series(closes, 9)
-    aligned = bool(
-        len(ema9) >= 2
-        and (closes[-1] > ema9[-1] and ema9[-1] >= ema9[-2] if side == "long" else
-             closes[-1] < ema9[-1] and ema9[-1] <= ema9[-2])
-    )
-    current = _macd(closes)
-    return {
-        "confirmed": aligned,
-        "trend": "bullish" if aligned and side == "long" else
-                 "bearish" if aligned and side == "short" else "not_aligned",
-        "ema9": ema9[-1] if ema9 else None,
-        "ema9_previous": ema9[-2] if len(ema9) >= 2 else None,
-        "line": current.get("line"), "signal": current.get("signal"),
-        "histogram": current.get("histogram"),
-    }
-
-def _support_without_volume(support: dict[str, Any]) -> bool:
-    checks = support.get("checks") or {}
-    return any(bool(checks.get(key)) for key in (
-        "rsi_recovery", "ema9_direction", "dmi_adx_direction",
-    ))
-
-
-def _15m_trigger_at_latest_closed_candle(candles: list[dict], side: str) -> dict[str, Any]:
-    """Evaluate the agreed 15M trigger combination at the latest candle of a prefix."""
-    momentum = _directional_momentum_state(candles, side, require_counter_move=True)
-    support = _timeframe_support(candles, side)
-    smc = _smc_15m_breakout(candles, side)
-    macd_cross = _macd_directional_cross(candles, side)
-    volume_ratio = _recent_volume_ratio(candles, baseline_bars=20, recent_bars=2)
-    volume_ok = volume_ratio is not None and volume_ratio >= 0.65
-    momentum_turn = bool(
-        momentum.get("momentum_count") or momentum.get("confirmed") or macd_cross
-    )
-    momentum_path = momentum_turn and _support_without_volume(support) and volume_ok
-    smc_path = bool(smc.get("confirmed")) and volume_ok
-    confirmed = bool(momentum_path or smc_path)
-    trigger_type = (
-        "smc_15m_order_block_breakout" if smc_path else
-        "15m_momentum_reversal" if momentum_path else None
-    )
-    checks = {
-        "macd_or_sqzmom_counter_move_turn": momentum_turn,
-        "macd_line_signal_cross": bool(macd_cross),
-        "rsi_ema_or_dmi_support": _support_without_volume(support),
-        "volume_participation_0_65x": bool(volume_ok),
-        "smc_15m_order_block_breakout": bool(smc.get("confirmed")),
-    }
-    return {
-        "confirmed": confirmed, "score": sum(int(value) for value in checks.values()),
-        "checks": checks, "momentum": momentum, "support": support,
-        "smc_15m_breakout": smc, "macd_line_signal_cross": bool(macd_cross),
-        "volume_ratio": volume_ratio, "volume_confirmation_floor": 0.65,
-        "trigger_type": trigger_type,
-    }
-
-
-def _five_minute_trigger_at_latest_closed_candle(candles: list[dict], side: str) -> dict[str, Any]:
-    """Evaluate the agreed 5M trigger combination at the latest candle of a prefix."""
-    momentum = _directional_momentum_state(candles, side)
-    support = _timeframe_support(candles, side)
-    macd_cross = _macd_directional_cross(candles, side)
-    momentum_turn = bool(
-        momentum.get("momentum_count") or momentum.get("confirmed") or macd_cross
-    )
-    support_ok = _support_without_volume(support)
-    confirmed = bool(momentum_turn and support_ok)
-    checks = {
-        "macd_or_sqzmom_alignment": momentum_turn,
-        "macd_line_signal_cross": bool(macd_cross),
-        "rsi_ema_or_dmi_support": support_ok,
-        "volume_participation": bool((support.get("checks") or {}).get("volume_participation")),
-    }
-    return {
-        "confirmed": confirmed, "score": sum(int(value) for value in checks.values()),
-        "checks": checks, "momentum": momentum, "support": support,
-        "macd_line_signal_cross": bool(macd_cross),
-        "volume_ratio": momentum.get("volume_ratio"),
-    }
-
-
-def _trigger_in_recent_seven_with_followthrough(
-    candles: list[dict], side: str, evaluator, timeframe: str
-) -> dict[str, Any]:
-    """Find a trigger in the last seven closed bars and require a later close in its direction.
-
-    The trigger candle may be any of the seven most recent closed candles, but it
-    must have at least one subsequent closed candle that moves beyond its close
-    in the trade direction. A trigger on the newest candle is therefore pending
-    until directional follow-through is actually observed.
-    """
-    if len(candles) < 2:
-        return {"confirmed": False, "score": 0, "checks": {},
-                "reason": f"Insufficient closed {timeframe} candles for follow-through.",
-                "trigger_lookback_bars": 7, "trigger_candle_index": None,
-                "directional_followthrough": False}
-    start = max(0, len(candles) - 7)
-    latest_diagnostic = None
-    for trigger_index in range(start, len(candles) - 1):
-        evaluated = evaluator(candles[:trigger_index + 1], side)
-        latest_diagnostic = evaluated
-        trigger_close = float(candles[trigger_index]["close"])
-        later = candles[trigger_index + 1:]
-        followthrough = any(
-            float(bar["close"]) > trigger_close if side == "long"
-            else float(bar["close"]) < trigger_close
-            for bar in later
-        )
-        if evaluated.get("confirmed") and followthrough:
-            result = dict(evaluated)
-            result.update({
-                "confirmed": True,
-                "trigger_lookback_bars": 7,
-                "trigger_candle_index": trigger_index,
-                "trigger_candle_time": candles[trigger_index].get("time"),
-                "trigger_close": trigger_close,
-                "directional_followthrough": True,
-                "followthrough_close": (
-                    next(float(bar["close"]) for bar in later
-                         if (float(bar["close"]) > trigger_close if side == "long"
-                             else float(bar["close"]) < trigger_close))
-                ),
-            })
-            return result
-    result = dict(latest_diagnostic or {"score": 0, "checks": {}})
-    result.update({
-        "confirmed": False,
-        "trigger_lookback_bars": 7,
-        "trigger_candle_index": None,
-        "directional_followthrough": False,
-        "reason": f"No {timeframe} trigger with directional follow-through was found in the last seven closed candles.",
-    })
-    return result
-
-
-def _15m_trigger_confirmation(candles: list[dict], side: str) -> dict[str, Any]:
-    """A 15M trigger may occur on any of the last seven closed candles."""
-    return _trigger_in_recent_seven_with_followthrough(
-        candles, side, _15m_trigger_at_latest_closed_candle, "15M"
-    )
-
-
-def _five_minute_alignment(candles: list[dict], side: str) -> dict[str, Any]:
-    """A 5M trigger may occur on any of the last seven closed candles."""
-    return _trigger_in_recent_seven_with_followthrough(
-        candles, side, _five_minute_trigger_at_latest_closed_candle, "5M"
-    )
-
-
 def _recent_15m_protective_stop(candles: list[dict], side: str) -> tuple[float | None, float | None]:
     """Place protection beyond the latest intact 15M swing, buffered by 0.25 ATR."""
     if len(candles) < 20:
@@ -770,17 +775,17 @@ def _plan_one_triggered(candidate: dict[str, Any], raw_1h: list[dict], raw_15m: 
     risk_pct = risk / planned_entry * 100.0 if risk is not None and risk > 0 else None
     margin_loss = risk_pct * LEVERAGE if risk_pct is not None else None
 
-    trigger15 = _15m_trigger_confirmation(m15, side)
-    align5 = (
-        _five_minute_alignment(m5, side) if len(m5) >= 40 else
-        {"confirmed": False, "score": 0, "checks": {}, "volume_ratio": None,
-         "macd_line_signal_cross": False,
-         "reason": "Closed 5M history is not yet available."}
+    # Exact NEXUS 1H entry filters: each timeframe independently checks
+    # its own last five closed candles for the light-to-dark MACD histogram
+    # color transition and separately requires its latest closed bar to remain dark.
+    trigger15 = _macd_color_transition_filter(
+        m15, direction, "15m", lookback_bars=5, require_latest_dark=True
     )
-    macd1 = (
-        _macd_line_aligned(m1, side) if len(m1) >= 36 else
-        {"confirmed": False, "line": None, "signal": None, "histogram": None,
-         "reason": "Closed 1M history is not yet available."}
+    align5 = _macd_color_transition_filter(
+        m5, direction, "5m", lookback_bars=5, require_latest_dark=True
+    )
+    macd1 = _macd_color_transition_filter(
+        m1, direction, "1m", lookback_bars=5, require_latest_dark=True
     )
     result.update({
         "entry": float(planned_entry), "planned_entry": float(planned_entry),
@@ -800,21 +805,23 @@ def _plan_one_triggered(candidate: dict[str, Any], raw_1h: list[dict], raw_15m: 
         "leverage_assumption": LEVERAGE, "recommended_leverage": LEVERAGE,
         "margin_loss_pct_at_recommended_leverage": margin_loss,
         "estimated_margin_loss_pct_at_10x": margin_loss,
-        "trigger": trigger15.get("trigger_type") or "15m_momentum_or_smc_trigger",
-        "15m_smc_breakout": trigger15.get("smc_15m_breakout"),
-        "15m_macd_line_signal_cross": trigger15.get("macd_line_signal_cross"),
-        "5m_macd_line_signal_cross": align5.get("macd_line_signal_cross"),
-        "volume_ratio_15m": trigger15.get("volume_ratio"),
-        "volume_ratio_5m": align5.get("volume_ratio"),
+        "trigger": "15m_macd_histogram_color_transition",
+        "15m_macd_color_transition": trigger15.get("color_transition"),
+        "5m_macd_color_transition": align5.get("color_transition"),
+        "1m_macd_color_transition": macd1.get("color_transition"),
         "15m_trigger": trigger15, "5m_alignment": align5,
         "1m_macd_alignment": macd1, "1m_trend_alignment": macd1,
-        "entry_setup_confirmed": bool(trigger15["confirmed"] and align5["confirmed"] and macd1["confirmed"]),
-        "five_minute_trend_confirmed": bool(align5["confirmed"]),
-        "five_minute_volume_confirmed": bool(align5["checks"].get("volume_participation")),
-        "volume_confirmation_floor": trigger15.get("volume_confirmation_floor", 0.65),
-        "entry_confluence_score": trigger15["score"] + align5["score"],
-        "entry_confluence_checks": {"15m": trigger15["checks"], "5m": align5["checks"],
-                                    "1m_macd": macd1["confirmed"]},
+        "entry_setup_confirmed": bool(
+            trigger15.get("confirmed") and align5.get("confirmed") and macd1.get("confirmed")
+        ),
+        "entry_confluence_score": sum(
+            int(item.get("score") or 0) for item in (trigger15, align5, macd1)
+        ),
+        "entry_confluence_checks": {
+            "15m": trigger15.get("checks") or {},
+            "5m": align5.get("checks") or {},
+            "1m": macd1.get("checks") or {},
+        },
         "swing_low_15m": min(float(x["low"]) for x in m15[-20:]),
         "swing_high_15m": max(float(x["high"]) for x in m15[-20:]),
         "entry_status": "provisional_plan_until_all_confirmations_then_live_market_entry",
@@ -834,19 +841,19 @@ def _plan_one_triggered(candidate: dict[str, Any], raw_1h: list[dict], raw_15m: 
         "margin_loss_within_30pct": margin_loss is None or margin_loss <= 30.0,
         "one_hour_trend_supports_direction": bool(higher_timeframe_ok),
     }
-    if not trigger15["confirmed"]:
-        result.update({"status": "waiting_confirmation", "signal_gate_status": "waiting_for_15m_trigger",
-                       "reason": "منتظر وقوع تریگر ۱۵ دقیقه‌ای؛ حد ضرر و اهداف صرفاً اطلاعات برنامه‌ریزی هستند."})
-    elif not align5["confirmed"]:
-        result.update({"status": "waiting_confirmation", "signal_gate_status": "waiting_for_5m_trigger",
-                       "reason": "تریگر ۱۵ دقیقه رخ داده؛ در انتظار هم‌جهتی ۵ دقیقه در مهلت سبد یک‌ساعته."})
-    elif not macd1["confirmed"]:
-        result.update({"status": "waiting_confirmation", "signal_gate_status": "waiting_for_1m_trend_alignment",
-                       "reason": "تریگرهای ۱۵ و ۵ دقیقه کامل‌اند؛ در انتظار هم‌جهتی روند یک‌دقیقه."})
+    if not trigger15.get("confirmed"):
+        result.update({"status": "waiting_confirmation", "signal_gate_status": "waiting_for_15m_macd_color_transition",
+                       "reason": "در انتظار ترکیب رنگی MACD در پنج کندل بسته‌شده اخیر ۱۵ دقیقه و تأیید تیره‌بودن میله آخر."})
+    elif not align5.get("confirmed"):
+        result.update({"status": "waiting_confirmation", "signal_gate_status": "waiting_for_5m_macd_color_transition",
+                       "reason": "فیلتر مستقل ۱۵ دقیقه تأیید شده؛ فیلتر مستقل پنج‌دقیقه هنوز ترکیب رنگی و میله آخر را تأیید نکرده است."})
+    elif not macd1.get("confirmed"):
+        result.update({"status": "waiting_confirmation", "signal_gate_status": "waiting_for_1m_macd_color_transition",
+                       "reason": "فیلترهای مستقل ۱۵ و ۵ دقیقه تأیید شده‌اند؛ فیلتر مستقل یک‌دقیقه هنوز ترکیب رنگی و میله آخر را تأیید نکرده است."})
     else:
         result.update({"status": "waiting_confirmation", "signal_gate_status": "waiting_for_final_btc_gate",
                        "plan_status": "technical_conditions_confirmed_waiting_btc",
-                       "reason": "تریگرهای ۱۵ و ۵ دقیقه در پنجره هفت‌کندلی و هم‌جهتی روند یک‌دقیقه تأیید شده‌اند؛ کنترل نهایی جهت چهارساعته BTC باقی است."})
+                       "reason": "هر سه فیلتر مستقل ۱۵، ۵ و ۱ دقیقه ترکیب رنگی لازم را در پنج کندل بسته‌شده اخیر و تیره‌بودن میله آخر تأیید کرده‌اند؛ کنترل نهایی BTC باقی است."})
 
     # Preserve the existing setup calculation as an entry-planning reference.
     # Its legacy readiness and limit-zone touch are not signal gates; final entry
@@ -893,26 +900,26 @@ def _plan_one_triggered(candidate: dict[str, Any], raw_1h: list[dict], raw_15m: 
     if not trigger15.get("confirmed"):
         result.update({
             "status": "waiting_confirmation",
-            "signal_gate_status": "waiting_for_15m_trigger",
-            "reason": "در انتظار وقوع تریگر ۱۵ دقیقه همراه با حرکت هم‌جهت در هفت کندل بسته‌شده اخیر.",
+            "signal_gate_status": "waiting_for_15m_macd_color_transition",
+            "reason": "در انتظار ترکیب رنگی MACD در پنج کندل بسته‌شده اخیر ۱۵ دقیقه و تأیید تیره‌بودن میله آخر.",
         })
     elif not align5.get("confirmed"):
         result.update({
             "status": "waiting_confirmation",
-            "signal_gate_status": "waiting_for_5m_trigger",
-            "reason": "تریگر ۱۵ دقیقه تأیید شده؛ در انتظار تریگر ۵ دقیقه در هفت کندل بسته‌شده اخیر.",
+            "signal_gate_status": "waiting_for_5m_macd_color_transition",
+            "reason": "فیلتر مستقل ۱۵ دقیقه تأیید شده؛ فیلتر مستقل پنج‌دقیقه هنوز ترکیب رنگی و میله آخر را تأیید نکرده است.",
         })
     elif not macd1.get("confirmed"):
         result.update({
             "status": "waiting_confirmation",
-            "signal_gate_status": "waiting_for_1m_trend_alignment",
-            "reason": "تریگرهای ۱۵ و ۵ دقیقه تأیید شده‌اند؛ در انتظار هم‌جهتی روند یک‌دقیقه.",
+            "signal_gate_status": "waiting_for_1m_macd_color_transition",
+            "reason": "فیلترهای مستقل ۱۵ و ۵ دقیقه تأیید شده‌اند؛ فیلتر مستقل یک‌دقیقه هنوز ترکیب رنگی و میله آخر را تأیید نکرده است.",
         })
     else:
         result.update({
             "status": "waiting_confirmation",
             "signal_gate_status": "waiting_for_final_btc_gate",
-            "reason": "تریگرهای ۱۵ و ۵ دقیقه و هم‌جهتی روند یک‌دقیقه تأیید شده‌اند؛ فقط کنترل نهایی جهت BTC باقی است.",
+            "reason": "هر سه فیلتر مستقل ۱۵، ۵ و ۱ دقیقه ترکیب رنگی لازم را در پنج کندل بسته‌شده اخیر و تیره‌بودن میله آخر تأیید کرده‌اند؛ فقط کنترل نهایی BTC باقی است.",
         })
     return result
 
