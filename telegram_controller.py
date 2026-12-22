@@ -254,6 +254,39 @@ def send_market_report() -> None:
         )
 
 
+
+def send_current_assets_report() -> None:
+    """Show the latest persisted BTC regime for this Nexus base timeframe only."""
+    try:
+        context = _load_engine1_snapshot()
+        generated_at = context.get("generated_at")
+        age_seconds = _timestamp_age_seconds(generated_at)
+        from main import format_btc_regime_report_lines, tehran_timestamp
+
+        age_text = (
+            "نامشخص" if age_seconds is None
+            else f"{max(0, int(age_seconds)) // 60} دقیقه و {max(0, int(age_seconds)) % 60} ثانیه"
+        )
+        btc = context.get("btc") or {}
+        regime_lines = format_btc_regime_report_lines(btc)
+        selected_line = regime_lines[1]
+        lines = [
+            "₿ NEXUS FUTURES | گزارش وضعیت فعلی بیت‌کوین",
+            f"زمان ثبت آخرین چرخه: {tehran_timestamp(generated_at)} (تهران)",
+            f"سن snapshot: {age_text}",
+            "مبنای گزارش: روند و مرحلهٔ بیت‌کوین در تایم‌فریم چهارساعته.",
+            "منبع: آخرین خروجی ذخیره‌شده موتور اول؛ بدون اسکن جدید و بدون درخواست تازه از Kraken.",
+        ]
+        if age_seconds is None or age_seconds > 15 * 60 or age_seconds < -5 * 60:
+            lines.append("⚠️ هشدار: snapshot قدیمی یا زمان آن نامعتبر است؛ فقط آخرین داده ذخیره‌شده نمایش داده می‌شود.")
+        lines.extend(["", selected_line])
+        send_report("\n".join(lines))
+    except Exception as exc:
+        send_report(
+            "₿ NEXUS FUTURES | گزارش وضعیت فعلی بیت‌کوین\n"
+            f"دریافت آخرین snapshot بیت‌کوین ناموفق بود: {type(exc).__name__}: {str(exc)[:300]}"
+        )
+
 def send_top20_candidates() -> None:
     """Render the single twenty-candidate Engine 2 ranking."""
     report_size = "۲۰"
@@ -744,7 +777,7 @@ def handle_update(update: dict[str, Any]) -> bool:
     action = callback.get("data")
     # Report buttons only read the latest persisted engine snapshots. They never
     # start a scan or emit a misleading "processing" chat message.
-    report_actions = {"show_top20", "entry_points", "signal_archive", "market_report"}
+    report_actions = {"show_top20", "entry_points", "signal_archive", "market_report", "current_assets"}
     _answer_callback(
         callback,
         "گزارش ذخیره‌شده در حال ارسال است." if action in report_actions
@@ -756,6 +789,8 @@ def handle_update(update: dict[str, Any]) -> bool:
             send_top20_candidates()
         elif action == "market_report":
             send_market_report()
+        elif action == "current_assets":
+            send_current_assets_report()
         elif action == "full_scan":
             telegram("sendMessage", {"chat_id": CHAT_ID, "text": "⏳ بازانتخاب کامل فهرست ۲۰ ارز به موتور دوم سپرده شد."})
             trigger_full_scan()
@@ -807,6 +842,7 @@ def handle_update(update: dict[str, Any]) -> bool:
 
 def keyboard() -> dict[str, Any]:
     return {"inline_keyboard": [
+        [{"text": "₿ گزارش وضعیت فعلی بیت‌کوین", "callback_data": "current_assets"}],
         [{"text": "🌐 گزارش وضعیت بازار", "callback_data": "market_report"}],
         [{"text": "📊 لیست ۲۰ ارز", "callback_data": "show_top20"}],
         [{"text": "🎯 نقطه ورود ۲۰ ارز", "callback_data": "entry_points"}],
